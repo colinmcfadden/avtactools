@@ -1,20 +1,72 @@
-import CoreJS
+import CoreAuth
 import DesignSystem
+import FeatureAuth
 import FeatureMap
 import SwiftUI
 
-/// The composition root (docs/IOS_PLAN.md §5): the map and the frames over it. Sign-in, the documents and the panels' contents join
-/// it from I4; for now the map and its frames are the app.
+/// The composition root (docs/IOS_PLAN.md §5): the shell's gate, and once nothing stands in the way the map and the frames over it.
+/// The documents and the panels' contents join from I4.
 @main
 struct EZPZApp: App {
-    @State private var map = MapStore()
+    @State private var map: MapStore
     @State private var display = DisplaySettings()
+    @State private var services: AppServices
+    @Environment(\.scenePhase) private var phase
+
+    init() {
+        let map = MapStore()
+        _map = State(initialValue: map)
+        _services = State(initialValue: AppServices(map: map))
+    }
 
     var body: some Scene {
         WindowGroup {
-            RootView(map: map, display: display)
+            GateView(services: services, map: map, display: display)
+                .environment(services)
                 .appTheme(night: display.night)
-                .task { await ServerConfig.load(into: map) }
+                .task { services.start() }
+                .onOpenURL { services.open($0) }
+                .onChange(of: phase) { _, now in if now == .active { services.cameToFront() } }
+        }
+    }
+}
+
+/// What the shell says stands between the person and the app (`Gate`), drawn: Android's `AppRoot`.
+struct GateView: View {
+    let services: AppServices
+    let map: MapStore
+    let display: DisplaySettings
+
+    var body: some View {
+        let shell = services.shell
+        switch shell.gate {
+        case .starting: StartingScreen()
+        case .updateRequired(let minimum): UpdateRequiredScreen(minimum: minimum)
+        case .signedOut(let reason, let code):
+            AuthScreens(flow: services.auth, server: AppInfo.debugServer)
+                .onAppear { services.auth.notify(signedOutNotice(reason, code: code)) }
+        case .needsAffiliation(let user):
+            AffiliationScreen(flow: services.affiliation, user: user) { Task { await shell.signOut() } }
+        case .dataBelongsToSomeoneElse(let user, let changes):
+            DataConflictScreen(
+                email: user.email, unsyncedChanges: changes, problem: shell.problem,
+                onClear: { Task { await shell.clearOtherAccountsPlans() } }, onSignOut: { Task { await shell.signOut() } })
+        case .ready(_, let maintenance, let tooOld, let serverBehind):
+            RootView(map: map, display: display)
+                .overlay(alignment: .bottom) {
+                    let banners = ReadyBanners(maintenance: maintenance, tooOld: tooOld, serverBehind: serverBehind)
+                    if !banners.isEmpty || services.databaseProblem {
+                        VStack(spacing: 8) {
+                            if services.databaseProblem {
+                                Banner("This device's plans could not be opened, so nothing made now is kept.", kind: .error)
+                            }
+                            banners
+                        }
+                        .frame(maxWidth: 520)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 120)
+                    }
+                }
         }
     }
 }
@@ -42,6 +94,15 @@ enum AppInfo {
     /// The server's root, `EZPZ_API_URL` (its own routes carry `/api`, as Android's `ezpz.apiUrl`).
     static var apiRoot: URL {
         info("EZPZApiURL").flatMap { URL(string: $0) } ?? URL(string: "https://prod-ezpz-api.mcfadd.in/")!
+    }
+
+    /// The server a debug build talks to, shown under the sign-in; none in a release.
+    static var debugServer: String? {
+        #if DEBUG
+            "Server: \(apiRoot.absoluteString)"
+        #else
+            nil
+        #endif
     }
 
     private static func info(_ key: String) -> String? {

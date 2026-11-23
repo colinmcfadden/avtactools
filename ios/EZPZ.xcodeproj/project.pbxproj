@@ -11,6 +11,11 @@
 		E2A0000000000000000A0102 /* CoreMap in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0302 /* CoreMap */; };
 		E2A0000000000000000A0103 /* DesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0303 /* DesignSystem */; };
 		E2A0000000000000000A0104 /* FeatureMap in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0304 /* FeatureMap */; };
+		E2A0000000000000000A0105 /* CoreNetwork in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0305 /* CoreNetwork */; };
+		E2A0000000000000000A0106 /* CoreSync in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0306 /* CoreSync */; };
+		E2A0000000000000000A0107 /* CoreAuth in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0307 /* CoreAuth */; };
+		E2A0000000000000000A0108 /* CoreDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0308 /* CoreDatabase */; };
+		E2A0000000000000000A0109 /* FeatureAuth in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0309 /* FeatureAuth */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,6 +53,11 @@
 				E2A0000000000000000A0102 /* CoreMap in Frameworks */,
 				E2A0000000000000000A0103 /* DesignSystem in Frameworks */,
 				E2A0000000000000000A0104 /* FeatureMap in Frameworks */,
+				E2A0000000000000000A0105 /* CoreNetwork in Frameworks */,
+				E2A0000000000000000A0106 /* CoreSync in Frameworks */,
+				E2A0000000000000000A0107 /* CoreAuth in Frameworks */,
+				E2A0000000000000000A0108 /* CoreDatabase in Frameworks */,
+				E2A0000000000000000A0109 /* FeatureAuth in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -103,6 +113,11 @@
 				E2A0000000000000000A0302 /* CoreMap */,
 				E2A0000000000000000A0303 /* DesignSystem */,
 				E2A0000000000000000A0304 /* FeatureMap */,
+				E2A0000000000000000A0305 /* CoreNetwork */,
+				E2A0000000000000000A0306 /* CoreSync */,
+				E2A0000000000000000A0307 /* CoreAuth */,
+				E2A0000000000000000A0308 /* CoreDatabase */,
+				E2A0000000000000000A0309 /* FeatureAuth */,
 			);
 			productName = EZPZ;
 			productReference = E2A0000000000000000A0011 /* EZPZ.app */;
@@ -135,6 +150,7 @@
 			packageReferences = (
 				E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */,
 				E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */,
+				E2A0000000000000000A0313 /* XCLocalSwiftPackageReference "Packages/EZPZData" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E2A0000000000000000A0022 /* Products */;
@@ -309,6 +325,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/EZPZFeatures;
 		};
+		E2A0000000000000000A0313 /* XCLocalSwiftPackageReference "Packages/EZPZData" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/EZPZData;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -329,6 +349,31 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */;
 			productName = FeatureMap;
+		};
+		E2A0000000000000000A0305 /* CoreNetwork */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreNetwork;
+		};
+		E2A0000000000000000A0306 /* CoreSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreSync;
+		};
+		E2A0000000000000000A0307 /* CoreAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreAuth;
+		};
+		E2A0000000000000000A0308 /* CoreDatabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0313 /* XCLocalSwiftPackageReference "Packages/EZPZData" */;
+			productName = CoreDatabase;
+		};
+		E2A0000000000000000A0309 /* FeatureAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */;
+			productName = FeatureAuth;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

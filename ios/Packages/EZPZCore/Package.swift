@@ -14,7 +14,11 @@ let package = Package(
         .library(name: "CorePlanning", targets: ["CorePlanning"]),
         .library(name: "CoreMap", targets: ["CoreMap"]),
         .library(name: "DesignTokens", targets: ["DesignTokens"]),
+        .library(name: "CoreNetwork", targets: ["CoreNetwork"]),
+        .library(name: "CoreSync", targets: ["CoreSync"]),
+        .library(name: "CoreAuth", targets: ["CoreAuth"]),
         .library(name: "CoreTesting", targets: ["CoreTesting"]),
+        .library(name: "CoreSyncTesting", targets: ["CoreSyncTesting"]),
     ],
     targets: [
         // What JavaScript does that every port has to do the same way: JSON as the web keeps it, its numbers' text, `Number()`,
@@ -32,13 +36,28 @@ let package = Package(
         // The design tokens, generated from contracts/tokens/tokens.json by contracts/scripts/tokens.py (as Android's Tokens.kt):
         // plain numbers, so the palettes are held to WCAG here on the Mac.
         .target(name: "DesignTokens"),
-        // Reads contracts/fixtures and compares JSON with a tolerance. Test support only.
+        // Android's core-network: one transport for every call (`ApiClient`), the session behind it with its refresh rules, the
+        // priority gate, typed failures, the server's bodies and the routes the app calls, as in contracts/openapi.yaml.
+        .target(name: "CoreNetwork", dependencies: ["CoreJS"]),
+        // Android's core-sync: the outbox, a push in order, a pull by cursor, conflicts kept side by side. Its store is a protocol;
+        // EZPZData's GRDB store is Room's twin.
+        .target(name: "CoreSync", dependencies: ["CoreNetwork", "CoreJS"]),
+        // The sign-in flow as plain logic (android/feature-auth's view models and checks) and the shell's gate rules, so `swift test`
+        // holds them; FeatureAuth in EZPZFeatures draws them.
+        .target(name: "CoreAuth", dependencies: ["CoreNetwork", "CoreSync"]),
+        // Reads contracts/fixtures and compares JSON with a tolerance, and starts the real Flask server for the live tests. Test
+        // support only.
         .target(name: "CoreTesting", dependencies: ["CoreJS"]),
+        // The sync scenarios as plain functions, the fake server and a device: run on the fake, the real server and every store.
+        .target(name: "CoreSyncTesting", dependencies: ["CoreSync", "CoreNetwork", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreJSTests", dependencies: ["CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreModelTests", dependencies: ["CoreModel", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreGeoTests", dependencies: ["CoreGeo", "CoreModel", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreMapTests", dependencies: ["CoreMap", "CoreGeo", "CoreModel", "CoreJS", "CoreTesting"]),
         .testTarget(name: "DesignTokensTests", dependencies: ["DesignTokens"]),
+        .testTarget(name: "CoreNetworkTests", dependencies: ["CoreNetwork", "CoreJS", "CoreTesting"]),
+        .testTarget(name: "CoreSyncTests", dependencies: ["CoreSync", "CoreSyncTesting", "CoreNetwork", "CoreJS", "CoreTesting"]),
+        .testTarget(name: "CoreAuthTests", dependencies: ["CoreAuth", "CoreNetwork", "CoreSync", "CoreTesting"]),
         .testTarget(name: "CorePlanningTests", dependencies: ["CorePlanning", "CoreGeo", "CoreModel", "CoreJS", "CoreTesting"]),
     ],
     swiftLanguageModes: [.v6]

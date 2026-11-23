@@ -120,14 +120,18 @@ struct PanelContent: View {
     }
 }
 
-/// The account's menu: who is signed in (I2's sign-in), night mode, the version.
+/// The account's menu: who is signed in, night mode, the version, sign-out (Android's `AccountButton`).
 struct AccountMenu: View {
     let display: DisplaySettings
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         Menu {
-            Section("Not signed in") {
+            Section(services.shell.auth.user.map { "Signed in as \($0.email)" } ?? "Not signed in") {
                 Toggle("Night mode", systemImage: "moon", isOn: Binding(get: { display.night }, set: { display.night = $0 }))
+                if services.shell.auth.user != nil {
+                    Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await services.shell.signOut() } }
+                }
             }
             Section { Text("EZ/PZ \(AppInfo.version) (\(AppInfo.build))") }
         } label: {

@@ -10,6 +10,7 @@ let package = Package(
     products: [
         .library(name: "DesignSystem", targets: ["DesignSystem"]),
         .library(name: "FeatureMap", targets: ["FeatureMap"]),
+        .library(name: "FeatureAuth", targets: ["FeatureAuth"]),
     ],
     dependencies: [
         .package(path: "../EZPZCore"),
@@ -30,6 +31,15 @@ let package = Package(
                 .product(name: "CoreGeo", package: "EZPZCore"),
                 .product(name: "CoreModel", package: "EZPZCore"),
                 .product(name: "CoreJS", package: "EZPZCore"),
+            ]),
+        // The sign-in screens, the `.mil` gate and what else stands between the person and the app (Android's feature-auth and the
+        // shell's gate screens), over CoreAuth's flows.
+        .target(
+            name: "FeatureAuth",
+            dependencies: [
+                "DesignSystem",
+                .product(name: "CoreAuth", package: "EZPZCore"),
+                .product(name: "CoreNetwork", package: "EZPZCore"),
             ]),
     ]
 )
