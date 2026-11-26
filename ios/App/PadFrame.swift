@@ -41,6 +41,7 @@ struct PadFrame: View {
                     frame.choose(.routes)
                     frame.inspector = true
                 }
+                MeasureMapBar(workspace: services.measures) { map.camera?.center }
                 ZStack(alignment: .bottomTrailing) {
                     ReadoutPill(store: map).mapChrome(map, "pad.readout").frame(maxWidth: .infinity)
                     MapButtons(store: map).mapChrome(map, "pad.buttons")

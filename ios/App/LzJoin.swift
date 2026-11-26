@@ -94,13 +94,15 @@ final class MapHandler: MapInteraction {
     let lz: LzWorkspace
     let routes: RouteWorkspace
     let points: PointsWorkspace
+    let measures: MeasuresWorkspace
     let map: MapStore
     private var draggingRoute = false
 
-    init(lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, map: MapStore) {
+    init(lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, measures: MeasuresWorkspace, map: MapStore) {
         self.lz = lz
         self.routes = routes
         self.points = points
+        self.measures = measures
         self.map = map
     }
 
@@ -110,6 +112,7 @@ final class MapHandler: MapInteraction {
     func mapTapped(_ tap: MapTap) -> Bool {
         if lzTakesTaps { return lz.tapped(at: tap.at, graphic: nil, corner: nil) }
         if routes.sketching.draft != nil { return routes.tapped(at: tap.at, hit: nil) }
+        if measures.draft != nil { return measures.add(tap.at) }
         let scene = map.lz.scene
         if let graphic = LzHitTest.graphic(scene, at: tap.point, zoom: tap.zoom, project: tap.project) {
             routes.selection.releasePoint()
@@ -119,6 +122,17 @@ final class MapHandler: MapInteraction {
             lz.editor.deselect()
             lz.releaseCorner()
             return routes.tapped(at: tap.at, hit: hit)
+        }
+        // A FLOT or phase line: tapped again, it is put down.
+        if let line = MeasuresHitTest.pick(map.measures, at: tap.point, reach: reach, project: tap.project) {
+            lz.editor.deselect()
+            lz.releaseCorner()
+            routes.selection.clear()
+            points.held = nil
+            let kind: LineKind = line.kind == .flot ? .flot : .phaseLine
+            let held = HeldLine(setId: line.setId, kind: kind, lineId: line.lineId)
+            measures.held = measures.held == held ? nil : held
+            return true
         }
         if let corner = LzHitTest.corner(scene, at: tap.point, project: tap.project) {
             return lz.tapped(at: tap.at, graphic: nil, corner: corner)
@@ -133,12 +147,17 @@ final class MapHandler: MapInteraction {
             return true
         }
         let putDown = lz.tapped(at: tap.at, graphic: nil, corner: nil)
-        let pointDown = points.held != nil
+        let pointDown = points.held != nil || measures.held != nil
         points.held = nil
+        measures.held = nil
         return routes.tapped(at: tap.at, hit: nil) || putDown || pointDown
     }
 
     func mapPressed(_ tap: MapTap) -> Bool {
+        // A point of the held FLOT or phase line is picked up first: it is drawn over everything else.
+        if let index = measures.vertex(near: tap.point, reach: reach, project: tap.project), measures.pickUp(index) {
+            return true
+        }
         if lz.pressed(at: tap.at, target: LzHitTest.press(map.lz.scene, at: tap.point, zoom: tap.zoom, project: tap.project)) {
             return true
         }
@@ -150,6 +169,10 @@ final class MapHandler: MapInteraction {
     }
 
     func mapDragged(_ tap: MapTap) {
+        if measures.dragging {
+            measures.dragged(to: tap.at)
+            return
+        }
         if draggingRoute {
             routes.dragged(to: tap.at)
             return
@@ -161,6 +184,10 @@ final class MapHandler: MapInteraction {
     }
 
     func mapDragEnded() {
+        if measures.dragging {
+            Task { await measures.dragEnded() }
+            return
+        }
         if draggingRoute {
             draggingRoute = false
             routes.dragEnded()
@@ -171,9 +198,23 @@ final class MapHandler: MapInteraction {
 
     var takesPencil: Bool { lz.boundary.draft != nil || lz.backstop.draft != nil }
     private var lzTakesTaps: Bool { takesPencil || lz.placement.placing != nil }
-    var takesTaps: Bool { lzTakesTaps || routes.sketching.draft != nil }
+    var takesTaps: Bool { lzTakesTaps || routes.sketching.draft != nil || measures.draft != nil }
     func mapPencil(_ tap: MapTap) {
         if lz.boundary.draft != nil { lz.boundary.add(tap.at) } else { lz.backstop.add(tap.at) }
+    }
+}
+
+extension MeasuresWorkspace {
+    /// What the map draws of the FLOTs and phase lines open, and of one being drawn.
+    func mapScene() -> MeasuresScene {
+        MeasuresScene(
+            lines: lines.map { line in
+                MeasuresScene.Line(
+                    setId: line.setId, lineId: line.lineId, kind: line.kind == .flot ? .flot : .phaseLine, points: line.points,
+                    flipped: line.flipped, label: line.label,
+                    held: held == HeldLine(setId: line.setId, kind: line.kind, lineId: line.lineId))
+            },
+            draft: draft?.points ?? [], draftKind: draft.map { $0.kind == .flot ? .flot : .phaseLine })
     }
 }
 

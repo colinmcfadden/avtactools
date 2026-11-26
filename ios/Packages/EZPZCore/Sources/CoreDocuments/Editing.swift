@@ -10,7 +10,7 @@ import Observation
 @Observable
 public final class DrawingMode {
     public enum Kind: String, Sendable {
-        case boundary, route, placement, backstop
+        case boundary, route, placement, backstop, line
         var noun: String { rawValue }
     }
 

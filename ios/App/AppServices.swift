@@ -28,6 +28,7 @@ final class AppServices {
     let routes: RouteWorkspace
     /// The local points: the Library's sets, this session's, and the point held.
     let points: PointsWorkspace
+    let measures: MeasuresWorkspace
     /// The map overlays brought in for this session.
     let overlays: OverlayWorkspace
     /// The files brought in, waiting for the review.
@@ -87,16 +88,20 @@ final class AppServices {
             repository: PointSetRepository(sync: records, requests: asks), views: DefaultsPointViewStore("ezpz.pointSetViews"))
         self.points = points
         routes.localNames = { MainActor.assumeIsolated { points.names } }
+        measures = MeasuresWorkspace(repository: routeRepository, mode: lz.drawing)
         overlays = OverlayWorkspace()
         imports = ImportQueue()
-        mapHandler = MapHandler(lz: lz, routes: routes, points: points, map: map)
+        mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, map: map)
         map.interaction = mapHandler
         relay.services = self
         Task { [lz] in
             for await kinds in observed.changes() where kinds.contains(.lz) || kinds.contains(.aircraft) { await lz.reload() }
         }
-        Task { [routes] in
-            for await kinds in observed.changes() where kinds.contains(.route) || kinds.contains(.mission) { await routes.reload() }
+        Task { [routes, measures] in
+            for await kinds in observed.changes() where kinds.contains(.route) || kinds.contains(.mission) {
+                await routes.reload()
+                await measures.reload()
+            }
         }
         Task { [points] in
             for await kinds in observed.changes() where kinds.contains(.pointSet) { await points.reload() }
@@ -175,6 +180,7 @@ final class AppServices {
     func planningOpened() async {
         await lz.restore()
         await routes.restore()
+        await measures.restore()
         await points.reload()
         await lz.aircraft.refreshQuietly()
     }
@@ -183,6 +189,7 @@ final class AppServices {
         await lz.signedOut()
         await routes.signedOut()
         points.signedOut()
+        measures.signedOut()
         overlays.signedOut()
         imports.signedOut()
         SharedFiles.clearAll()

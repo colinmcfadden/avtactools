@@ -38,6 +38,7 @@ struct RootView: View {
                 GridLabels(store: map).frame(width: full.width, height: full.height)
                 LzOverlay(store: map).frame(width: full.width, height: full.height)
                 RouteOverlay(store: map).frame(width: full.width, height: full.height)
+                MeasuresOverlay(store: map).frame(width: full.width, height: full.height)
                 PointNamesOverlay(store: map).frame(width: full.width, height: full.height)
                 NightDim().frame(width: full.width, height: full.height)
                 if pad {
@@ -52,6 +53,8 @@ struct RootView: View {
         }
         .task { await services.planningOpened() }
         .onChange(of: services.points.mapScene(), initial: true) { _, scene in map.points = scene }
+        .onChange(of: services.measures.mapScene(), initial: true) { _, scene in map.measures = scene }
+        .onChange(of: services.measures.held) { _, held in if held != nil { frame.choose(.routes) } }
         .onChange(of: services.overlays.mapScene(), initial: true) { _, scene in map.overlays = scene }
         .onChange(of: services.points.held) { _, held in if held != nil { frame.choose(.imports) } }
         .onChange(of: services.points.notice) { _, words in
@@ -112,7 +115,8 @@ struct ImportPresenters: ViewModifier {
                 if case .success(let urls) = result { services.bringIn(urls) }
             }
             .sheet(item: $frame.library) { tab in
-                LibraryPage(lz: services.lz, routes: services.routes, points: services.points, tab: tab) { opened in
+                LibraryPage(lz: services.lz, routes: services.routes, points: services.points, measures: services.measures, tab: tab) {
+                    opened in
                     frame.library = nil
                     frame.choose(opened == .lz ? .lz : opened == .routes ? .routes : .imports)
                 }
@@ -220,7 +224,7 @@ struct PanelContent: View {
                 map.fly(to: at, zoom: 16)
             }
         } else if panel == .routes {
-            RoutesPanel(workspace: services.routes, planElsewhere: planElsewhere) { map.camera?.center }
+            RoutesPanel(workspace: services.routes, measures: services.measures, planElsewhere: planElsewhere) { map.camera?.center }
         } else if panel == .imports {
             ImportsPanel(
                 points: services.points, overlays: services.overlays, routes: services.routes, crosshair: { map.camera?.center },

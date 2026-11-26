@@ -26,6 +26,8 @@ public struct LibraryPage: View {
     let lz: LzWorkspace
     let routes: RouteWorkspace
     let points: PointsWorkspace
+    /// Sets of FLOTs and phase lines, listed with the routes (they are kept as route records with no routes).
+    let measures: MeasuresWorkspace?
     /// The item opened: the frame shuts the Library and shows its panel.
     let opened: (Tab) -> Void
     @State private var tab: Tab
@@ -39,11 +41,13 @@ public struct LibraryPage: View {
     @Environment(\.palette) private var palette
 
     public init(
-        lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, tab: Tab, opened: @escaping (Tab) -> Void
+        lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, measures: MeasuresWorkspace? = nil, tab: Tab,
+        opened: @escaping (Tab) -> Void
     ) {
         self.lz = lz
         self.routes = routes
         self.points = points
+        self.measures = measures
         self.opened = opened
         _tab = State(initialValue: tab)
     }
@@ -58,6 +62,7 @@ public struct LibraryPage: View {
         var open: Bool
         var conflict: Bool
         var pending: Bool
+        var lines = false
     }
 
     public var body: some View {
@@ -108,6 +113,7 @@ public struct LibraryPage: View {
         .task {
             await lz.reload()
             await routes.reload()
+            await measures?.reload()
             await points.reload()
         }
     }
@@ -139,13 +145,18 @@ public struct LibraryPage: View {
                     updatedAt: d.updatedAt, open: lz.open.ids.contains(d.uuid), conflict: d.conflictOf != nil, pending: d.sync == .pending)
             }
         case .routes:
+            let lineSets = measures?.ids ?? []
             list = routes.library.map { s in
-                Item(
+                let lines = lineSets.contains(s.uuid)
+                let open = lines ? measures?.set(s.uuid) != nil : routes.open.ids.contains(s.uuid)
+                return Item(
                     id: s.uuid, name: s.name,
-                    detail: s.isMission
-                        ? "Mission · \(RouteWords.count(s.routeCount, "route"))" : RouteWords.count(s.routeCount, "route"),
-                    grid: "", updatedAt: s.updatedAt, open: routes.open.ids.contains(s.uuid), conflict: s.conflictOf != nil,
-                    pending: s.sync == .pending)
+                    detail: lines
+                        ? "Control measures"
+                        : s.isMission
+                            ? "Mission · \(RouteWords.count(s.routeCount, "route"))" : RouteWords.count(s.routeCount, "route"),
+                    grid: "", updatedAt: s.updatedAt, open: open, conflict: s.conflictOf != nil,
+                    pending: s.sync == .pending, lines: lines)
             }
         case .points:
             list = points.sets.filter { !$0.session }.map { s in
@@ -214,7 +225,13 @@ public struct LibraryPage: View {
         case .lz:
             if await lz.openLz(item.id) { opened(.lz) } else { refusal = lz.error }
         case .routes:
-            if await routes.openSet(item.id) { opened(.routes) } else { refusal = routes.error }
+            if item.lines, let measures {
+                if await measures.open(item.id) { opened(.routes) } else { refusal = measures.error }
+            } else if await routes.openSet(item.id) {
+                opened(.routes)
+            } else {
+                refusal = routes.error
+            }
         case .points: break
         }
     }
@@ -223,7 +240,12 @@ public struct LibraryPage: View {
         refusal = nil
         switch tab {
         case .lz: refusal = await lz.renameSaved(item.id, typedName)
-        case .routes: refusal = await routes.renameSet(item.id, to: typedName)
+        case .routes:
+            if item.lines, let measures {
+                refusal = await measures.rename(item.id, to: typedName)
+            } else {
+                refusal = await routes.renameSet(item.id, to: typedName)
+            }
         case .points: await points.rename(item.id, to: typedName)
         }
     }
@@ -239,7 +261,8 @@ public struct LibraryPage: View {
     private func delete(_ item: Item) async {
         switch tab {
         case .lz: await lz.delete(item.id)
-        case .routes: await routes.delete(item.id)
+        case .routes:
+            if item.lines, let measures { await measures.delete(item.id) } else { await routes.delete(item.id) }
         case .points: await points.delete(item.id)
         }
     }

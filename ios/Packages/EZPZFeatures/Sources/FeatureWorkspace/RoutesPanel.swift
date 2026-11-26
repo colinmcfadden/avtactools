@@ -15,6 +15,8 @@ public struct RoutesPanel: View {
     let crosshair: () -> LatLon?
     /// On an iPad the held route's plan is the inspector's, beside the map.
     let planElsewhere: Bool
+    /// The FLOTs and phase lines, listed under the routes (they are no route set's).
+    let measures: MeasuresWorkspace?
     @State private var naming = false
     @State private var typedName = ""
     @State private var nameRefusal: String?
@@ -25,8 +27,12 @@ public struct RoutesPanel: View {
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
 
-    public init(workspace: RouteWorkspace, planElsewhere: Bool = false, crosshair: @escaping () -> LatLon?) {
+    public init(
+        workspace: RouteWorkspace, measures: MeasuresWorkspace? = nil, planElsewhere: Bool = false,
+        crosshair: @escaping () -> LatLon?
+    ) {
         self.workspace = workspace
+        self.measures = measures
         self.planElsewhere = planElsewhere
         self.crosshair = crosshair
     }
@@ -50,7 +56,8 @@ public struct RoutesPanel: View {
                 SectionLabel("Also open")
                 ForEach(others) { set in row(set, open: true) }
             }
-            let library = workspace.library.filter { !workspace.open.ids.contains($0.uuid) }
+            let lines = measures?.ids ?? []
+            let library = workspace.library.filter { !workspace.open.ids.contains($0.uuid) && !lines.contains($0.uuid) }
             if !library.isEmpty {
                 SectionLabel("In the Library")
                 ForEach(library) { s in
@@ -63,6 +70,7 @@ public struct RoutesPanel: View {
                 Text("No routes yet. Sketch one on the map: tap for each point, then Finish.")
                     .font(.callout).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
             }
+            if let measures { MeasuresSection(workspace: measures) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

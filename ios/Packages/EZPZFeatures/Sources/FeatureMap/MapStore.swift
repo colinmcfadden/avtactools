@@ -50,6 +50,8 @@ public final class MapStore {
     public var points = PointScene() { didSet { if points != oldValue { pointsChanged?(points) } } }
     @ObservationIgnored var pointsChanged: ((PointScene) -> Void)?
     /// The overlays brought in and shown, under everything planned.
+    /// The FLOTs and phase lines, drawn over the map in screen space (`MeasuresOverlay`).
+    public var measures = MeasuresScene()
     public var overlays = OverlayScene() { didSet { if overlays != oldValue { overlaysChanged?(overlays) } } }
     @ObservationIgnored var overlaysChanged: ((OverlayScene) -> Void)?
     /// Asked about a tap, a press and a drag before the map does anything of its own.
