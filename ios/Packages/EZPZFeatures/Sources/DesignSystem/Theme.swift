@@ -100,3 +100,13 @@ public enum Metrics {
     /// The least a control over the map is, for gloves: the platform's 44 pt is not enough (docs/IOS_PLAN.md §7.3).
     public static let mapControl: CGFloat = 48
 }
+
+extension Color {
+    /// `#RRGGBB` (any case), else nil.
+    public init?(hexRGB text: String) {
+        let hex = text.hasPrefix("#") ? String(text.dropFirst()) : ""
+        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+        self.init(
+            red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+    }
+}

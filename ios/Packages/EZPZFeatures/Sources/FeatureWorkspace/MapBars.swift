@@ -355,7 +355,7 @@ struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
 }
 
 extension View {
-    fileprivate func barCard() -> some View {
+    func barCard() -> some View {
         padding(14).mapGlass(RoundedRectangle(cornerRadius: 22), interactive: false)
     }
 }

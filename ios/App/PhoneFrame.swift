@@ -102,6 +102,9 @@ struct PhoneFrame: View {
             LzMapBar(workspace: services.lz, crosshair: { map.camera?.center }) {
                 frame.choose(.lz)
             }
+            RouteMapBar(workspace: services.routes, crosshair: { map.camera?.center }) {
+                frame.choose(.routes)
+            }
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named("phone"))
             } action: { box in

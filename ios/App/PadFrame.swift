@@ -37,6 +37,10 @@ struct PadFrame: View {
                 LzMapBar(workspace: services.lz, crosshair: { map.camera?.center }) { frame.inspector = true }
                     // Clear of the tool rail on the map's trailing edge.
                     .padding(.trailing, frame.panel == .lz ? Metrics.mapControl + gap : 0)
+                RouteMapBar(workspace: services.routes, crosshair: { map.camera?.center }) {
+                    frame.choose(.routes)
+                    frame.inspector = true
+                }
                 ZStack(alignment: .bottomTrailing) {
                     ReadoutPill(store: map).mapChrome(map, "pad.readout").frame(maxWidth: .infinity)
                     MapButtons(store: map).mapChrome(map, "pad.buttons")
@@ -143,11 +147,15 @@ struct PadFrame: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Plan").font(.title3.weight(.semibold))
-                if services.lz.session.active != nil {
+                if frame.panel == .routes, let held = services.routes.selection.held,
+                    let route = services.routes.session.active?.route(held.routeId)
+                {
+                    RoutePlanView(workspace: services.routes, route: route) { map.camera?.center }
+                } else if services.lz.session.active != nil {
                     LzPlan(workspace: services.lz) { map.camera?.center }
                 } else {
                     Text(
-                        "The open LZ/PZ's plan, its tools and what is placed on it, is shown here once one is open. A route's nav log joins with routes (I6)."
+                        "The open LZ/PZ's plan, its tools and what is placed on it, is shown here once one is open. A route's plan is shown here once a route is held in the Routes panel."
                     )
                     .foregroundStyle(palette.onSurfaceVariant)
                 }

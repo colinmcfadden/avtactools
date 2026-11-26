@@ -21,7 +21,9 @@ final class AppServices {
     let affiliation: AffiliationFlow
     /// The LZ/PZs: the open set, the one on the map, its analysis, weather, tools and aircraft.
     let lz: LzWorkspace
-    private let lzHandler: LzMapHandler
+    /// The sets of routes: the open ones, the one on the map, its routes and their plans.
+    let routes: RouteWorkspace
+    private let mapHandler: MapHandler
     /// The database could not be opened where it lives, so this launch keeps its plans in memory only.
     let databaseProblem: Bool
     private(set) var lastSync: SyncReport?
@@ -66,11 +68,19 @@ final class AppServices {
             analysis: AnalysisService(api: client, session: session), weather: WeatherService(api: client, cache: WeatherFileCache()),
             aircraft: AircraftProfiles(
                 sync: records, store: FileMasterProfiles(), source: client, choice: DefaultsAircraftChoice(), requests: asks))
-        lzHandler = LzMapHandler(workspace: lz, map: map)
-        map.interaction = lzHandler
+        let routeRepository = RouteRepository(sync: records, requests: asks)
+        let routeSession = RouteSession.routes(routeRepository)
+        routes = RouteWorkspace(
+            repository: routeRepository, session: routeSession, open: OpenRouteSets(store: DefaultsIdList("ezpz.openRouteSets")),
+            planning: RoutePlanning(api: client, session: routeSession), aircraft: lz.aircraft, drawing: lz.drawing)
+        mapHandler = MapHandler(lz: lz, routes: routes, map: map)
+        map.interaction = mapHandler
         relay.services = self
         Task { [lz] in
             for await kinds in observed.changes() where kinds.contains(.lz) || kinds.contains(.aircraft) { await lz.reload() }
+        }
+        Task { [routes] in
+            for await kinds in observed.changes() where kinds.contains(.route) || kinds.contains(.mission) { await routes.reload() }
         }
     }
 
@@ -98,11 +108,13 @@ final class AppServices {
     /// Once the person is in: the LZ/PZ that was on the map comes back, and the admin's airframes are asked for quietly.
     func planningOpened() async {
         await lz.restore()
+        await routes.restore()
         await lz.aircraft.refreshQuietly()
     }
 
     private func signedOut() async {
         await lz.signedOut()
+        await routes.signedOut()
         affiliation.useDifferentAddress()
         auth.open(.signIn)
     }

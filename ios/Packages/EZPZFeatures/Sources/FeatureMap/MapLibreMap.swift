@@ -85,6 +85,7 @@ public struct MapLibreMap: UIViewRepresentable {
         // Read here so a new padding updates the view: the frame may set it before the view exists.
         context.coordinator.applyPadding(store.padding)
         context.coordinator.showLz(store.lz)
+        context.coordinator.showRoutes(store.routes)
     }
 
     @MainActor
@@ -104,6 +105,8 @@ public struct MapLibreMap: UIViewRepresentable {
         var slopeSource: MLNImageSource?
         var slopeLayer: MLNRasterStyleLayer?
         var drawnLz: LzMapContent?
+        var routeSource: MLNShapeSource?
+        var drawnRoutes: RouteScene?
         var drawnSlope: SlopeImage??
         var doubleTaps: [UIGestureRecognizer] = []
         weak var singleTap: UIGestureRecognizer?
@@ -148,6 +151,7 @@ public struct MapLibreMap: UIViewRepresentable {
         public func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installGrid(in: style)
             installLz(in: style)
+            installRoutes(in: style)
             store.cameraMoved(byHand: false)
             store.settleGrid()
         }

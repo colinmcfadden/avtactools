@@ -15,6 +15,15 @@ public struct OpenRouteSet: Equatable, Identifiable, Sendable {
     public var isMission: Bool
     public var sync: SyncStatus?
     public var conflictOf: String?
+
+    public init(id: String, name: String, routeCount: Int, isMission: Bool, sync: SyncStatus?, conflictOf: String?) {
+        self.id = id
+        self.name = name
+        self.routeCount = routeCount
+        self.isMission = isMission
+        self.sync = sync
+        self.conflictOf = conflictOf
+    }
 }
 
 /// What the map menu's *Add route point here* does now.

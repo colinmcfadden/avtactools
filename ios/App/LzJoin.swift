@@ -85,42 +85,82 @@ struct ServicesSync: SyncRequests {
     func requestSync() { ask() }
 }
 
-/// What the map asks of the open LZ/PZ: a tap holds a graphic or a corner, or puts a boundary's corner or a tool's graphic down; a
-/// press on a graphic, a backstop's arrow or the measurement line picks it up; Apple Pencil draws a boundary's corners and a backstop's
-/// line.
+/// What the map asks of the open LZ/PZ and the open set of routes, in Android's order (`HomeViewModel.mapTapped`): a boundary's corner, a
+/// backstop's point or a tool's graphic while one is drawn; a route's point while one is drawn; a planning graphic; a route or its point;
+/// a corner of the boundary; else what is held is put down, and a tap with nothing to put down is the frame's. A press picks up a
+/// graphic, a backstop's arrow or the measurement line, else a route's point; Apple Pencil draws a boundary's corners and a backstop's line.
 @MainActor
-final class LzMapHandler: MapInteraction {
-    let workspace: LzWorkspace
+final class MapHandler: MapInteraction {
+    let lz: LzWorkspace
+    let routes: RouteWorkspace
     let map: MapStore
+    private var draggingRoute = false
 
-    init(workspace: LzWorkspace, map: MapStore) {
-        self.workspace = workspace
+    init(lz: LzWorkspace, routes: RouteWorkspace, map: MapStore) {
+        self.lz = lz
+        self.routes = routes
         self.map = map
     }
 
+    /// A finger's reach on the screen, as a planning graphic is hit.
+    private let reach = 24.0
+
     func mapTapped(_ tap: MapTap) -> Bool {
+        if lzTakesTaps { return lz.tapped(at: tap.at, graphic: nil, corner: nil) }
+        if routes.sketching.draft != nil { return routes.tapped(at: tap.at, hit: nil) }
         let scene = map.lz.scene
-        let graphic = LzHitTest.graphic(scene, at: tap.point, zoom: tap.zoom, project: tap.project)
-        let corner = graphic == nil ? LzHitTest.corner(scene, at: tap.point, project: tap.project) : nil
-        return workspace.tapped(at: tap.at, graphic: graphic, corner: corner)
+        if let graphic = LzHitTest.graphic(scene, at: tap.point, zoom: tap.zoom, project: tap.project) {
+            routes.selection.releasePoint()
+            return lz.tapped(at: tap.at, graphic: graphic, corner: nil)
+        }
+        if let hit = RouteHitTest.pick(map.routes, at: tap.point, reach: reach, project: tap.project) {
+            lz.editor.deselect()
+            lz.releaseCorner()
+            return routes.tapped(at: tap.at, hit: hit)
+        }
+        if let corner = LzHitTest.corner(scene, at: tap.point, project: tap.project) {
+            return lz.tapped(at: tap.at, graphic: nil, corner: corner)
+        }
+        let putDown = lz.tapped(at: tap.at, graphic: nil, corner: nil)
+        return routes.tapped(at: tap.at, hit: nil) || putDown
     }
 
     func mapPressed(_ tap: MapTap) -> Bool {
-        workspace.pressed(at: tap.at, target: LzHitTest.press(map.lz.scene, at: tap.point, zoom: tap.zoom, project: tap.project))
+        if lz.pressed(at: tap.at, target: LzHitTest.press(map.lz.scene, at: tap.point, zoom: tap.zoom, project: tap.project)) {
+            return true
+        }
+        let hit = RouteHitTest.pick(map.routes, at: tap.point, reach: reach, project: tap.project)
+        guard routes.pressed(at: tap.at, hit: hit) else { return false }
+        lz.editor.deselect()
+        draggingRoute = true
+        return true
     }
 
     func mapDragged(_ tap: MapTap) {
-        workspace.dragged(to: tap.at) { place in
+        if draggingRoute {
+            routes.dragged(to: tap.at)
+            return
+        }
+        lz.dragged(to: tap.at) { place in
             guard let p = tap.project(place) else { return .infinity }
             return hypot(p.x - tap.point.x, p.y - tap.point.y)
         }
     }
 
-    func mapDragEnded() { workspace.dragEnded() }
-    var takesPencil: Bool { workspace.boundary.draft != nil || workspace.backstop.draft != nil }
-    var takesTaps: Bool { takesPencil || workspace.placement.placing != nil }
+    func mapDragEnded() {
+        if draggingRoute {
+            draggingRoute = false
+            routes.dragEnded()
+        } else {
+            lz.dragEnded()
+        }
+    }
+
+    var takesPencil: Bool { lz.boundary.draft != nil || lz.backstop.draft != nil }
+    private var lzTakesTaps: Bool { takesPencil || lz.placement.placing != nil }
+    var takesTaps: Bool { lzTakesTaps || routes.sketching.draft != nil }
     func mapPencil(_ tap: MapTap) {
-        if workspace.boundary.draft != nil { workspace.boundary.add(tap.at) } else { workspace.backstop.add(tap.at) }
+        if lz.boundary.draft != nil { lz.boundary.add(tap.at) } else { lz.backstop.add(tap.at) }
     }
 }
 

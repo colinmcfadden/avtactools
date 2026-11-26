@@ -36,6 +36,7 @@ struct RootView: View {
                 // The dim goes over the grid's labels too (Android's order): bright pills would light a cockpit at night.
                 GridLabels(store: map).frame(width: full.width, height: full.height)
                 LzOverlay(store: map).frame(width: full.width, height: full.height)
+                RouteOverlay(store: map).frame(width: full.width, height: full.height)
                 NightDim().frame(width: full.width, height: full.height)
                 if pad {
                     PadFrame(map: map, display: display, frame: frame, window: full, safe: inset)
@@ -49,6 +50,13 @@ struct RootView: View {
         }
         .task { await services.planningOpened() }
         .onChange(of: services.lz.mapContent(), initial: true) { _, content in map.lz = content }
+        .onChange(of: services.routes.scene, initial: true) { _, scene in map.routes = scene }
+        .onChange(of: services.routes.notice) { _, words in
+            if let words {
+                map.toast = words
+                services.routes.notice = nil
+            }
+        }
         .onChange(of: services.lz.notice) { _, words in
             if let words {
                 map.toast = words
@@ -133,6 +141,8 @@ struct PanelContent: View {
             LzPanel(workspace: services.lz, planElsewhere: planElsewhere, crosshair: { map.camera?.center }) { at in
                 map.fly(to: at, zoom: 16)
             }
+        } else if panel == .routes {
+            RoutesPanel(workspace: services.routes, planElsewhere: planElsewhere) { map.camera?.center }
         } else {
             later
         }
