@@ -71,6 +71,9 @@ struct DtoFixtureTests {
         "elevations": one(ElevationsResponse.self),
         "elevations: no points": one(ElevationsResponse.self),
         "elevations: sampling fails": one(ElevationsResponse.self),
+        "route-winds": one(RouteWindsResponse.self),
+        "route-winds: no points": one(RouteWindsResponse.self),
+        "route-winds: no station answers": one(RouteWindsResponse.self),
         "weather": one(WeatherReportDto.self),
         "weather: the second station is nearer": one(WeatherReportDto.self),
         "weather: no station and no NOTAMs": one(WeatherReportDto.self),
@@ -93,6 +96,7 @@ struct DtoFixtureTests {
     static let routes = [
         "/api/config", "/api/auth/", "/api/lz", "/api/routes", "/api/pointsets", "/api/briefs", "/api/threatsets",
         "/api/aircraft-profiles", "/api/sync/changes", "/api/analyze-field", "/api/terrain-analysis", "/api/elevations", "/api/weather",
+        "/api/route-winds",
     ]
 
     @Test(arguments: decoders.keys.sorted())

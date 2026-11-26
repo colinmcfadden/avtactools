@@ -242,6 +242,59 @@ public struct ElevationsResponse: ServerBody, Equatable {
     }
 }
 
+/// What `/api/route-winds` found for one point: the nearest station's wind (where it blows FROM, whole degrees true, 0 when variable),
+/// from its latest observation (`METAR`) or its forecast (`TAF`), and that observation's temperature.
+public struct PointWindDto: ServerBody, Equatable {
+    public var dirTrue: Int
+    public var speedKts: Double
+    public var variable: Bool
+    public var tempC: Double?
+    public var station: String?
+    public var source: String
+    public var distanceMiles: Double
+
+    public init(fields f: inout Fields) throws(BodyError) {
+        dirTrue = try f.int("dirTrue")
+        speedKts = try f.double("speedKts")
+        variable = try f.bool("variable")
+        tempC = try f.optionalDouble("tempC")
+        station = try f.optionalString("station")
+        source = try f.string("source")
+        distanceMiles = try f.double("distanceMiles")
+    }
+}
+
+/// What `/api/route-winds` answered: a wind for each point a station was found for, by the id it was asked under.
+public struct RouteWindsResponse: ServerBody, Equatable {
+    public var winds: [(id: String, wind: PointWindDto)]
+
+    public init(fields f: inout Fields) throws(BodyError) {
+        winds = []
+        for entry in try f.object("winds") {
+            winds.append((entry.key, try PointWindDto.read(entry.value, strict: f.strict, path: "$.winds." + entry.key)))
+        }
+    }
+
+    public static func == (a: Self, b: Self) -> Bool {
+        a.winds.count == b.winds.count && zip(a.winds, b.winds).allSatisfy { $0.id == $1.id && $0.wind == $1.wind }
+    }
+}
+
+/// One point a wind is asked for: its id, where, and the instant it is wanted (ISO, UTC), nil for now.
+public struct WindQuestion: Equatable, Sendable {
+    public var id: String
+    public var lat: Double
+    public var lon: Double
+    public var time: String?
+
+    public init(id: String, lat: Double, lon: Double, time: String?) {
+        self.id = id
+        self.lat = lat
+        self.lon = lon
+        self.time = time
+    }
+}
+
 /// What `/api/weather` says about a position. The services behind it are other people's, so it always answers with what could be had:
 /// no station is `station_id` `TIMEOUT` with null numbers, and the NOTAMs are an object of lists by feature or a sentence. A few fields
 /// are a number or text (`VRB`, `10+`, `--`), so they are kept as sent; `WeatherMapping` reads them.
@@ -310,6 +363,21 @@ extension ApiClient {
         let answer: ElevationsResponse = try decode(
             try await execute(Call("POST", "/api/elevations", body: .object(JSONObject([("points", .array(list))])))))
         return answer.elevationsFt
+    }
+
+    /// The wind at each of `points` from the nearest station: the latest observation, or the forecast for a point wanted more than about
+    /// half an hour ahead. A point no station was found for is not in the answer. An empty list asks nothing.
+    public func routeWinds(_ points: [WindQuestion]) async throws -> [(id: String, wind: PointWindDto)] {
+        if points.isEmpty { return [] }
+        let list = JSONArray(
+            points.map { q in
+                var o = JSONObject([("id", .string(q.id)), ("lat", .number(JSONNumber(q.lat))), ("lon", .number(JSONNumber(q.lon)))])
+                if let time = q.time { o = o.setting("time", .string(time)) }
+                return .object(o)
+            })
+        let answer: RouteWindsResponse = try decode(
+            try await execute(Call("POST", "/api/route-winds", body: .object(JSONObject([("points", .array(list))])))))
+        return answer.winds
     }
 
     /// The nearest station's report and the NOTAMs round a position. Always an answer when the server is reached.
