@@ -318,6 +318,26 @@ public final class RouteWorkspace {
     }
 
     /// The set's name from its file's: without `.msnx`, in capitals, at most 80 characters.
+    /// Brings in the routes of a Garmin flight plan or a GPX as a new set of sketched routes, named `name`, and opens it. The routes'
+    /// extent, for the map to go to; nil when nothing was brought in.
+    public func importRoutes(_ file: RouteFiles.RouteFile, name: String) async -> MissionRoutes.Extent? {
+        guard !file.routes.isEmpty else {
+            fail(RouteFiles.noRoute)
+            return nil
+        }
+        let clean = RouteSetNames.clean(name)
+        let setName = LzNames.free(clean.isEmpty ? RouteSetNames.clean(file.name) : clean, library.map(\.name))
+        let opened = await run("The routes could not be kept.") {
+            let set = try await self.repository.create(name: setName, routes: file.routes)
+            _ = try await self.switchTo(set.id)
+            await self.reload()
+            return true
+        }
+        guard opened == true else { return nil }
+        notice = "Brought in \(setName): \(RouteWords.count(file.routes.count, "route"))."
+        return MissionRoutes.extentOf(file.routes)
+    }
+
     static func missionName(_ fileName: String) -> String {
         var base = fileName
         if base.lowercased().hasSuffix(".msnx") { base = String(base.dropLast(5)) }

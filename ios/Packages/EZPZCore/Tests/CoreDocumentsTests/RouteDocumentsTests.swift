@@ -192,4 +192,21 @@ func routeRig() -> (sync: SyncRepository, repository: RouteRepository) {
         #expect(w.error != nil)
         #expect(w.library.count == 1)
     }
+
+    @Test func routesFromAGpxBecomeANewSetOfTheirOwn() async throws {
+        let w = routeWorkspace()
+        let text = """
+            <gpx version="1.1"><rte><name>EAGLE</name><rtept lat="34.5" lon="-84.2"><name>A</name></rtept>\
+            <rtept lat="34.6" lon="-84.3"><name>B</name></rtept></rte></gpx>
+            """
+        let file = try RouteFiles.read(Data(text.utf8), fileName: "eagle.gpx")
+        #expect(await w.importRoutes(file, name: "") != nil)
+        let set = try #require(w.session.active)
+        #expect(set.name == "EAGLE")
+        #expect(set.mission == nil)
+        #expect(set.routes.first?.points.count == 2)
+        // A name taken is kept both ways.
+        _ = await w.importRoutes(file, name: "eagle")
+        #expect(w.session.active?.name == "EAGLE 2")
+    }
 }
