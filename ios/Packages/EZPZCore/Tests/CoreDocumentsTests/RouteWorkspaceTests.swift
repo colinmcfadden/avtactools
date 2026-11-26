@@ -1,8 +1,10 @@
 import CoreDocuments
+import CoreFormats
 import CoreMap
 import CoreModel
 import CorePlanning
 import CoreSync
+import CoreTesting
 import Foundation
 import Testing
 
@@ -117,5 +119,26 @@ func routeWorkspace() -> RouteWorkspace {
         await w.delete(a)
         #expect(w.session.active == nil)
         #expect(w.library.map(\.name) == ["BRAVO"])
+    }
+}
+
+@MainActor
+@Suite struct RouteExportTests {
+    @Test func aSetIsExportedOnTheTemplateAndSharedAsGpx() async throws {
+        let w = routeWorkspace()
+        w.missionTemplate = { try? Fixtures.repositoryBytes("frontend/public/msnx_template.msnx") }
+        await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))
+        w.addAtCrosshair(LatLon(lat: 34.61, lon: -84.21))
+        w.addAtCrosshair(LatLon(lat: 34.62, lon: -84.22))
+        w.finishDrawing(name: "hawk/1")
+        let file = try #require(await w.exportSet())
+        #expect(file.fileName == "HAWK_1.msnx")
+        let read = try MsnxReader.read(file.bytes)
+        #expect(read.routes.map(\.name) == ["HAWK/1"])
+        let route = try #require(w.session.active?.routes.first)
+        let gpx = try #require(w.shareRoute(route.id, .gpx))
+        #expect(gpx.fileName.hasSuffix(".gpx"))
+        #expect(String(decoding: gpx.bytes, as: UTF8.self).contains("<rtept"))
+        #expect(w.foreFlightLink(route.id)?.scheme == "foreflightmobile")
     }
 }

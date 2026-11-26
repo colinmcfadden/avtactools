@@ -20,7 +20,10 @@ public struct RoutesPanel: View {
     @State private var nameRefusal: String?
     @State private var renaming: SketchRoute?
     @State private var confirmDelete: OpenRouteSet?
+    @State private var sharing: SharedURL?
+    @State private var exportWarning: String?
     @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
 
     public init(workspace: RouteWorkspace, planElsewhere: Bool = false, crosshair: @escaping () -> LatLon?) {
         self.workspace = workspace
@@ -33,6 +36,9 @@ public struct RoutesPanel: View {
             header
             if let words = workspace.error {
                 Banner(words, tone: .error) { workspace.error = nil }
+            }
+            if let words = exportWarning {
+                Banner(words, tone: .warning) { exportWarning = nil }
             }
             if let set = workspace.session.active { card(set) }
             if !planElsewhere, let held = workspace.selection.held, let set = workspace.session.active, let route = set.route(held.routeId)
@@ -86,6 +92,7 @@ public struct RoutesPanel: View {
         } message: { _ in
             Text("It is deleted from the Library on every device. This cannot be undone.")
         }
+        .sheet(item: $sharing) { shared in ShareSheet(url: shared.url).presentationDetents([.medium, .large]) }
         .onChange(of: nameRefusal) { _, words in
             if let words {
                 workspace.error = words
@@ -130,6 +137,17 @@ public struct RoutesPanel: View {
                         .disabled(workspace.session.undoDepth == 0)
                     Button("Redo", systemImage: "arrow.uturn.forward") { workspace.redo() }
                         .disabled(workspace.session.redoDepth == 0)
+                    Divider()
+                    Button(set.mission != nil ? "Share the mission (.msnx)" : "Export for AMPS (.msnx)", systemImage: "square.and.arrow.up")
+                    {
+                        Task { share(await workspace.exportSet()) }
+                    }
+                    .disabled(set.routes.isEmpty)
+                    Button("Share every route as one GPX", systemImage: "point.3.connected.trianglepath.dotted") {
+                        share(workspace.shareSet())
+                    }
+                    .disabled(set.routes.isEmpty)
+                    Divider()
                     Button("Close", systemImage: "xmark") { Task { await workspace.close(set.id) } }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
@@ -177,7 +195,15 @@ public struct RoutesPanel: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(held ? .isSelected : [])
             .contextMenu {
+                Button("Open in ForeFlight", systemImage: "airplane") {
+                    if let url = workspace.foreFlightLink(route.id) { openURL(url) }
+                }
+                Button("Share as GPX", systemImage: "square.and.arrow.up") { share(workspace.shareRoute(route.id, .gpx)) }
+                Button("Share as Garmin flight plan (.fpl)", systemImage: "square.and.arrow.up") {
+                    share(workspace.shareRoute(route.id, .fpl))
+                }
                 if workspace.session.active?.mission == nil {
+                    Button("Export this route for AMPS", systemImage: "doc.badge.arrow.up") { share(workspace.exportRoute(route.id)) }
                     Button("Rename…", systemImage: "pencil") {
                         typedName = route.name
                         renaming = route
@@ -185,6 +211,17 @@ public struct RoutesPanel: View {
                     Button("Delete route", systemImage: "trash", role: .destructive) { workspace.deleteRoute(route.id) }
                 }
             }
+        }
+    }
+
+    /// Hands a file to the share sheet, saying first what the person should know of it.
+    private func share(_ file: ExportFile?) {
+        guard let file else { return }
+        exportWarning = file.warning
+        if let url = SharedFiles.write(file) {
+            sharing = SharedURL(url: url)
+        } else {
+            workspace.error = "The file could not be made ready to share."
         }
     }
 

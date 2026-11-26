@@ -5,6 +5,7 @@ import CoreMap
 import CoreNetwork
 import CoreSync
 import FeatureMap
+import FeatureWorkspace
 import Foundation
 import UIKit
 
@@ -73,6 +74,7 @@ final class AppServices {
         routes = RouteWorkspace(
             repository: routeRepository, session: routeSession, open: OpenRouteSets(store: DefaultsIdList("ezpz.openRouteSets")),
             planning: RoutePlanning(api: client, session: routeSession), aircraft: lz.aircraft, drawing: lz.drawing)
+        routes.missionTemplate = { ExportTemplates.mission() }
         mapHandler = MapHandler(lz: lz, routes: routes, map: map)
         map.interaction = mapHandler
         relay.services = self
@@ -115,6 +117,7 @@ final class AppServices {
     private func signedOut() async {
         await lz.signedOut()
         await routes.signedOut()
+        SharedFiles.clearAll()
         affiliation.useDifferentAddress()
         auth.open(.signIn)
     }

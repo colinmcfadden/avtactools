@@ -35,6 +35,7 @@ let package = Package(
                 .product(name: "CorePlanning", package: "EZPZCore"),
                 .product(name: "CoreJS", package: "EZPZCore"),
                 .product(name: "CoreSymbols", package: "EZPZData"),
+                .product(name: "CoreTemplates", package: "EZPZData"),
             ]),
         // The sign-in screens, the `.mil` gate and what else stands between the person and the app (Android's feature-auth and the
         // shell's gate screens), over CoreAuth's flows.

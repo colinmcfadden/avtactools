@@ -327,6 +327,73 @@ public final class RouteWorkspace {
 
     @ObservationIgnored var repositoryId: () -> String = { UUID().uuidString.lowercased() }
 
+    // MARK: Exports
+
+    /// The AMPS mission an export is built on (the app's bundled copy of the web's).
+    @ObservationIgnored public var missionTemplate: () -> Data? = { nil }
+
+    /// The open set for AMPS: a mission's own file (its saved changes in it), or the routes built on the template. Nil when refused
+    /// (said in `error`).
+    public func exportSet() async -> ExportFile? {
+        guard let set = session.active else { return nil }
+        if let link = set.mission {
+            try? await session.flush()
+            guard let bytes = try? await repository.missionFile(session.activeId ?? set.id) else {
+                fail("This mission's file is not on this device.")
+                return nil
+            }
+            var stem = link.fileName
+            if stem.lowercased().hasSuffix(".msnx") { stem = String(stem.dropLast(5)) }
+            return ExportFile(fileName: ExportNames.stem(stem, fallback: "MISSION") + "_edited.msnx", bytes: bytes)
+        }
+        return export(set.routes)
+    }
+
+    /// One route for AMPS, built on the template.
+    public func exportRoute(_ routeId: String) -> ExportFile? {
+        guard let route = session.active?.route(routeId) else { return nil }
+        return export([route])
+    }
+
+    private func export(_ routes: [SketchRoute]) -> ExportFile? {
+        switch RouteExport.build(routes, template: missionTemplate()) {
+        case .success(let file): return file
+        case .failure(let refusal):
+            fail(refusal.message)
+            return nil
+        }
+    }
+
+    /// A route as a GPX or a Garmin flight plan, every point of it (shaping points too, so the path is the one flown).
+    public func shareRoute(_ routeId: String, _ format: HandoffFormat, now: Date = Date()) -> ExportFile? {
+        guard let route = session.active?.route(routeId) else { return nil }
+        if route.points.count < 2 {
+            fail("\(route.name) needs at least two points to share.")
+            return nil
+        }
+        switch format {
+        case .gpx: return ExportFile(fileName: RouteHandoff.fileName(route, extension: "gpx"), bytes: Data(RouteHandoff.gpx(route).utf8))
+        case .fpl:
+            return ExportFile(fileName: RouteHandoff.fileName(route, extension: "fpl"), bytes: Data(RouteHandoff.fpl(route, now: now).utf8))
+        }
+    }
+
+    /// Every route of the open set with two points or more as one GPX, named for the set.
+    public func shareSet() -> ExportFile? {
+        guard let set = session.active else { return nil }
+        if RouteHandoff.exportableRoutes(set.routes).isEmpty {
+            fail("No route in this set has two points to share.")
+            return nil
+        }
+        return ExportFile(fileName: RouteHandoff.setFileName(set.name), bytes: Data(RouteHandoff.setGpx(set.routes).utf8))
+    }
+
+    /// ForeFlight's own link for a route (`foreflightmobile://maps/search?q=…`), which opens it in ForeFlight's map.
+    public func foreFlightLink(_ routeId: String) -> URL? {
+        guard let route = session.active?.route(routeId), route.points.count >= 2 else { return nil }
+        return URL(string: RouteHandoff.foreFlightUrl(route))
+    }
+
     // MARK: Routes
 
     /// Works on `routeId`: the map draws it heavier. Choosing the one held puts it down.

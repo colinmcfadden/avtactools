@@ -8,6 +8,7 @@ let package = Package(
     platforms: [.iOS("26.0"), .macOS("26.0")],
     products: [
         .library(name: "CoreDatabase", targets: ["CoreDatabase"]), .library(name: "CoreSymbols", targets: ["CoreSymbols"]),
+        .library(name: "CoreTemplates", targets: ["CoreTemplates"]),
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.0"),
@@ -27,6 +28,11 @@ let package = Package(
             name: "CoreSymbols",
             dependencies: [.product(name: "SwiftDraw", package: "SwiftDraw"), .product(name: "CoreJS", package: "EZPZCore")],
             resources: [.copy("Symbols")]),
+        // The files exports are built on: the web's AMPS mission, a copy held to it byte for byte.
+        .target(name: "CoreTemplates", resources: [.copy("Templates")]),
+        .testTarget(
+            name: "CoreTemplatesTests",
+            dependencies: ["CoreTemplates", .product(name: "CoreTesting", package: "EZPZCore")]),
         .testTarget(
             name: "CoreSymbolsTests",
             dependencies: [
