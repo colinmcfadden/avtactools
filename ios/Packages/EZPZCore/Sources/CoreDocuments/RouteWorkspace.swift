@@ -1,3 +1,4 @@
+import CoreFormats
 import CoreGeo
 import CoreJS
 import CoreMap
@@ -211,7 +212,10 @@ public final class RouteWorkspace {
         sketching.dropDraftNotOn(nil)
         selection.clear()
         endDrag()
-        defer { for id in open.ids where !before.contains(id) { open.remove(id) } }
+        defer {
+            for id in open.ids where !before.contains(id) { open.remove(id) }
+            repository.release()
+        }
         try await session.close()
     }
 
@@ -276,6 +280,52 @@ public final class RouteWorkspace {
 
     /// Writes the open set now (the app going to the back).
     public func flush() async { try? await session.flush() }
+
+    // MARK: Missions
+
+    /// Brings an AMPS mission in as it is (Android's `MissionImporter`): the `.msnx` is kept and synced as the saved document, opened as
+    /// a set of routes, and what the person changes is written back into it. The routes' extent, for the map to go to; nil when nothing
+    /// was brought in (said in `error`).
+    public func importMission(fileName: String, bytes: Data) async -> MissionRoutes.Extent? {
+        let mission: Mission
+        do {
+            mission = try await Task.detached { try MsnxReader.read(bytes) }.value
+        } catch {
+            fail((error as? FormatError)?.message ?? "That file could not be read as an AMPS mission.")
+            return nil
+        }
+        if !mission.routes.contains(where: { !$0.points.isEmpty }) {
+            fail("This mission has no routes with points to bring in.")
+            return nil
+        }
+        let uuid = repositoryId()
+        var n = 0
+        let prefix = String(uuid.prefix(8))
+        let made = MissionRoutes.toMissionSketchRoutes(mission, colors: []) {
+            defer { n += 1 }
+            return "mission-\(prefix)-\(n)"
+        }
+        let name = Self.missionName(fileName)
+        let opened = await run("The mission could not be kept.") {
+            let set = try await self.repository.createMission(
+                RouteSet(id: uuid, name: name, routes: made), fileName: fileName, bytes: bytes)
+            _ = try await self.switchTo(set.id)
+            await self.reload()
+            return true
+        }
+        if opened == true { notice = "Brought in \(name): \(RouteWords.count(made.count, "route"))." }
+        return opened == true ? MissionRoutes.extentOf(made) : nil
+    }
+
+    /// The set's name from its file's: without `.msnx`, in capitals, at most 80 characters.
+    static func missionName(_ fileName: String) -> String {
+        var base = fileName
+        if base.lowercased().hasSuffix(".msnx") { base = String(base.dropLast(5)) }
+        let name = String(Js.trim(base).uppercased().prefix(80)).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "IMPORTED MISSION" : name
+    }
+
+    @ObservationIgnored var repositoryId: () -> String = { UUID().uuidString.lowercased() }
 
     // MARK: Routes
 
@@ -644,6 +694,7 @@ public final class RouteWorkspace {
         selection.clear()
         endDrag()
         try? await session.close()
+        repository.release()
         library = []
     }
 
@@ -666,4 +717,9 @@ public final class RouteWorkspace {
     private enum Keys {
         static let last = "ezpz.lastRouteSet"
     }
+}
+
+/// Counts in words, as the panels say them.
+enum RouteWords {
+    static func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(one)s" }
 }

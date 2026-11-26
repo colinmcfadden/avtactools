@@ -55,7 +55,8 @@ let package = Package(
         // Android's core-data documents, as plain code over CoreSync: the open LZ/PZ and its undo and autosave, the repository of
         // LZ/PZ records, the open set, analysis, weather and the aircraft profiles, so `swift test` holds them; the screens draw them.
         .target(
-            name: "CoreDocuments", dependencies: ["CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS"]),
+            name: "CoreDocuments",
+            dependencies: ["CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS", "CoreFormats"]),
         // Android's core-formats: AMPS `.msnx` read, written and edited in place, `.LPS` and `.ths` read by our own SQLite reader, the
         // `.ths` export's rows, what a file is by its content, and a route handed to other apps as GPX or Garmin FPL. Every file is
         // hostile input.
@@ -77,7 +78,7 @@ let package = Package(
         .testTarget(name: "CoreAuthTests", dependencies: ["CoreAuth", "CoreNetwork", "CoreSync", "CoreTesting"]),
         .testTarget(
             name: "CoreDocumentsTests",
-            dependencies: ["CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting"]),
+            dependencies: ["CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting", "CoreFormats"]),
         .testTarget(
             name: "CoreFormatsTests",
             dependencies: [

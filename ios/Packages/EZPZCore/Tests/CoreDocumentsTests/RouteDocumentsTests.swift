@@ -1,8 +1,10 @@
 import CoreDocuments
+import CoreFormats
 import CoreJS
 import CoreModel
 import CorePlanning
 import CoreSync
+import CoreTesting
 import Foundation
 import Testing
 
@@ -136,5 +138,58 @@ func routeRig() -> (sync: SyncRepository, repository: RouteRepository) {
         #expect(moved.routes[0].elevations["p1"] == nil)
         #expect(moved.routes[0].elevations["p2"] == 1300)
         #expect(set.withPointMoved("r", "nope") { $0 } == set)
+    }
+}
+
+/// A mission kept as its `.msnx` file: opened from it, and saved by writing the change back into it (Android's `RouteRepositoryMissionTest`).
+@MainActor
+@Suite struct MissionDocumentsTests {
+    @Test func aMovedPointIsWrittenIntoTheFileItCameFrom() async throws {
+        let r = routeRig()
+        let bytes = try Fixtures.bytes("msnx/sketch-two-routes.msnx")
+        let mission = try MsnxReader.read(bytes)
+        var n = 0
+        let routes = MissionRoutes.toMissionSketchRoutes(mission, colors: []) {
+            defer { n += 1 }
+            return "m-\(n)"
+        }
+        let kept = try await r.repository.createMission(
+            RouteSet(id: "mission-1", name: "MISSION", routes: routes), fileName: "MISSION.msnx", bytes: bytes)
+        #expect(kept.mission == MissionLink(fileName: "MISSION.msnx"))
+        #expect(try await r.repository.summaries().first?.isMission == true)
+
+        let session = RouteSession.routes(r.repository, wait: ManualWait().wait)
+        #expect(try await session.open("mission-1"))
+        let route = try #require(session.active?.routes.first)
+        let point = try #require(RouteCalc.planPoints(route.points).first)
+        session.edit("Move point") { $0.withPointMoved(route.id, point.id!) { LatLon(lat: $0.lat + 0.01, lon: $0.lon) } }
+        try await session.flush()
+
+        let stored = try #require(try await r.repository.missionFile("mission-1"))
+        #expect(stored != bytes)
+        let reread = try MsnxReader.read(stored)
+        let moved = try #require(reread.routes.first?.points.first { $0.name == point.name })
+        #expect(abs(moved.lat - (point.lat + 0.01)) < 1e-6)
+        // A rename touches only the name.
+        try await r.repository.rename("mission-1", to: "RENAMED")
+        #expect(try await r.repository.missionFile("mission-1") == stored)
+    }
+}
+
+@MainActor
+@Suite struct MissionImportTests {
+    @Test func aMissionIsKeptWithItsFileAndOpened() async throws {
+        let w = routeWorkspace()
+        let extent = await w.importMission(fileName: "goat_sucker.MSNX", bytes: try Fixtures.bytes("msnx/sketch-two-routes.msnx"))
+        #expect(extent != nil)
+        let set = try #require(w.session.active)
+        #expect(set.name == "GOAT_SUCKER")
+        #expect(set.mission == MissionLink(fileName: "goat_sucker.MSNX"))
+        #expect(w.pointAction() == .mission)
+        #expect(w.library.first?.isMission == true)
+        // A file that is not a mission says so, and nothing is kept.
+        #expect(await w.importMission(fileName: "x.msnx", bytes: Data("not a zip".utf8)) == nil)
+        #expect(w.error != nil)
+        #expect(w.library.count == 1)
     }
 }
