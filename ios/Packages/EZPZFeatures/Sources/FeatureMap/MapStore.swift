@@ -42,8 +42,10 @@ public final class MapStore {
     public var pressed: MapPress?
     /// What is drawn of the open LZ/PZ (its scene, and the slope map as the person likes it).
     public var lz = LzMapContent()
-    /// What is drawn of the open set of routes.
-    public var routes = RouteScene()
+    /// What is drawn of the open set of routes. Handed to MapLibre as it changes: a change that redraws nothing else of the view would
+    /// otherwise wait for the next pan to be seen.
+    public var routes = RouteScene() { didSet { if routes != oldValue { routesChanged?(routes) } } }
+    @ObservationIgnored var routesChanged: ((RouteScene) -> Void)?
     /// Asked about a tap, a press and a drag before the map does anything of its own.
     @ObservationIgnored public weak var interaction: (any MapInteraction)?
     /// Said once and then let go of: copied, a search refused.

@@ -54,6 +54,7 @@ extension MapLibreMap.Coordinator {
         vertex.circleStrokeColor = constant(UIColor.black)
         vertex.circleStrokeWidth = constant(1.5)
         style.addLayer(vertex)
+        store.routesChanged = { [weak self] in self?.showRoutes($0) }
         showRoutes(store.routes)
     }
 
