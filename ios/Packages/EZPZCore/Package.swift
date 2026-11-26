@@ -18,8 +18,14 @@ let package = Package(
         .library(name: "CoreSync", targets: ["CoreSync"]),
         .library(name: "CoreAuth", targets: ["CoreAuth"]),
         .library(name: "CoreDocuments", targets: ["CoreDocuments"]),
+        .library(name: "CoreFormats", targets: ["CoreFormats"]),
         .library(name: "CoreTesting", targets: ["CoreTesting"]),
         .library(name: "CoreSyncTesting", targets: ["CoreSyncTesting"]),
+    ],
+    dependencies: [
+        // Zip for `.msnx`, KMZ and content packs, on the plan's owner-approved list (docs/IOS_PLAN.md §4): pure Swift over Foundation,
+        // so the pure modules still build and test on the Mac. One exact version.
+        .package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.21")
     ],
     targets: [
         // What JavaScript does that every port has to do the same way: JSON as the web keeps it, its numbers' text, `Number()`,
@@ -50,6 +56,12 @@ let package = Package(
         // LZ/PZ records, the open set, analysis, weather and the aircraft profiles, so `swift test` holds them; the screens draw them.
         .target(
             name: "CoreDocuments", dependencies: ["CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS"]),
+        // Android's core-formats: AMPS `.msnx` read, written and edited in place, `.LPS` and `.ths` read by our own SQLite reader, the
+        // `.ths` export's rows, what a file is by its content, and a route handed to other apps as GPX or Garmin FPL. Every file is
+        // hostile input.
+        .target(
+            name: "CoreFormats",
+            dependencies: ["CoreModel", "CorePlanning", "CoreGeo", "CoreJS", .product(name: "ZIPFoundation", package: "ZIPFoundation")]),
         // Reads contracts/fixtures and compares JSON with a tolerance, and starts the real Flask server for the live tests. Test
         // support only.
         .target(name: "CoreTesting", dependencies: ["CoreJS"]),
@@ -66,6 +78,12 @@ let package = Package(
         .testTarget(
             name: "CoreDocumentsTests",
             dependencies: ["CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting"]),
+        .testTarget(
+            name: "CoreFormatsTests",
+            dependencies: [
+                "CoreFormats", "CoreModel", "CorePlanning", "CoreJS", "CoreTesting",
+                .product(name: "ZIPFoundation", package: "ZIPFoundation"),
+            ]),
         .testTarget(name: "CorePlanningTests", dependencies: ["CorePlanning", "CoreGeo", "CoreModel", "CoreJS", "CoreTesting"]),
     ],
     swiftLanguageModes: [.v6]
