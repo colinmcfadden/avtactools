@@ -86,6 +86,8 @@ public struct MapLibreMap: UIViewRepresentable {
         context.coordinator.applyPadding(store.padding)
         context.coordinator.showLz(store.lz)
         context.coordinator.showRoutes(store.routes)
+        context.coordinator.showPoints(store.points)
+        context.coordinator.showOverlays(store.overlays)
     }
 
     @MainActor
@@ -107,6 +109,11 @@ public struct MapLibreMap: UIViewRepresentable {
         var drawnLz: LzMapContent?
         var routeSource: MLNShapeSource?
         var drawnRoutes: RouteScene?
+        var pointSource: MLNShapeSource?
+        var drawnPoints: PointScene?
+        var overlaySource: MLNShapeSource?
+        var drawnOverlays: OverlayScene?
+        var pictureIds: [String] = []
         var drawnSlope: SlopeImage??
         var doubleTaps: [UIGestureRecognizer] = []
         weak var singleTap: UIGestureRecognizer?
@@ -150,8 +157,10 @@ public struct MapLibreMap: UIViewRepresentable {
 
         public func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installGrid(in: style)
+            installOverlays(in: style)
             installLz(in: style)
             installRoutes(in: style)
+            installPoints(in: style)
             store.cameraMoved(byHand: false)
             store.settleGrid()
         }

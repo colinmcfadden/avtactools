@@ -39,7 +39,7 @@ let package = Package(
         .target(name: "CorePlanning", dependencies: ["CoreModel", "CoreGeo", "CoreJS"]),
         // The map's plain arithmetic from android/feature-map: the base maps and their style documents, the camera and the readout,
         // the projection, and the MGRS grid fitted to what shows. Plain code, so it is tested on the Mac; FeatureMap draws it with MapLibre.
-        .target(name: "CoreMap", dependencies: ["CoreGeo", "CoreModel", "CorePlanning", "CoreJS"]),
+        .target(name: "CoreMap", dependencies: ["CoreGeo", "CoreModel", "CorePlanning", "CoreJS", "CoreFormats"]),
         // The design tokens, generated from contracts/tokens/tokens.json by contracts/scripts/tokens.py (as Android's Tokens.kt):
         // plain numbers, so the palettes are held to WCAG here on the Mac.
         .target(name: "DesignTokens"),

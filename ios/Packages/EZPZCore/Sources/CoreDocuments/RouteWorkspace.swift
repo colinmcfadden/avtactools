@@ -281,6 +281,20 @@ public final class RouteWorkspace {
     /// Writes the open set now (the app going to the back).
     public func flush() async { try? await session.flush() }
 
+    /// *Duplicate* in the Library: a copy as `NAME 2` (the next free) under an identity of its own, a mission with its file. One open
+    /// now is written first, so the copy has what is on the map.
+    public func duplicate(_ id: String) async {
+        guard let source = library.first(where: { $0.uuid == id }) else { return }
+        _ = await run("The set could not be copied.") {
+            if self.session.activeId == id { try await self.session.flush() }
+            let name = LzNames.free(source.name, self.library.map(\.name))
+            _ = try await self.repository.duplicate(id, name: name)
+            await self.reload()
+            self.notice = "Copied as \(name)."
+            return true
+        }
+    }
+
     // MARK: Missions
 
     /// Brings an AMPS mission in as it is (Android's `MissionImporter`): the `.msnx` is kept and synced as the saved document, opened as
@@ -728,6 +742,48 @@ public final class RouteWorkspace {
         case .startRoute: await startSketch(first: at)
         case .chooseRoute: fail(Self.chooseARoute)
         case .mission: fail(Self.missionRoutesAreTheFiles)
+        }
+    }
+
+    /// The route a local point would be added to (the one held, else the set's only one), by name; nil when there is none to choose or
+    /// it is a mission's.
+    public var routeForLocalPoint: (id: String, name: String)? {
+        guard let set = session.active, set.mission == nil,
+            let route = selection.held.flatMap({ set.route($0.routeId) }) ?? (set.routes.count == 1 ? set.routes.first : nil)
+        else { return nil }
+        return (route.id, route.name)
+    }
+
+    /// The held route point a local point would be put onto, by its route's and its own name.
+    public var pointForLocalPoint: (routeId: String, pointId: String, label: String)? {
+        guard let held = selection.held, let pointId = held.pointId, let route = session.active?.route(held.routeId),
+            let point = route.points.first(where: { $0.id?.utf16.elementsEqual(pointId.utf16) == true }),
+            point.kind?.utf16.elementsEqual(RoutePoint.kindAmps.utf16) == true
+        else { return nil }
+        return (route.id, pointId, "\(route.name): \(point.name ?? "point")")
+    }
+
+    /// *Add to <route>*: the local point appended as a named turn point with its charted elevation, held; one undo step.
+    public func addLocalPoint(_ point: SetPoint) {
+        guard let target = routeForLocalPoint else { return }
+        let id = newPointId()
+        session.edit("Add local point") { s in
+            s.mapRoute(target.id) {
+                SketchOps.appendAmps($0, point.lat, point.lon, name: point.name, ptType: "turn", chartElevationFt: point.elevationFt) { id }
+            }
+        }
+        selection.select(target.id, pointId: id)
+        notice = "Added \(point.name) to the end of \(target.name)."
+    }
+
+    /// *Use for <route>: <point>*: the held route point put onto the local point, its name and elevation too, as typing its name does.
+    public func useLocalPoint(_ point: SetPoint) {
+        guard let target = pointForLocalPoint else { return }
+        session.edit("Put point on local point") { set in
+            set.mapRoute(target.routeId) {
+                SketchOps.rename(
+                    $0, target.pointId, point.name, snapTo: (lat: point.lat, lon: point.lon), chartElevationFt: point.elevationFt)
+            }
         }
     }
 

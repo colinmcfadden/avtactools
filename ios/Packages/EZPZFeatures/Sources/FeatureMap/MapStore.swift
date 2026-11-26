@@ -46,6 +46,12 @@ public final class MapStore {
     /// otherwise wait for the next pan to be seen.
     public var routes = RouteScene() { didSet { if routes != oldValue { routesChanged?(routes) } } }
     @ObservationIgnored var routesChanged: ((RouteScene) -> Void)?
+    /// The local points shown, handed to MapLibre as they change.
+    public var points = PointScene() { didSet { if points != oldValue { pointsChanged?(points) } } }
+    @ObservationIgnored var pointsChanged: ((PointScene) -> Void)?
+    /// The overlays brought in and shown, under everything planned.
+    public var overlays = OverlayScene() { didSet { if overlays != oldValue { overlaysChanged?(overlays) } } }
+    @ObservationIgnored var overlaysChanged: ((OverlayScene) -> Void)?
     /// Asked about a tap, a press and a drag before the map does anything of its own.
     @ObservationIgnored public weak var interaction: (any MapInteraction)?
     /// Said once and then let go of: copied, a search refused.

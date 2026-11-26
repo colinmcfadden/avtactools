@@ -247,6 +247,36 @@ public final class LzWorkspace {
         return nil
     }
 
+    /// Renames an LZ/PZ from the Library: the open one as *Save* names it, another in its record. Nil when named, else why not.
+    @discardableResult
+    public func renameSaved(_ id: String, _ typed: String) async -> String? {
+        if session.activeId == id { return rename(typed) }
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "Enter a name." }
+        if LzNames.isMadeUp(name) { return LzNames.madeUpRefused }
+        if name.unicodeScalars.count > maxName { return "Enter a name of up to \(maxName) characters." }
+        let free = LzNames.free(name, library.filter { $0.uuid != id }.map(\.name))
+        _ = await run("That LZ/PZ could not be renamed.") {
+            try await self.repository.rename(id, to: free)
+            await self.reload()
+            return true
+        }
+        return nil
+    }
+
+    /// *Duplicate* in the Library: a copy as `NAME 2` under an identity of its own; the open one is written first.
+    public func duplicate(_ id: String) async {
+        guard let source = library.first(where: { $0.uuid == id }) else { return }
+        _ = await run("That LZ/PZ could not be copied.") {
+            if self.session.activeId == id { try await self.session.flush() }
+            let name = LzNames.free(source.name, self.library.map(\.name))
+            _ = try await self.repository.duplicate(id, name: name)
+            await self.reload()
+            self.notice = "Copied as \(name)."
+            return true
+        }
+    }
+
     /// Whether the open one is saved as the web's `savedId` says (named and analysed): *Save* shows *Saved*.
     public var activeSaved: Bool {
         guard let d = session.active else { return false }

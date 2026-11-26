@@ -155,6 +155,7 @@ public struct ShownPointSet: Equatable, Identifiable, Sendable {
     public var session: Bool
     public var sync: SyncStatus?
     public var conflictOf: String?
+    public var updatedAt: String?
     public var id: String { self.set.id }
 }
 
@@ -234,7 +235,7 @@ public final class PointsWorkspace {
     @ObservationIgnored let viewStore: PointViewStore
 
     public private(set) var library: [PointSet] = []
-    @ObservationIgnored private var librarySync: [String: (SyncStatus, String?)] = [:]
+    @ObservationIgnored private var librarySync: [String: (SyncStatus, String?, String?)] = [:]
     public private(set) var sessionSets: [PointSet] = []
     public private(set) var views: [String: PointView]
     public var held: HeldPoint?
@@ -257,7 +258,7 @@ public final class PointsWorkspace {
     public func reload() async {
         guard let sets = try? await repository.sets(), let summaries = try? await repository.summaries() else { return }
         library = sets
-        librarySync = Dictionary(summaries.map { ($0.uuid, ($0.sync, $0.conflictOf)) }, uniquingKeysWith: { a, _ in a })
+        librarySync = Dictionary(summaries.map { ($0.uuid, ($0.sync, $0.conflictOf, $0.updatedAt)) }, uniquingKeysWith: { a, _ in a })
         settle()
     }
 
@@ -275,7 +276,7 @@ public final class PointsWorkspace {
                 }()
             return ShownPointSet(
                 set: set, color: view.color, shown: view.shown, session: session, sync: librarySync[set.id]?.0,
-                conflictOf: librarySync[set.id]?.1)
+                conflictOf: librarySync[set.id]?.1, updatedAt: librarySync[set.id]?.2)
         }
     }
 
