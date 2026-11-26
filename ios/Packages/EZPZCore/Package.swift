@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "CoreNetwork", targets: ["CoreNetwork"]),
         .library(name: "CoreSync", targets: ["CoreSync"]),
         .library(name: "CoreAuth", targets: ["CoreAuth"]),
+        .library(name: "CoreDocuments", targets: ["CoreDocuments"]),
         .library(name: "CoreTesting", targets: ["CoreTesting"]),
         .library(name: "CoreSyncTesting", targets: ["CoreSyncTesting"]),
     ],
@@ -45,6 +46,10 @@ let package = Package(
         // The sign-in flow as plain logic (android/feature-auth's view models and checks) and the shell's gate rules, so `swift test`
         // holds them; FeatureAuth in EZPZFeatures draws them.
         .target(name: "CoreAuth", dependencies: ["CoreNetwork", "CoreSync"]),
+        // Android's core-data documents, as plain code over CoreSync: the open LZ/PZ and its undo and autosave, the repository of
+        // LZ/PZ records, the open set, analysis, weather and the aircraft profiles, so `swift test` holds them; the screens draw them.
+        .target(
+            name: "CoreDocuments", dependencies: ["CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreJS"]),
         // Reads contracts/fixtures and compares JSON with a tolerance, and starts the real Flask server for the live tests. Test
         // support only.
         .target(name: "CoreTesting", dependencies: ["CoreJS"]),
@@ -58,6 +63,9 @@ let package = Package(
         .testTarget(name: "CoreNetworkTests", dependencies: ["CoreNetwork", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreSyncTests", dependencies: ["CoreSync", "CoreSyncTesting", "CoreNetwork", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreAuthTests", dependencies: ["CoreAuth", "CoreNetwork", "CoreSync", "CoreTesting"]),
+        .testTarget(
+            name: "CoreDocumentsTests",
+            dependencies: ["CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CorePlanningTests", dependencies: ["CorePlanning", "CoreGeo", "CoreModel", "CoreJS", "CoreTesting"]),
     ],
     swiftLanguageModes: [.v6]

@@ -65,6 +65,22 @@ struct DtoFixtureTests {
         "sync: nothing new": one(ChangeFeed.self),
         "sync: changes, with a brief": one(ChangeFeed.self),
         "sync: changes, with a set of threats": one(ChangeFeed.self),
+        "analyze-field": one(FieldAnalysis.self),
+        "terrain-analysis": one(TerrainAnalysis.self),
+        "terrain-analysis: no landing heading": one(TerrainAnalysis.self),
+        "elevations": one(ElevationsResponse.self),
+        "elevations: no points": one(ElevationsResponse.self),
+        "elevations: sampling fails": one(ElevationsResponse.self),
+        "weather": one(WeatherReportDto.self),
+        "weather: the second station is nearer": one(WeatherReportDto.self),
+        "weather: no station and no NOTAMs": one(WeatherReportDto.self),
+        "weather: both services down": one(WeatherReportDto.self),
+        "weather: the NOTAM search fails": one(WeatherReportDto.self),
+    ]
+
+    /// Successes of these routes that a later step reads (the weather at a planned time is the brief's, I9).
+    static let later: Set<String> = [
+        "weather: at a planned time, from the TAF", "weather: at a time no TAF covers, the observation",
     ]
 
     /// Successes whose body is a status the client does not read (it reads the status code alone).
@@ -76,7 +92,7 @@ struct DtoFixtureTests {
     /// The routes this step's client calls. Every success recorded for them must have a decoder above.
     static let routes = [
         "/api/config", "/api/auth/", "/api/lz", "/api/routes", "/api/pointsets", "/api/briefs", "/api/threatsets",
-        "/api/aircraft-profiles", "/api/sync/changes",
+        "/api/aircraft-profiles", "/api/sync/changes", "/api/analyze-field", "/api/terrain-analysis", "/api/elevations", "/api/weather",
     ]
 
     @Test(arguments: decoders.keys.sorted())
@@ -89,7 +105,7 @@ struct DtoFixtureTests {
     @Test func everySuccessOfTheseRoutesIsCovered() {
         let uncovered = Recorded.all.filter { entry in
             (200..<300).contains(entry.status) && Self.routes.contains { entry.path.hasPrefix($0) }
-                && Self.decoders[entry.name] == nil && !Self.statusOnly.contains(entry.name)
+                && Self.decoders[entry.name] == nil && !Self.statusOnly.contains(entry.name) && !Self.later.contains(entry.name)
         }
         #expect(uncovered.map(\.name) == [])
     }
