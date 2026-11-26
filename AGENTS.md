@@ -33,7 +33,7 @@ mission planning system).
 - **Repo:** `github.com/colinmcfadden/avtactools` · default branch `develop`.
 - **Native apps:** Android (Kotlin) first, then iOS and iPadOS (Swift). Android
   has the plan's P0–P2 (§17; where it stands and what is next: `docs/HANDOFF.md`);
-  iOS has its pure core's first part, its map and frames, and its network, sync and sign-in (I0 to I3 of `docs/IOS_PLAN.md`, its build plan with the ForeFlight hand-off; §17, *iOS*).
+  iOS has its pure core's first part, its map and frames, its network, sync and sign-in, and the LZ/PZ (I0 to I4 of `docs/IOS_PLAN.md`, its build plan with the ForeFlight hand-off; §17, *iOS*).
   Read `docs/NATIVE_APPS_PLAN.md` before any mobile work.
 
 ---
@@ -3272,7 +3272,8 @@ client is built around not losing one:
 the app binary; no new dependency beyond what the plan's owner-approved list covers (ask first for anything else).
 
 **iOS** (`ios/`; the plan, its steps and the owner's decisions in `docs/IOS_PLAN.md`; how to build and test in `ios/README.md`).
-- **Where it stands: I1, the pure core's first part, I3, the map and its frames, and I2, the network, sync and sign-in** (I4, the LZ/PZ, is next). The
+- **Where it stands: I1, the pure core's first part, I3, the map and its frames, I2, the network, sync and sign-in, and I4, the LZ/PZ** (I5,
+  mission packs, is next). The
   `EZPZCore` Swift package (Foundation only, so `swift test` runs it on the Mac with no simulator): `CoreJS`, `CoreModel`, `CoreGeo`,
   `CorePlanning` and `CoreMap` (Android's core-model, core-geo, core-planning and feature-map's plain arithmetic, file for file under the same
   type names, and the web's backstops, graphic scale, FLOT and phase lines, which Android does not draw), `DesignTokens` and `CoreTesting`, held
@@ -3310,6 +3311,32 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
     Associated Domains entitlement and the site's `apple-app-site-association`; `onOpenURL` already reads `AuthLinks` and `InviteLinks`).
   - **Not yet**: background sync (`BGTaskScheduler`; the app syncs at launch, after sign-in and each time it comes to the front),
     accepting an invitation (I8 keeps the token), the account's sessions and deletion screens.
+- **I4: the LZ/PZ** (`CoreDocuments` and `CoreMap`'s `LzScene` in `EZPZCore`; `CoreSymbols` in `EZPZData`, beside SwiftDraw 0.30.0;
+  `FeatureWorkspace` and `FeatureMap`'s `LzLayers` and `LzOverlay` in `EZPZFeatures`; the app's `LzJoin.swift`). Android's core-data documents
+  (`DocumentSession`, `DiagramRepository`, `AnalysisService`, `WeatherService`, `AircraftProfiles`, `OpenDiagrams`, the graphics editor and
+  boundary drawing) and the LZ/PZ panel, under the same type names, so *The diagrams*, *The LZ/PZ panel* and *Aircraft profiles* above hold
+  for both. `LzWorkspace` is `DiagramsViewModel` with the LZ/PZ parts of `HomeViewModel`. Things to keep true:
+  - **One document, the web's**: a diagram is the web's schema-2 JSON in a sync record, read and written through `DiagramNormalizer`, so an
+    LZ/PZ made on the iPad was read by the web's `normalizeLzDiagram` unchanged, and the web's own fixture document (with a field it does not
+    know, measurements and extras), opened on the iPad, wrote nothing until changed and then changed only what was changed (checked against a
+    local API, 2026-11-25).
+  - **What is drawn is plain data** (`LzScene`, `LzHitTest`, tested without a GPU): the boundary, slope raster, contours, PZ arrows, sectors,
+    go-arounds and separation lines go to MapLibre as GeoJSON (`LzLayers`); the aircraft (to scale by `LzScene.pointsPerMetre`, black with the
+    green of Android's, red when too close), doghouses (black and white), units, names and labels are SwiftUI over the map (`LzOverlay`,
+    which takes no touches). Graphics shrink as the map zooms out by the web's `GraphicScale`, whose zooms are Leaflet's, MapLibre's plus one.
+  - **The map asks the LZ/PZ first** (`MapInteraction`, which `LzMapHandler` answers): a tap holds what is under it, a press on a graphic
+    picks it up (a PZ marker's tip first) and drags it as one undo step, and only a tap or press on nothing is the frame's or the map's
+    menu's. **Boundary corners are drawn with the Pencil** while a boundary is being drawn (a pan gesture for the pencil alone, a corner at
+    the start and every 24 pt; a finger still pans the map), and by a tap.
+  - **Symbols** (`CoreSymbols`, Android's core-symbols): a preset with no labels is the web's pre-rendered SVG (the same files Android
+    ships); anything else is the web's milsymbol, byte for byte, run in JavaScriptCore with `ezpz-render.js`, held to `symbols/script.json`;
+    SwiftDraw draws the SVG. JavaScriptCore is always there, so there is no `Unavailable` as Android's sandbox has.
+  - **Where things are kept**: the open set and the mission aircraft's slug in `UserDefaults` (ids only); the admin's airframes in
+    `Application Support/aircraft-master.json`; the slope map's opacity on this device. **The weather is held in memory only** so far (Android
+    keeps it in a file, so a launch with no signal shows the last report).
+  - **Not built yet**: the measurement line; backstops are drawn (read-only) but not sketched, moved or aimed; the Library page (the panel lists
+    the Library's LZ/PZs to open); the tool rail folding into *More* when the sheet leaves it too little room; the UH-60's picture is a
+    simplified outline, not Android's `uh60.svg`. **Not verifiable here**: the Pencil (the simulator has none), and how anything reads in sunlight.
 - **The map, things that bit in I3** (each found on a simulator; there is no GPU-free way to test them):
   - MapLibre iOS adjusts its content inset to the safe area by itself (`automaticallyAdjustsContentInset`, on by default): turn it off, or
     the crosshair and what the readout names part by the status bar's height.
