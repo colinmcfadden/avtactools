@@ -49,7 +49,7 @@ let package = Package(
         // Android's core-data documents, as plain code over CoreSync: the open LZ/PZ and its undo and autosave, the repository of
         // LZ/PZ records, the open set, analysis, weather and the aircraft profiles, so `swift test` holds them; the screens draw them.
         .target(
-            name: "CoreDocuments", dependencies: ["CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreJS"]),
+            name: "CoreDocuments", dependencies: ["CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS"]),
         // Reads contracts/fixtures and compares JSON with a tolerance, and starts the real Flask server for the live tests. Test
         // support only.
         .target(name: "CoreTesting", dependencies: ["CoreJS"]),

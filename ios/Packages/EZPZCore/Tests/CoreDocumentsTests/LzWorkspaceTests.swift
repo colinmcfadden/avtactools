@@ -1,5 +1,6 @@
 import CoreDocuments
 import CoreJS
+import CoreMap
 import CoreModel
 import CoreNetwork
 import CorePlanning
@@ -72,5 +73,113 @@ func workspace() async throws -> LzWorkspace {
         #expect(w.session.undoDepth == steps + 1)
         let at = try #require(w.session.active?.graphics.helicopters.compactMap(PlanningGraphics.Aircraft.of).first?.at)
         #expect(abs(at.lat - 34.6002) < 1e-6)
+    }
+
+    @Test func aBackstopIsDrawnWithTwoPointsAndItsArrowRunsFromItsMiddleToTheTarget() async throws {
+        let w = try await workspace()
+        _ = await w.newAt(LatLon(lat: 34.6, lon: -84.2))
+        #expect(w.backstop.start() != nil)  // not before the analysis
+        w.analyze()
+        await settle { w.analysis.status == .idle }
+        #expect(w.backstop.start() == nil)
+        #expect(w.boundary.start() == "Finish or cancel the backstop first.")
+        #expect(w.tapped(at: LatLon(lat: 34.62, lon: -84.21), graphic: nil, corner: nil))
+        #expect(w.backstop.finish() == "A backstop needs at least 2 points.")
+        #expect(w.tapped(at: LatLon(lat: 34.62, lon: -84.19), graphic: nil, corner: nil))
+        let steps = w.session.undoDepth
+        #expect(w.backstop.toggle() == nil)  // the tool's button ends it, kept
+        #expect(w.backstop.draft == nil)
+        #expect(w.session.undoDepth == steps + 1)
+        let saved = try #require(w.session.active?.graphics.backstops?.first)
+        #expect(saved["id"]?.stringValue?.hasPrefix("bs-") == true)
+        #expect(saved["arrow"] == nil)
+        let arrow = try #require(Backstops.arrow(saved, target: .array([.number(34.6), .number(-84.2)])))
+        #expect(arrow.onTarget)
+        #expect(abs(arrow.tail.lat - 34.62) < 1e-9)
+        // Started and ended with one point, nothing is kept.
+        _ = w.backstop.start()
+        w.backstop.add(LatLon(lat: 34.63, lon: -84.2))
+        #expect(w.backstop.toggle() == nil)
+        #expect(w.session.active?.graphics.backstops?.count == 1)
+    }
+
+    @Test func aBackstopsArrowMovesWholeAndItsHeadIsAimedAndPutBackOnTheTarget() async throws {
+        let w = try await workspace()
+        _ = await w.newAt(LatLon(lat: 34.6, lon: -84.2))
+        w.analyze()
+        await settle { w.analysis.status == .idle }
+        _ = w.backstop.start()
+        w.backstop.add(LatLon(lat: 34.62, lon: -84.21))
+        w.backstop.add(LatLon(lat: 34.62, lon: -84.19))
+        _ = w.backstop.finish()
+        let id = try #require(w.session.active?.graphics.backstops?.first?["id"]?.stringValue)
+        let ref = GraphicRef(collection: "backstops", key: id)
+        // Moved whole: the tip leaves the target with it.
+        #expect(w.pressed(at: LatLon(lat: 34.61, lon: -84.2), target: .backstopArrow(ref)))
+        #expect(w.editor.selected == ref)
+        w.dragged(to: LatLon(lat: 34.611, lon: -84.2))
+        w.dragEnded()
+        var arrow = try #require(w.session.active?.graphics.backstops?.first?["arrow"])
+        #expect(abs((arrow["tip"]?["lat"]?.numberValue?.value ?? 0) - 34.601) < 1e-9)
+        if case .backstop(let reading, let onTarget)? = w.heldExtra {
+            #expect(!onTarget)
+            #expect(reading?.hasSuffix(" km") == true)
+        } else {
+            Issue.record("the held bar reads the backstop")
+        }
+        w.session.undoLast()
+        #expect(w.session.active?.graphics.backstops?.first?["arrow"] == nil)
+        // Aimed from the target and put back on it: nothing changed, no step.
+        let steps = w.session.undoDepth
+        #expect(w.pressed(at: LatLon(lat: 34.6, lon: -84.2), target: .backstopTip(ref)))
+        w.dragged(to: LatLon(lat: 34.605, lon: -84.2)) { _ in 100 }
+        w.dragged(to: LatLon(lat: 34.6, lon: -84.2)) { place in place == LatLon(lat: 34.6, lon: -84.2) ? 5 : 100 }
+        w.dragEnded()
+        #expect(w.session.undoDepth == steps)
+        #expect(w.session.active?.graphics.backstops?.first?["arrow"] == nil)
+        // Aimed elsewhere: a tip of its own.
+        #expect(w.pressed(at: LatLon(lat: 34.6, lon: -84.2), target: .backstopTip(ref)))
+        w.dragged(to: LatLon(lat: 34.605, lon: -84.201)) { _ in 100 }
+        w.dragEnded()
+        arrow = try #require(w.session.active?.graphics.backstops?.first?["arrow"])
+        #expect(arrow["tip"]?["lon"]?.numberValue?.value == -84.201)
+        #expect(abs((arrow["tail"]?["lat"]?.numberValue?.value ?? 0) - 34.62) < 1e-9)
+        // Too short to pick up again: the head stays where it was.
+        #expect(w.pressed(at: LatLon(lat: 34.605, lon: -84.201), target: .backstopTip(ref)))
+        w.dragged(to: LatLon(lat: 34.62, lon: -84.2)) { _ in 10 }
+        w.dragEnded()
+        #expect(w.session.active?.graphics.backstops?.first?["arrow"]?["tip"]?["lon"]?.numberValue?.value == -84.201)
+        // A new backstop puts down the one held, whose handles would stand over the drawing.
+        #expect(w.editor.selected == ref)
+        #expect(w.toggleBackstop() == nil)
+        #expect(w.backstop.draft != nil)
+        #expect(w.editor.selected == nil)
+    }
+
+    @Test func theMeasurementLineIsDraggedByItsPartsAndSaved() async throws {
+        let w = try await workspace()
+        _ = await w.newAt(LatLon(lat: 34.6, lon: -84.2))
+        #expect(!w.pressed(at: LatLon(lat: 34.6, lon: -84.2), target: .measure(.corner)))  // none before the analysis
+        w.analyze()
+        await settle { w.analysis.status == .idle }
+        let d = try #require(w.session.active)
+        let line = try #require(LzMeasure.line(d.graphics.measurements, d.analysis.detectedLZ))
+        #expect(d.graphics.measurements.isEmpty)
+        let steps = w.session.undoDepth
+        #expect(w.pressed(at: line.lengthTip, target: .measure(.lengthTip)))
+        #expect(w.editor.selected == LzHitTest.measureRef)
+        let to = LatLon(lat: line.lengthTip.lat - 0.001, lon: line.lengthTip.lon)
+        w.dragged(to: LatLon(lat: line.lengthTip.lat - 0.0005, lon: line.lengthTip.lon))
+        w.dragged(to: to)
+        w.dragEnded()
+        #expect(w.session.undoDepth == steps + 1)
+        let moved = try #require(LzMeasure.saved(w.session.active?.graphics.measurements ?? []))
+        #expect(abs(moved.lengthTip.lat - to.lat) < 1e-6)
+        #expect(moved.corner == line.corner)
+        if case .measure(let length, _)? = w.heldExtra {
+            #expect(length == "\(moved.lengthFt) ft")
+        } else {
+            Issue.record("the held bar reads the measurement")
+        }
     }
 }

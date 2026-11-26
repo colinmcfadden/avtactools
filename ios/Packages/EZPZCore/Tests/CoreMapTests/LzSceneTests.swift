@@ -63,4 +63,33 @@ import Testing
         #expect(image.png?.count == 8)
         #expect(SlopeImage(south: 0, west: 0, north: 1, east: 1, dataUri: "nonsense").png == nil)
     }
+
+    @Test func theMeasurementIsDrawnOnAnAnalysedLzAndAPressFindsItsPartsAndABackstopsHead() throws {
+        var d = analysed()
+        d = DiagramOps.upsertGraphic(
+            d, "backstops", Backstops.create(points: [LatLon(lat: 34.61, lon: -84.21), LatLon(lat: 34.61, lon: -84.19)], id: "bs-1"))
+        let scene = LzScene.of(d, backstopDraft: [LatLon(lat: 1, lon: 1), LatLon(lat: 2, lon: 2)])
+        let m = try #require(scene.measure)
+        #expect(m.line.corner == LatLon(lat: 34.6005, lon: -84.2005))
+        #expect(m.lengthText == "\(LzMeasure.feet(m.line.corner, m.line.lengthTip)) ft")
+        let roles = try JSONTree.parse(scene.geoJson())["features"]!.arrayValue!.compactMap { $0["properties"]?["role"]?.stringValue }
+        #expect(roles.filter { $0 == "measure" }.count == 2)
+        #expect(roles.filter { $0 == "backstop-vertex" }.count == 2)
+        #expect(roles.filter { $0 == "backstop" }.count == 2)  // the saved line and the one being drawn
+        // A flat projection: a thousandth of a degree is 100 points.
+        func project(_ p: LatLon) -> CoreMap.ScreenPoint? { CoreMap.ScreenPoint(x: (p.lon + 84.2) * 100_000, y: (34.6 - p.lat) * 100_000) }
+        let corner = try #require(project(m.line.corner))
+        #expect(LzHitTest.press(scene, at: corner, zoom: 17, project: project) == .measure(.corner))
+        #expect(LzHitTest.graphic(scene, at: corner, zoom: 17, project: project) == LzHitTest.measureRef)
+        let backstop = try #require(scene.backstops.first)
+        let head = try #require(project(backstop.tip))
+        #expect(LzHitTest.press(scene, at: head, zoom: 17, project: project) == .backstopTip(backstop.ref))
+        let tail = try #require(project(backstop.tail))
+        let midway = CoreMap.ScreenPoint(x: (head.x + tail.x) / 2 + 10, y: (head.y + tail.y) / 2)
+        #expect(LzHitTest.press(scene, at: midway, zoom: 17, project: project) == .backstopArrow(backstop.ref))
+        #expect(LzHitTest.press(scene, at: CoreMap.ScreenPoint(x: 5000, y: 5000), zoom: 17, project: project) == nil)
+        var unanalysed = d
+        unanalysed.analysis.detectedLZ = .null
+        #expect(LzScene.of(unanalysed).measure == nil)
+    }
 }

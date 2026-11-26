@@ -87,6 +87,25 @@ public struct SceneBackstop: Equatable, Sendable {
     public var selected: Bool
 }
 
+/// The LZ's orange measurement line: its corner, the ends of its length and width, and whether it is held.
+public struct SceneMeasure: Equatable, Sendable {
+    public var line: LzMeasure.Line
+    public var selected: Bool
+    /// The web's labels, `Math.round(dist) + " ft"`, with no thousands separator.
+    public var lengthText: String { "\(line.lengthFt) ft" }
+    public var widthText: String { "\(line.widthFt) ft" }
+}
+
+/// What a long press on the map picks up (the web's handles): a graphic whole, a PZ marker's tip, a backstop's arrow by its head (to
+/// aim it) or along its shaft (to move it), or a part of the measurement line.
+public enum PressTarget: Equatable, Sendable {
+    case graphic(GraphicRef)
+    case pzTip(GraphicRef)
+    case backstopTip(GraphicRef)
+    case backstopArrow(GraphicRef)
+    case measure(LzMeasure.Part)
+}
+
 /// A contour line's piece: its height in feet, whether every fifth (major), whether inside the LZ, its points and where its number goes.
 public struct ContourPiece: Equatable, Sendable {
     public var elevationFt: Int
@@ -156,6 +175,9 @@ public struct LzScene: Equatable, Sendable {
     public var doghouses: [SceneDoghouse] = []
     public var units: [SceneUnit] = []
     public var backstops: [SceneBackstop] = []
+    /// A backstop's line being drawn now, in order.
+    public var backstopDraft: [LatLon] = []
+    public var measure: SceneMeasure?
     /// The zoom (Leaflet's) at which the doghouses, go-arounds and units are drawn full size (`GraphicScale.referenceZoom`).
     public var referenceZoom: Double = GraphicScale.defaultReference
 
@@ -164,20 +186,22 @@ public struct LzScene: Equatable, Sendable {
 
     public var isEmpty: Bool {
         target == nil && boundary.isEmpty && drawn.isEmpty && slope == nil && draft.isEmpty && aircraft.isEmpty && pzMarkers.isEmpty
-            && sectors.isEmpty && goArounds.isEmpty && doghouses.isEmpty && units.isEmpty && backstops.isEmpty
+            && sectors.isEmpty && goArounds.isEmpty && doghouses.isEmpty && units.isEmpty && backstops.isEmpty && backstopDraft.isEmpty
+            && measure == nil
     }
 
     public var boundaryCornersShown: Bool { boundaryShown || heldCorner?.drawn == false }
 
-    /// Where the selection's halo sits: the held graphic's place.
+    /// Where the selection's halo sits: the held graphic's place. A backstop and the measurement line show their handles instead.
     public var selectedAt: LatLon? {
-        aircraft.first(where: \.selected)?.at ?? pzMarkers.first(where: \.selected)?.anchor ?? goArounds.first(where: \.selected)?.at
-            ?? doghouses.first(where: \.selected)?.at ?? units.first(where: \.selected)?.at
-            ?? backstops.first(where: \.selected)?.tail
-            ?? sectors.first(where: \.selected).map { s in
-                LatLon(
-                    lat: s.ring.map(\.lat).reduce(0, +) / Double(s.ring.count), lon: s.ring.map(\.lon).reduce(0, +) / Double(s.ring.count))
-            }
+        if let a = aircraft.first(where: \.selected) { return a.at }
+        if let p = pzMarkers.first(where: \.selected) { return p.anchor }
+        if let g = goArounds.first(where: \.selected) { return g.at }
+        if let d = doghouses.first(where: \.selected) { return d.at }
+        if let u = units.first(where: \.selected) { return u.at }
+        guard let s = sectors.first(where: \.selected), !s.ring.isEmpty else { return nil }
+        let n = Double(s.ring.count)
+        return LatLon(lat: s.ring.map(\.lat).reduce(0, +) / n, lon: s.ring.map(\.lon).reduce(0, +) / n)
     }
 
     // MARK: Made from a diagram
@@ -185,7 +209,7 @@ public struct LzScene: Equatable, Sendable {
     /// The scene of `diagram`: what each placed aircraft is by `profiles` and `active`, the graphic held, a boundary being drawn.
     public static func of(
         _ diagram: Diagram?, slope: SlopeImage? = nil, profiles: [AircraftProfile] = [], active: AircraftProfile = .fallback,
-        selected: GraphicRef? = nil, draft: [LatLon] = [], heldCorner: BoundaryCornerRef? = nil
+        selected: GraphicRef? = nil, draft: [LatLon] = [], heldCorner: BoundaryCornerRef? = nil, backstopDraft: [LatLon] = []
     ) -> LzScene {
         guard let diagram else { return .empty }
         var scene = LzScene(
@@ -193,6 +217,11 @@ public struct LzScene: Equatable, Sendable {
             drawn: DiagramGeometry.drawn(diagram), slope: slope, draft: draft, heldCorner: heldCorner,
             boundaryShown: diagram.view.showLZOutline)
         scene.referenceZoom = GraphicScale.referenceZoom(diagram.analysis.detectedLZ)
+        scene.backstopDraft = backstopDraft
+        // The web draws the line wherever the analysis has a boundary (`detectedLZ &&`).
+        if Js.truthy(diagram.analysis.detectedLZ), let line = LzMeasure.line(diagram.graphics.measurements, diagram.analysis.detectedLZ) {
+            scene.measure = SceneMeasure(line: line, selected: selected == LzHitTest.measureRef)
+        }
         let g = diagram.graphics
         let placed = g.helicopters.compactMap { saved in PlanningGraphics.Aircraft.of(saved).map { (saved, $0) } }
         let resolve = { (a: PlanningGraphics.Aircraft) in AircraftLookup.profileForAsset(a.profileRef, profiles, active) }
@@ -316,8 +345,11 @@ public struct LzScene: Equatable, Sendable {
         for b in backstops where b.line.count >= 2 {
             features.append(Self.feature(["role": .string("backstop"), "selected": .bool(b.selected)], Self.line(b.line)))
         }
-        for b in backstops {
-            features.append(Self.feature(["role": .string("backstop-arrow"), "selected": .bool(b.selected)], Self.line([b.tail, b.tip])))
+        if backstopDraft.count >= 2 { features.append(Self.feature(["role": .string("backstop")], Self.line(backstopDraft))) }
+        for p in backstopDraft { features.append(Self.feature(["role": .string("backstop-vertex")], Self.point(p))) }
+        if let m = measure {
+            features.append(Self.feature(["role": .string("measure")], Self.line([m.line.corner, m.line.lengthTip])))
+            features.append(Self.feature(["role": .string("measure")], Self.line([m.line.corner, m.line.widthTip])))
         }
         if let target { features.append(Self.feature(["role": .string("target")], Self.point(target))) }
         return Self.collection(features)
@@ -409,12 +441,65 @@ public enum LzHitTest {
             consider(b.ref, b.tail)
             consider(b.ref, b.tip)
         }
+        if let m = scene.measure {
+            for part in LzMeasure.Part.allCases { consider(measureRef, LzMeasure.position(m.line, part)) }
+        }
         if let best { return best.0 }
+        // Then along a line: a backstop's arrow, the measurement's sides, a backstop's sketched line.
+        var nearest: (GraphicRef, Double)?
+        func along(_ ref: GraphicRef, _ points: [LatLon]) {
+            let screen = points.compactMap(project)
+            guard screen.count == points.count, screen.count >= 2 else { return }
+            for (a, b) in zip(screen, screen.dropFirst()) {
+                let d = distance(tap, a, b)
+                if d <= reach, d < (nearest?.1 ?? .infinity) { nearest = (ref, d) }
+            }
+        }
+        for b in scene.backstops { along(b.ref, [b.tail, b.tip]) }
+        if let m = scene.measure {
+            along(measureRef, [m.line.corner, m.line.lengthTip])
+            along(measureRef, [m.line.corner, m.line.widthTip])
+        }
+        for b in scene.backstops { along(b.ref, b.line) }
+        if let nearest { return nearest.0 }
         for s in scene.sectors {
             let ring = s.ring.compactMap(project)
             if ring.count == s.ring.count, contains(ring, tap) { return s.ref }
         }
         return nil
+    }
+
+    /// The measurement line as a thing to hold: one per LZ/PZ, by its fixed id.
+    public static let measureRef = GraphicRef(collection: "measurements", key: LzMeasure.id)
+
+    /// What a long press at `tap` picks up: a PZ marker's tip, a backstop's head, a part of the measurement line, then a graphic
+    /// whole (a backstop by its arrow). Nil for nothing there; the measurement's sides are held by a tap, not picked up.
+    public static func press(_ scene: LzScene, at tap: ScreenPoint, zoom: Double, project: (LatLon) -> ScreenPoint?) -> PressTarget? {
+        func near(_ at: LatLon) -> Double? {
+            guard let p = project(at) else { return nil }
+            let d = hypot(p.x - tap.x, p.y - tap.y)
+            return d <= reach ? d : nil
+        }
+        func nearest<T>(_ items: [(T, LatLon)]) -> T? {
+            items.compactMap { item in near(item.1).map { (item.0, $0) } }.min { $0.1 < $1.1 }?.0
+        }
+        if let pz = nearest(scene.pzMarkers.map { ($0.ref, $0.tip) }) { return .pzTip(pz) }
+        if let head = nearest(scene.backstops.map { ($0.ref, $0.tip) }) { return .backstopTip(head) }
+        if let m = scene.measure, let part = nearest(LzMeasure.Part.allCases.map { ($0, LzMeasure.position(m.line, $0)) }) {
+            return .measure(part)
+        }
+        guard let ref = graphic(scene, at: tap, zoom: zoom, project: project) else { return nil }
+        if ref == measureRef { return nil }
+        return ref.collection == "backstops" ? .backstopArrow(ref) : .graphic(ref)
+    }
+
+    /// How far `p` is from the segment `a`–`b`, in points.
+    static func distance(_ p: ScreenPoint, _ a: ScreenPoint, _ b: ScreenPoint) -> Double {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let length2 = dx * dx + dy * dy
+        let t = length2 == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2))
+        return hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
     }
 
     /// The corner of a boundary under the tap, if one is drawn there: the drawn boundary's first, then the analysis one's.
@@ -484,4 +569,7 @@ public protocol MapInteraction: AnyObject {
     /// Whether Apple Pencil draws now (a boundary is being drawn), and a point it drew.
     var takesPencil: Bool { get }
     func mapPencil(_ tap: MapTap)
+    /// Whether every tap is a drawing's now (a boundary's corner, a backstop's point, a tool's graphic): each lands at once, and two
+    /// quick ones are two, not MapLibre's double-tap zoom.
+    var takesTaps: Bool { get }
 }

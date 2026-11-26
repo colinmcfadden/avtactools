@@ -1,5 +1,6 @@
 import CoreGeo
 import CoreJS
+import CoreMap
 import CoreModel
 import CoreNetwork
 import CorePlanning
@@ -68,6 +69,7 @@ public final class LzWorkspace {
     public let drawing: DrawingMode
     public let placement: GraphicPlacement
     public let boundary: BoundaryDrawing
+    public let backstop: BackstopDrawing
     public let editor: GraphicsEditor
 
     /// Every LZ/PZ in the Library, as last read.
@@ -107,6 +109,7 @@ public final class LzWorkspace {
         drawing = DrawingMode()
         placement = GraphicPlacement(session: session, aircraft: aircraft, drawing: drawing)
         boundary = BoundaryDrawing(session: session, mode: drawing)
+        backstop = BackstopDrawing(session: session, mode: drawing)
         editor = GraphicsEditor(session: session, aircraft: aircraft, placement: placement)
         let kept = defaults.object(forKey: Keys.opacity) as? Int
         slopeOpacity = SlopeOpacity.of(kept ?? SlopeOpacity.defaultPercent)
@@ -174,6 +177,7 @@ public final class LzWorkspace {
     private func switchTo(_ id: String) async throws -> Bool {
         placement.end()
         boundary.cancel()
+        backstop.cancel()
         editor.deselect()
         heldCorner = nil
         guard try await session.open(id) else {
@@ -203,6 +207,7 @@ public final class LzWorkspace {
             if self.session.activeId == id {
                 self.placement.end()
                 self.boundary.cancel()
+                self.backstop.cancel()
                 self.editor.deselect()
                 try await self.session.close()
                 if let next = self.open.ids.last { _ = try await self.switchTo(next) }
@@ -322,6 +327,10 @@ public final class LzWorkspace {
             boundary.add(at)
             return true
         }
+        if backstop.draft != nil {
+            backstop.add(at)
+            return true
+        }
         if placement.placing != nil {
             placement.place(at: at)
             return true
@@ -344,41 +353,128 @@ public final class LzWorkspace {
         return false
     }
 
-    /// A long press on `graphic` (or a PZ marker's tip): holds it and picks it up, so the finger moves it until it lifts. False when
-    /// there is nothing to pick up there (the map's menu is then the press's).
+    /// A long press on `graphic` (or a PZ marker's tip): holds it and picks it up.
     public func pressed(at: LatLon, graphic: GraphicRef?, tip: Bool) -> Bool {
-        guard boundary.draft == nil, placement.placing == nil else { return false }
-        guard let graphic, let d = session.active, d.canEditGraphics,
-            let saved = DiagramOps.graphic(d, graphic.collection, graphic.key)
-        else { return false }
-        let start = tip ? GraphicEdits.pzTip(saved) : GraphicEdits.position(graphic.collection, saved)
-        guard let start else { return false }
+        guard let graphic else { return false }
+        return pressed(at: at, target: tip ? .pzTip(graphic) : .graphic(graphic))
+    }
+
+    /// A long press on what the map found under the finger: holds it and picks it up, so the finger moves it until it lifts. False
+    /// when there is nothing to pick up there (the map's menu is then the press's).
+    public func pressed(at: LatLon, target: PressTarget?) -> Bool {
+        guard boundary.draft == nil, backstop.draft == nil, placement.placing == nil else { return false }
+        guard let target, let d = session.active, d.canEditGraphics else { return false }
+        let mode: DragMode
+        let held: GraphicRef
+        switch target {
+        case .graphic(let ref), .pzTip(let ref):
+            guard let saved = DiagramOps.graphic(d, ref.collection, ref.key) else { return false }
+            let isTip = if case .pzTip = target { true } else { false }
+            guard let start = isTip ? GraphicEdits.pzTip(saved) : GraphicEdits.position(ref.collection, saved) else { return false }
+            mode = .graphic(ref, start: start, tip: isTip)
+            held = ref
+        case .backstopTip(let ref), .backstopArrow(let ref):
+            guard let saved = DiagramOps.graphic(d, "backstops", ref.key),
+                let arrow = Backstops.arrow(.object(saved), target: Self.targetTree(d))
+            else { return false }
+            let aiming = if case .backstopTip = target { true } else { false }
+            mode = .backstop(ref, saved: saved, arrow: arrow, aiming: aiming)
+            held = ref
+        case .measure(let part):
+            guard Js.truthy(d.analysis.detectedLZ), let line = LzMeasure.line(d.graphics.measurements, d.analysis.detectedLZ) else {
+                return false
+            }
+            mode = .measure(part, line: line)
+            held = LzHitTest.measureRef
+        }
         heldCorner = nil
-        editor.select(graphic)
-        drag = Drag(ref: graphic, finger: at, start: start, tip: tip, key: UUID())
+        editor.select(held)
+        drag = Drag(mode: mode, finger: at, key: UUID())
         return true
     }
 
-    /// The finger has moved to `at`: the thing held follows, by as far as the finger has travelled on the ground.
-    public func dragged(to at: LatLon) {
-        guard let drag else { return }
-        let moved = GraphicEdits.metresBetween(drag.finger, at)
-        let to = GraphicEdits.offset(drag.start, northM: moved.north, eastM: moved.east)
-        guard let d = session.active, let saved = DiagramOps.graphic(d, drag.ref.collection, drag.ref.key) else { return }
-        let patch = drag.tip ? GraphicEdits.setPzTip(saved, to) : GraphicEdits.moveTo(drag.ref.collection, saved, to)
-        guard let patch else { return }
-        session.edit("Move", coalesce: drag.key) { DiagramOps.patchGraphic($0, drag.ref.collection, saved["id"], .object(patch)) }
+    /// The finger has moved to `at`: the thing held follows, by as far as the finger has travelled on the ground. A backstop's head is
+    /// aimed at the finger, and goes back onto the target near it; `pointsTo(place)` is how far a place is from the finger on screen.
+    public func dragged(to at: LatLon, pointsTo: ((LatLon) -> Double)? = nil) {
+        guard let drag, let d = session.active else { return }
+        let travelled = GraphicEdits.metresBetween(drag.finger, at)
+        func followed(_ start: LatLon) -> LatLon { GraphicEdits.offset(start, northM: travelled.north, eastM: travelled.east) }
+        switch drag.mode {
+        case .graphic(let ref, let start, let tip):
+            guard let saved = DiagramOps.graphic(d, ref.collection, ref.key) else { return }
+            let to = followed(start)
+            let patch = tip ? GraphicEdits.setPzTip(saved, to) : GraphicEdits.moveTo(ref.collection, saved, to)
+            guard let patch else { return }
+            session.edit("Move", coalesce: drag.key) { DiagramOps.patchGraphic($0, ref.collection, saved["id"], .object(patch)) }
+        case .backstop(let ref, let saved, let arrow, let aiming):
+            let item: JSONObject
+            if aiming {
+                guard let pointsTo, let aimed = Backstops.aim(arrow, at: at, target: Self.targetTree(d), pointsTo: pointsTo) else { return }
+                // A head picked up from the target and put back on it has changed nothing.
+                if aimed.tip == nil && arrow.onTarget {
+                    item = saved
+                } else {
+                    var moved = JSONObject([("tail", Self.place(aimed.tail))])
+                    if let tip = aimed.tip { moved = moved.setting("tip", Self.place(tip)) }
+                    item = saved.setting("arrow", .object(moved))
+                }
+            } else {
+                let moved = Backstops.move(arrow, dLat: at.lat - drag.finger.lat, dLon: at.lon - drag.finger.lon)
+                item = saved.setting("arrow", .object(JSONObject([("tail", Self.place(moved.tail)), ("tip", Self.place(moved.tip))])))
+            }
+            session.edit("Move backstop", coalesce: drag.key) { Self.replacing($0, "backstops", ref.key, .object(item)) }
+        case .measure(let part, let line):
+            let moved = LzMeasure.moving(line, part, to: followed(LzMeasure.position(line, part)))
+            session.edit("Move the LZ measurement", coalesce: drag.key) {
+                DiagramOps.setGraphicItems($0, "measurements", LzMeasure.with($0.graphics.measurements, moved))
+            }
+        }
     }
 
     public func dragEnded() { drag = nil }
     public var dragging: Bool { drag != nil }
 
+    private enum DragMode {
+        case graphic(GraphicRef, start: LatLon, tip: Bool)
+        case backstop(GraphicRef, saved: JSONObject, arrow: Backstops.Arrow, aiming: Bool)
+        case measure(LzMeasure.Part, line: LzMeasure.Line)
+    }
+
     private struct Drag {
-        var ref: GraphicRef
+        var mode: DragMode
         var finger: LatLon
-        var start: LatLon
-        var tip: Bool
         var key: UUID
+    }
+
+    /// The diagram's target as the web passes it to the backstops, `[lat, lon]`.
+    static func targetTree(_ d: Diagram) -> JSONTree? { d.target.map { .array([.number($0.lat), .number($0.lon)]) } }
+
+    static func place(_ p: LatLon) -> JSONTree { .object(["lat": .number(p.lat), "lon": .number(p.lon)]) }
+
+    /// The diagram with the item `key` of `collection` replaced whole (a merge could not take a field away).
+    static func replacing(_ d: Diagram, _ collection: String, _ key: String, _ item: JSONTree) -> Diagram {
+        let items = GraphicsEditor.items(d, collection)
+        return DiagramOps.setGraphicItems(d, collection, items.map { DiagramOps.idText($0["id"]) == key ? item : $0 })
+    }
+
+    /// What the held bar says of a backstop or the measurement line, which the graphics' inspector does not list.
+    public enum HeldExtra: Equatable, Sendable {
+        case backstop(reading: String?, onTarget: Bool)
+        case measure(length: String, width: String)
+    }
+
+    public var heldExtra: HeldExtra? {
+        guard let ref = editor.selected, let d = session.active else { return nil }
+        if ref == LzHitTest.measureRef {
+            guard Js.truthy(d.analysis.detectedLZ), let line = LzMeasure.line(d.graphics.measurements, d.analysis.detectedLZ) else {
+                return nil
+            }
+            return .measure(length: "\(line.lengthFt) ft", width: "\(line.widthFt) ft")
+        }
+        guard ref.collection == "backstops", let saved = DiagramOps.graphic(d, "backstops", ref.key),
+            let arrow = Backstops.arrow(.object(saved), target: Self.targetTree(d))
+        else { return nil }
+        return .backstop(reading: Backstops.reading(arrow)?.text, onTarget: arrow.onTarget)
     }
 
     /// Deletes the held corner (a boundary keeps three). Nil when gone, else why not.
@@ -403,12 +499,24 @@ public final class LzWorkspace {
 
     public func releaseCorner() { heldCorner = nil }
 
+    /// Starts a backstop, putting down what was held (its handles and bar would stand over the drawing), or finishes the one drawn.
+    public func toggleBackstop() -> String? {
+        let starting = backstop.draft == nil
+        let why = backstop.toggle()
+        if starting, why == nil {
+            editor.select(nil)
+            heldCorner = nil
+        }
+        return why
+    }
+
     // MARK: Signing out
 
     /// Writes and closes what is open and forgets what the device knows of the last account's places.
     public func signedOut() async {
         placement.end()
         boundary.cancel()
+        backstop.cancel()
         editor.deselect()
         heldCorner = nil
         try? await session.close()

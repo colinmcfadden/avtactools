@@ -10,7 +10,7 @@ import Observation
 @Observable
 public final class DrawingMode {
     public enum Kind: String, Sendable {
-        case boundary, route, placement
+        case boundary, route, placement, backstop
         var noun: String { rawValue }
     }
 
@@ -110,6 +110,93 @@ public final class BoundaryDrawing {
         }
         let ring = JSONTree.array(current.points.map { .array([.number($0.lat), .number($0.lon)]) })
         session.edit("Draw boundary") { DiagramOps.setAnalysisDraft($0, .object(["customLZ": ring])) }
+        cancel()
+        return nil
+    }
+
+    /// Drops a draft that belongs to an LZ/PZ no longer open.
+    public func dropIfNotOn(_ diagramId: String?) {
+        if let draft, draft.diagramId != diagramId { cancel() }
+    }
+}
+
+/// A backstop being drawn on `diagramId`: the line's points so far, in order.
+public struct BackstopDraft: Equatable, Sendable {
+    public var diagramId: String
+    public var points: [LatLon]
+    public var canFinish: Bool { points.count >= 2 }
+}
+
+/// Drawing a backstop (the web's `useBackstops`): a dashed line laid out with taps beyond the LZ/PZ, held as a draft here until
+/// *Finish*, so abandoning it leaves nothing on the diagram. It needs two points, and is made as `{id: "bs-<time>", points}` in the
+/// diagram's `graphics.backstops`, one step to undo. Its arrow runs from the line's middle to the target until it is moved.
+@MainActor
+@Observable
+public final class BackstopDrawing {
+    public private(set) var draft: BackstopDraft?
+    @ObservationIgnored private let session: DiagramSession
+    @ObservationIgnored private let mode: DrawingMode
+    @ObservationIgnored private let clock: () -> Int64
+
+    public init(
+        session: DiagramSession, mode: DrawingMode, clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+    ) {
+        self.session = session
+        self.mode = mode
+        self.clock = clock
+    }
+
+    /// Starts a line on the open LZ/PZ. Nil when drawing has started, or why not in words.
+    @discardableResult
+    public func start() -> String? {
+        guard let open = session.active else { return "Open an LZ/PZ first." }
+        guard open.canEditGraphics else { return "Analyze the LZ/PZ first: a backstop points back to it." }
+        if draft?.diagramId == open.id { return nil }
+        if let refusal = mode.begin(.backstop) { return refusal }
+        draft = BackstopDraft(diagramId: open.id, points: [])
+        return nil
+    }
+
+    /// The tool's button (the web's `toggleBackstopDrawing`): starts a line, or ends the one under way, kept when it has two points.
+    @discardableResult
+    public func toggle() -> String? {
+        guard let current = draft else { return start() }
+        if current.canFinish { return finish() }
+        cancel()
+        return nil
+    }
+
+    @discardableResult
+    public func add(_ at: LatLon) -> Bool {
+        guard var current = draft, session.activeId == current.diagramId else { return false }
+        guard (-90.0...90.0).contains(at.lat), (-180.0...180.0).contains(at.lon) else { return false }
+        current.points.append(at)
+        draft = current
+        return true
+    }
+
+    public func removeLast() {
+        guard var current = draft, !current.points.isEmpty else { return }
+        current.points.removeLast()
+        draft = current
+    }
+
+    public func cancel() {
+        draft = nil
+        mode.end(.backstop)
+    }
+
+    /// Makes the backstop. Nil when made; else why not, and drawing goes on.
+    @discardableResult
+    public func finish() -> String? {
+        guard let current = draft else { return "Nothing is being drawn." }
+        guard current.canFinish else { return "A backstop needs at least 2 points." }
+        guard let open = session.active, open.id == current.diagramId, open.canEditGraphics else {
+            cancel()
+            return "The LZ/PZ this was drawn on is no longer open."
+        }
+        let id = GraphicPlacement.newTextId("bs", GraphicPlacement.existingIds(open, "backstops"), clock())
+        session.edit("Draw backstop") { DiagramOps.upsertGraphic($0, "backstops", Backstops.create(points: current.points, id: id)) }
         cancel()
         return nil
     }
