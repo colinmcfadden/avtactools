@@ -228,46 +228,38 @@ extension EnvironmentValues {
 }
 
 /// The open LZ/PZ's tools on the map's edge (the owner's request of 2026-10-22: no going into the panel to add an object): Draw LZ,
-/// the four placing modes and a unit, each named for what it does. The one on is marked, and tapped again finishes it.
+/// the four placing modes, a unit and a backstop, each named for what it does. The one on is marked, and tapped again finishes it. Where
+/// `room` holds fewer than all, the rest are in *More* (`LzRail`), never the one that is on.
 public struct LzToolRail: View {
     @Bindable var workspace: LzWorkspace
     let crosshair: () -> LatLon?
+    /// The height the column may take; nil for as much as it needs.
+    let room: CGFloat?
     @State private var askClear = false
     @Environment(\.palette) private var palette
 
-    public init(workspace: LzWorkspace, crosshair: @escaping () -> LatLon?) {
+    public init(workspace: LzWorkspace, room: CGFloat? = nil, crosshair: @escaping () -> LatLon?) {
         self.workspace = workspace
+        self.room = room
         self.crosshair = crosshair
+    }
+
+    struct Tool {
+        let title: String
+        let symbol: String
+        let on: Bool
+        let enabled: Bool
+        let action: () -> Void
     }
 
     public var body: some View {
         if let open = workspace.session.active, open.target != nil {
-            let analysed = open.canEditGraphics
-            let placing = workspace.placement.placing?.tool
+            let tools = self.tools(analysed: open.canEditGraphics)
+            let fits = room.map { LzRail.fits(room: Double($0), size: Double(Metrics.mapControl), gap: 8) } ?? tools.count
+            let split = LzRail.split(count: tools.count, fits: fits, on: tools.firstIndex(where: \.on))
             VStack(spacing: 8) {
-                rail("Draw LZ", "pencil.and.outline", on: workspace.boundary.draft != nil, enabled: true) {
-                    if workspace.boundary.draft != nil { return }
-                    if workspace.boundary.startWouldClearAnalysis {
-                        askClear = true
-                    } else if let why = workspace.boundary.start() {
-                        workspace.notice = why
-                    }
-                }
-                ForEach(PlaceTool.allCases, id: \.self) { tool in
-                    rail(ToolGlyph.title(tool), ToolGlyph.symbol(tool), on: placing == tool, enabled: analysed) {
-                        if placing == tool {
-                            workspace.placement.finish()
-                        } else if let why = workspace.placement.begin(tool) {
-                            workspace.notice = why
-                        }
-                    }
-                }
-                rail("Add a unit", "shield.lefthalf.filled", on: false, enabled: analysed) {
-                    workspace.editor.addUnit(UnitDraft(), at: crosshair())
-                }
-                rail("Backstop", ToolGlyph.backstopSymbol, on: workspace.backstop.draft != nil, enabled: analysed) {
-                    if let why = workspace.toggleBackstop() { workspace.notice = why }
-                }
+                ForEach(split.shown, id: \.self) { rail(tools[$0]) }
+                if !split.more.isEmpty { more(split.more.map { tools[$0] }) }
             }
             .confirmationDialog("Draw a new boundary?", isPresented: $askClear, titleVisibility: .visible) {
                 Button("Draw boundary", role: .destructive) { if let why = workspace.boundary.start() { workspace.notice = why } }
@@ -278,21 +270,80 @@ public struct LzToolRail: View {
         }
     }
 
-    private func rail(_ title: String, _ symbol: String, on: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
-                .frame(width: Metrics.mapControl, height: Metrics.mapControl)
-                .foregroundStyle(on ? palette.onPrimary : palette.onSurface)
-                .background(on ? palette.primary : .clear, in: Circle())
-                .contentShape(Circle())
+    private func tools(analysed: Bool) -> [Tool] {
+        let placing = workspace.placement.placing?.tool
+        var tools = [
+            Tool(title: "Draw LZ", symbol: "pencil.and.outline", on: workspace.boundary.draft != nil, enabled: true) {
+                if workspace.boundary.draft != nil { return }
+                if workspace.boundary.startWouldClearAnalysis {
+                    askClear = true
+                } else if let why = workspace.boundary.start() {
+                    workspace.notice = why
+                }
+            }
+        ]
+        for tool in PlaceTool.allCases {
+            tools.append(
+                Tool(title: ToolGlyph.title(tool), symbol: ToolGlyph.symbol(tool), on: placing == tool, enabled: analysed) {
+                    if placing == tool {
+                        workspace.placement.finish()
+                    } else if let why = workspace.placement.begin(tool) {
+                        workspace.notice = why
+                    }
+                })
+        }
+        tools.append(
+            Tool(title: "Add a unit", symbol: "shield.lefthalf.filled", on: false, enabled: analysed) {
+                workspace.editor.addUnit(UnitDraft(), at: crosshair())
+            })
+        tools.append(
+            Tool(title: "Backstop", symbol: ToolGlyph.backstopSymbol, on: workspace.backstop.draft != nil, enabled: analysed) {
+                if let why = workspace.toggleBackstop() { workspace.notice = why }
+            })
+        return tools
+    }
+
+    private func rail(_ tool: Tool) -> some View {
+        Button(action: tool.action) {
+            circle(tool.symbol, on: tool.on)
         }
         .buttonStyle(.plain)
         .mapGlass(Circle())
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityHint(enabled ? "" : "Analyze the LZ/PZ first")
+        .disabled(!tool.enabled)
+        .opacity(tool.enabled ? 1 : 0.5)
+        .accessibilityLabel(tool.title)
+        .accessibilityAddTraits(tool.on ? .isSelected : [])
+        .accessibilityHint(tool.enabled ? "" : "Analyze the LZ/PZ first")
+    }
+
+    private func more(_ tools: [Tool]) -> some View {
+        Menu {
+            ForEach(Array(tools.enumerated()), id: \.offset) { _, tool in
+                Button(action: tool.action) {
+                    if tool.on {
+                        Label(tool.title, systemImage: "checkmark")
+                    } else {
+                        Label(tool.title, systemImage: tool.symbol)
+                    }
+                }
+                .disabled(!tool.enabled)
+            }
+        } label: {
+            circle("ellipsis", on: tools.contains(where: \.on))
+        }
+        // In the rail's order, wherever the menu opens from.
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .mapGlass(Circle())
+        .accessibilityLabel("More tools")
+    }
+
+    private func circle(_ symbol: String, on: Bool) -> some View {
+        Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
+            .frame(width: Metrics.mapControl, height: Metrics.mapControl)
+            .foregroundStyle(on ? palette.onPrimary : palette.onSurface)
+            .background(on ? palette.primary : .clear, in: Circle())
+            .contentShape(Circle())
     }
 }
 

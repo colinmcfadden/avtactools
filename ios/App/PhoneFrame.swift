@@ -14,6 +14,8 @@ struct PhoneFrame: View {
     let window: CGSize
     let safe: EdgeInsets
     @State private var sheetTop: CGFloat?
+    /// The top of the bar over the readout (a drawing's, a tool's, what is held), when one shows: the rail stops above it.
+    @State private var barTop: CGFloat?
     @State private var toast: Toast?
     @Environment(\.palette) private var palette
     @Environment(AppServices.self) private var services
@@ -39,9 +41,9 @@ struct PhoneFrame: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             // The LZ/PZ's tools stand under the map's buttons while its panel is the one chosen.
             if frame.panel == .lz {
-                LzToolRail(workspace: services.lz) { map.camera?.center }
+                LzToolRail(workspace: services.lz, room: railRoom) { map.camera?.center }
                     // Under the map's two buttons, a gap apart as a group of their own.
-                    .padding(.top, rowBottom + 16 + 2 * (Metrics.mapControl + 8) + 16)
+                    .padding(.top, railTop)
                     .padding(.trailing, 12 + safe.trailing)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -57,6 +59,7 @@ struct PhoneFrame: View {
             }
         }
         .frame(width: window.width, height: window.height)
+        .coordinateSpace(.named("phone"))
         .sheet(isPresented: Binding(get: { !frame.hidden }, set: { _ in })) {
             PhoneSheet(frame: frame, display: display, map: map) { top in sheetTop = top }
                 .environment(services)
@@ -66,6 +69,16 @@ struct PhoneFrame: View {
         .onChange(of: frame.hidden) { setPadding() }
         .onChange(of: window) { setPadding() }
         .onChange(of: map.toast) { _, words in show(words) }
+    }
+
+    /// Under the map's two buttons, a gap apart as a group of their own.
+    private var railTop: CGFloat { rowBottom + 16 + 2 * (Metrics.mapControl + 8) + 16 }
+
+    /// Down to 16 pt above the sheet's edge, or above the bar over the readout, which is as wide as the screen. The readout itself is
+    /// centred and narrower, so the column stands beside it.
+    private var railRoom: CGFloat {
+        let sheet = window.height - (covered > 0 ? covered : safe.bottom) - 16
+        return min(sheet, (barTop ?? .infinity) - 16) - railTop
     }
 
     private var crosshairY: CGFloat {
@@ -88,6 +101,11 @@ struct PhoneFrame: View {
             Spacer()
             LzMapBar(workspace: services.lz, crosshair: { map.camera?.center }) {
                 frame.choose(.lz)
+            }
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named("phone"))
+            } action: { box in
+                barTop = box.height > 0 ? box.minY : nil
             }
             ReadoutPill(store: map)
                 .mapChrome(map, "phone.readout")
