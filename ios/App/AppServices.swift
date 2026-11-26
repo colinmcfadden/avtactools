@@ -63,7 +63,7 @@ final class AppServices {
         let session = DiagramSession.diagrams(repository)
         lz = LzWorkspace(
             repository: repository, session: session, open: OpenDiagrams(store: DefaultsIdList("ezpz.openDiagrams")),
-            analysis: AnalysisService(api: client, session: session), weather: WeatherService(api: client, cache: InMemoryWeatherCache()),
+            analysis: AnalysisService(api: client, session: session), weather: WeatherService(api: client, cache: WeatherFileCache()),
             aircraft: AircraftProfiles(
                 sync: records, store: FileMasterProfiles(), source: client, choice: DefaultsAircraftChoice(), requests: asks))
         lzHandler = LzMapHandler(workspace: lz, map: map)

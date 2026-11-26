@@ -46,6 +46,39 @@ final class FileMasterProfiles: MasterProfileStore {
     }
 }
 
+/// The last weather for each LZ/PZ, kept in a file so a launch with no signal shows the last report with its age (Android's
+/// `WeatherFileCache`): written whole, kept out of backups, and removed when there is nothing to keep (a sign-out), so where a landing
+/// zone is does not stay on the device for the next person. An unreadable file is no weather.
+final class WeatherFileCache: WeatherCache, Sendable {
+    private let url: URL?
+    init() {
+        url = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appending(path: "weather.json")
+    }
+
+    func load() -> [String: WeatherSnapshot] {
+        guard let url, let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return [:] }
+        return WeatherCodec.decode(text)
+    }
+
+    func save(_ snapshots: [String: WeatherSnapshot]) {
+        guard var url else { return }
+        if snapshots.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        do {
+            try Data(WeatherCodec.encode(snapshots).utf8).write(
+                to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try url.setResourceValues(values)
+        } catch {
+            // A file that cannot be written costs the next launch its weather, never this one.
+        }
+    }
+}
+
 /// A sync asked for by the documents (a save, a delete), run by the services when they may.
 struct ServicesSync: SyncRequests {
     let ask: @Sendable () -> Void
