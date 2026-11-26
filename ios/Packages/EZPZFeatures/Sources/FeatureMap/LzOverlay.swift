@@ -25,12 +25,14 @@ public struct LzOverlay: View {
                 ForEach(Array(scene.aircraft.enumerated()), id: \.offset) { _, a in
                     if let p = store.point(of: a.at) {
                         let across = a.diameterM * LzScene.pointsPerMetre(lat: a.at.lat, zoom: zoom)
-                        AircraftShape(violating: a.violating)
-                            .frame(width: max(across, 6), height: max(across, 6))
+                        // The UH-60 is its own picture, wider than its rotor and turned about its mast; the others are an outline.
+                        let side = max(across, 6) * (a.iconKey == "uh60" ? AircraftPictures.uh60WidthPerRotorDiameter : 1)
+                        AircraftPicture(iconKey: a.iconKey, violating: a.violating, side: side)
+                            .frame(width: side, height: side)
                             .rotationEffect(.degrees(a.rotationDeg - bearing))
                             .position(p)
                         if let name = a.name {
-                            MapWords(name, bold: true).position(x: p.x, y: p.y + max(across, 6) * 0.62 + 10)
+                            MapWords(name, bold: true).position(x: p.x, y: p.y + side / 2 + 10)
                         }
                     }
                 }
@@ -257,8 +259,25 @@ struct MapWords: View {
     }
 }
 
-/// An aircraft from above, nose up, as big as the frame (its rotor's diameter): the original EZ/PZ helicopter's colours, black with
-/// green outlines (red when too close to another). The UH-60's own drawing (Android's `uh60.svg`) is to follow; this is its outline.
+/// An aircraft from above, nose up, as big as the frame: the UH-60 from its own drawing (Android's `uh60.svg`, its frame wider than its
+/// rotor), any other airframe as an outline its rotor's diameter across.
+struct AircraftPicture: View {
+    let iconKey: String
+    let violating: Bool
+    let side: Double
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        if iconKey == "uh60", let image = AircraftPictures.uh60(violating: violating, pixels: side * displayScale) {
+            Image(decorative: image, scale: 1).resizable().interpolation(.high)
+        } else {
+            AircraftShape(violating: violating)
+        }
+    }
+}
+
+/// An airframe with no picture of its own yet (the web's silhouettes are to follow), as big as the frame (its rotor's diameter): the
+/// original EZ/PZ helicopter's colours, black with green outlines (red when too close to another).
 struct AircraftShape: View {
     let violating: Bool
 

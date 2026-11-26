@@ -3332,8 +3332,9 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
     ships); anything else is the web's milsymbol, byte for byte, run in JavaScriptCore with `ezpz-render.js`, held to `symbols/script.json`;
     SwiftDraw draws the SVG. JavaScriptCore is always there, so there is no `Unavailable` as Android's sandbox has.
   - **Where things are kept**: the open set and the mission aircraft's slug in `UserDefaults` (ids only); the admin's airframes in
-    `Application Support/aircraft-master.json`; the slope map's opacity on this device. **The weather is held in memory only** so far (Android
-    keeps it in a file, so a launch with no signal shows the last report).
+    `Application Support/aircraft-master.json`; the slope map's opacity on this device; the last weather for each LZ/PZ in
+    `Application Support/weather.json` (`WeatherFileCache`, Android's `WeatherCodec` format: written whole, kept out of backups, removed at
+    sign-out, an unreadable file or entry costing only itself), so a launch with no signal shows the last report with its age.
   - **The measurement line and backstops are the web's** (`LzMeasure`, the web's `lzMeasure.js` with turf's feet; `Backstops`, held to
     `planning/backstops.json`; `BackstopDrawing` beside `BoundaryDrawing`, one `DrawingMode`): the line laid along the box until moved, then one
     item of `graphics.measurements` (a field a newer version wrote kept); a backstop sketched point by point (taps, *Add here*, the Pencil),
@@ -3344,9 +3345,14 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
   - **Taps while drawing are a recognizer of their own** (`MapLibreMap`'s `drawTap`, on only while a boundary, a backstop or a tool takes taps):
     the map's single tap waits for its double tap to fail, so quick taps were lost or read as a zoom; MapLibre's double-tap and quick-zoom
     recognizers are off while drawing, as Android's long press is.
-  - **Not built yet**: the Library page (the panel lists the Library's LZ/PZs to open); the tool rail folding into *More* when the sheet leaves
-    it too little room (on a phone only three of its buttons show over a half sheet); the UH-60's picture is a simplified outline, not Android's
-    `uh60.svg`. **Not verifiable here**: the Pencil (the simulator has none), and how anything reads in sunlight.
+  - **The tool rail folds into *More*** where the room it is given does not hold every tool (`LzRail`, Android's `railFits` and
+    `railSplit`): on a phone, from under the map's buttons to 16 pt above the sheet's edge or above the bar over the readout, whichever is
+    higher; the tool that is on always stands in the column. The menu keeps the rail's order (`menuOrder(.fixed)`).
+  - **The UH-60 is Android's `uh60.svg`**, byte for byte (`CoreSymbols`' `AircraftPictures`, held to Android's file), drawn by SwiftDraw
+    with its green swapped for red when too close, its frame 236.6 over 163.6 rotor diameters, centred on the mast. Other airframes are
+    still one outline: **the web's silhouettes are not ported yet**.
+  - **Not built yet**: the Library page is I5's (the panel lists the Library's LZ/PZs to open). **Not verifiable here**: the Pencil (the
+    simulator has none), and how anything reads in sunlight.
 - **The map, things that bit in I3** (each found on a simulator; there is no GPU-free way to test them):
   - MapLibre iOS adjusts its content inset to the safe area by itself (`automaticallyAdjustsContentInset`, on by default): turn it off, or
     the crosshair and what the readout names part by the status bar's height.
