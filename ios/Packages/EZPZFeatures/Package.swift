@@ -11,9 +11,11 @@ let package = Package(
         .library(name: "DesignSystem", targets: ["DesignSystem"]),
         .library(name: "FeatureMap", targets: ["FeatureMap"]),
         .library(name: "FeatureAuth", targets: ["FeatureAuth"]),
+        .library(name: "FeatureWorkspace", targets: ["FeatureWorkspace"]),
     ],
     dependencies: [
         .package(path: "../EZPZCore"),
+        .package(path: "../EZPZData"),
         // MapLibre Native for iOS, on the plan's owner-approved list (docs/IOS_PLAN.md §4): the SDK as a binary xcframework, one exact
         // version, as Android pins MapLibre Android.
         .package(url: "https://github.com/maplibre/maplibre-gl-native-distribution", exact: "7.0.0"),
@@ -30,7 +32,9 @@ let package = Package(
                 .product(name: "CoreMap", package: "EZPZCore"),
                 .product(name: "CoreGeo", package: "EZPZCore"),
                 .product(name: "CoreModel", package: "EZPZCore"),
+                .product(name: "CorePlanning", package: "EZPZCore"),
                 .product(name: "CoreJS", package: "EZPZCore"),
+                .product(name: "CoreSymbols", package: "EZPZData"),
             ]),
         // The sign-in screens, the `.mil` gate and what else stands between the person and the app (Android's feature-auth and the
         // shell's gate screens), over CoreAuth's flows.
@@ -40,6 +44,22 @@ let package = Package(
                 "DesignSystem",
                 .product(name: "CoreAuth", package: "EZPZCore"),
                 .product(name: "CoreNetwork", package: "EZPZCore"),
+            ]),
+        // The LZ/PZ panel and its pages (Android's feature-workspace, S3): the open LZ/PZs, the open one's plan, analysis, weather and
+        // tools, the graphics and their inspector, the held bar, the tool rail, the unit builder and the aircraft, over CoreDocuments.
+        .target(
+            name: "FeatureWorkspace",
+            dependencies: [
+                "DesignSystem",
+                .product(name: "CoreDocuments", package: "EZPZCore"),
+                .product(name: "CoreMap", package: "EZPZCore"),
+                .product(name: "CoreModel", package: "EZPZCore"),
+                .product(name: "CorePlanning", package: "EZPZCore"),
+                .product(name: "CoreGeo", package: "EZPZCore"),
+                .product(name: "CoreNetwork", package: "EZPZCore"),
+                .product(name: "CoreSync", package: "EZPZCore"),
+                .product(name: "CoreJS", package: "EZPZCore"),
+                .product(name: "CoreSymbols", package: "EZPZData"),
             ]),
     ]
 )

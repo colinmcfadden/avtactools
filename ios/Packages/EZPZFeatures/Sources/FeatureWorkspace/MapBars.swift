@@ -1,0 +1,205 @@
+import CoreDocuments
+import CoreGeo
+import CoreModel
+import DesignSystem
+import SwiftUI
+
+/// What floats over the map above the readout while something is under way on the open LZ/PZ (Android's `BoundaryToolbar`,
+/// `PlacementToolbar` and `HeldObjectBar`): a boundary being drawn, a tool's mode, the held graphic or corner. One at a time, in that
+/// order, so they never lie over each other.
+public struct LzMapBar: View {
+    @Bindable var workspace: LzWorkspace
+    let crosshair: () -> LatLon?
+    /// The held thing's options: the panel at its plan, where the inspector is.
+    let options: () -> Void
+    @Environment(\.palette) private var palette
+
+    public init(workspace: LzWorkspace, crosshair: @escaping () -> LatLon?, options: @escaping () -> Void) {
+        self.workspace = workspace
+        self.crosshair = crosshair
+        self.options = options
+    }
+
+    public var body: some View {
+        Group {
+            if let draft = workspace.boundary.draft {
+                boundary(draft)
+            } else if let placing = workspace.placement.placing {
+                placement(placing)
+            } else if let inspector = workspace.editor.inspector {
+                held(inspector)
+            } else if workspace.heldCorner != nil {
+                corner
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 520)
+    }
+
+    private func boundary(_ draft: BoundaryDraft) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Drawing the boundary · \(draft.points.count) corner\(draft.points.count == 1 ? "" : "s")").font(
+                .callout.weight(.semibold))
+            Text("Tap the map for each corner, or draw with Apple Pencil.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            HStack(spacing: 8) {
+                barButton("Add here", "plus.viewfinder") { if let at = crosshair() { workspace.boundary.add(at) } }
+                barButton("Undo", "arrow.uturn.backward") { workspace.boundary.removeLast() }.disabled(draft.points.isEmpty)
+                barButton("Cancel", "xmark") { workspace.boundary.cancel() }
+                barButton("Finish", "checkmark", prominent: true) {
+                    if let why = workspace.boundary.finish() { workspace.error = why } else { workspace.analyze() }
+                }
+                .disabled(!draft.canFinish)
+            }
+        }
+        .barCard()
+    }
+
+    private func placement(_ placing: GraphicPlacement.Placing) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Placing \(placing.tool.plural) · \(placing.placed.count)").font(.callout.weight(.semibold))
+            Text("Tap the map for each one.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            if let why = workspace.placement.error { Text(why).font(.caption).foregroundStyle(palette.error) }
+            HStack(spacing: 8) {
+                barButton("Add here", "plus.viewfinder") { workspace.placement.place(at: crosshair()) }
+                barButton("Cancel all", "xmark") { workspace.placement.cancel() }
+                barButton("Done", "checkmark", prominent: true) { workspace.placement.finish() }
+            }
+        }
+        .barCard()
+    }
+
+    private func held(_ inspector: Inspector) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(inspector.title).font(.callout.weight(.semibold)).lineLimit(1)
+                    if let grid = inspector.grid { Text(grid).font(.caption.monospaced()).foregroundStyle(palette.onSurfaceVariant) }
+                }
+                Spacer()
+                Button {
+                    workspace.editor.deselect()
+                } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Put it down")
+            }
+            if let rotation = inspector.rotation { TurnRow(rotation: rotation) { workspace.editor.rotate(by: $0) } }
+            if let fields = inspector.doghouse {
+                DoghouseForm(editor: workspace.editor, fields: fields, on: GraphicOf(diagramId: inspector.diagramId, ref: inspector.ref))
+            }
+            HStack(spacing: 8) {
+                barButton("Options", "slider.horizontal.3", action: options)
+                barButton("Delete", "trash", role: .destructive) { workspace.editor.delete() }
+            }
+            Text("Press and hold it on the map to move it.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+        }
+        .barCard()
+    }
+
+    private var corner: some View {
+        HStack {
+            Text("Boundary corner").font(.callout.weight(.semibold))
+            Spacer()
+            barButton("Delete corner", "trash", role: .destructive) {
+                if let why = workspace.deleteHeldCorner() { workspace.error = why }
+            }
+            Button {
+                workspace.releaseCorner()
+            } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Put it down")
+        }
+        .barCard()
+    }
+
+    private func barButton(
+        _ title: String, _ symbol: String, prominent: Bool = false, role: ButtonRole? = nil, action: @escaping () -> Void
+    ) -> some View {
+        Button(role: role, action: action) {
+            Label(title, systemImage: symbol).font(.callout.weight(.semibold)).lineLimit(1).frame(minHeight: 36)
+        }
+        .buttonStyle(prominent ? AnyPrimitiveButtonStyle(.borderedProminent) : AnyPrimitiveButtonStyle(.bordered))
+    }
+}
+
+/// The open LZ/PZ's tools on the map's edge (the owner's request of 2026-10-22: no going into the panel to add an object): Draw LZ,
+/// the four placing modes and a unit, each named for what it does. The one on is marked, and tapped again finishes it.
+public struct LzToolRail: View {
+    @Bindable var workspace: LzWorkspace
+    let crosshair: () -> LatLon?
+    @State private var askClear = false
+    @Environment(\.palette) private var palette
+
+    public init(workspace: LzWorkspace, crosshair: @escaping () -> LatLon?) {
+        self.workspace = workspace
+        self.crosshair = crosshair
+    }
+
+    public var body: some View {
+        if let open = workspace.session.active, open.target != nil {
+            let analysed = open.canEditGraphics
+            let placing = workspace.placement.placing?.tool
+            VStack(spacing: 8) {
+                rail("Draw LZ", "pencil.and.outline", on: workspace.boundary.draft != nil, enabled: true) {
+                    if workspace.boundary.draft != nil { return }
+                    if workspace.boundary.startWouldClearAnalysis {
+                        askClear = true
+                    } else if let why = workspace.boundary.start() {
+                        workspace.notice = why
+                    }
+                }
+                ForEach(PlaceTool.allCases, id: \.self) { tool in
+                    rail(ToolGlyph.title(tool), ToolGlyph.symbol(tool), on: placing == tool, enabled: analysed) {
+                        if placing == tool {
+                            workspace.placement.finish()
+                        } else if let why = workspace.placement.begin(tool) {
+                            workspace.notice = why
+                        }
+                    }
+                }
+                rail("Add a unit", "shield.lefthalf.filled", on: false, enabled: analysed) {
+                    workspace.editor.addUnit(UnitDraft(), at: crosshair())
+                }
+            }
+            .confirmationDialog("Draw a new boundary?", isPresented: $askClear, titleVisibility: .visible) {
+                Button("Draw boundary", role: .destructive) { if let why = workspace.boundary.start() { workspace.notice = why } }
+                Button("Keep the analysis", role: .cancel) {}
+            } message: {
+                Text("Drawing a boundary clears this LZ/PZ's analysis.")
+            }
+        }
+    }
+
+    private func rail(_ title: String, _ symbol: String, on: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
+                .frame(width: Metrics.mapControl, height: Metrics.mapControl)
+                .foregroundStyle(on ? palette.onPrimary : palette.onSurface)
+                .background(on ? palette.primary : .clear, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .mapGlass(Circle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityHint(enabled ? "" : "Analyze the LZ/PZ first")
+    }
+}
+
+/// `.bordered` or `.borderedProminent`, chosen at run time.
+struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: PrimitiveButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}
+
+extension View {
+    fileprivate func barCard() -> some View {
+        padding(14).mapGlass(RoundedRectangle(cornerRadius: 22), interactive: false)
+    }
+}

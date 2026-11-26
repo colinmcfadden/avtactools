@@ -40,6 +40,10 @@ public final class MapStore {
 
     /// A long press on nothing: the map's menu, at this place.
     public var pressed: MapPress?
+    /// What is drawn of the open LZ/PZ (its scene, and the slope map as the person likes it).
+    public var lz = LzMapContent()
+    /// Asked about a tap, a press and a drag before the map does anything of its own.
+    @ObservationIgnored public weak var interaction: (any MapInteraction)?
     /// Said once and then let go of: copied, a search refused.
     public var toast: String?
 
@@ -212,6 +216,9 @@ public final class MapStore {
 
     /// Set by the map view: hands the lines to MapLibre.
     @ObservationIgnored var gridLines: ((GridResult) -> Void)?
+
+    /// The map's zoom now (MapLibre's), for what is drawn to scale over it.
+    public var zoom: Double { view?.zoomLevel ?? 0 }
 
     /// The screen point of `at` in the map's view, as the map is drawn now (for labels over it).
     public func point(of at: LatLon) -> CGPoint? {

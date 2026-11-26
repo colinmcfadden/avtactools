@@ -1,5 +1,6 @@
 import CoreAuth
 import CoreDatabase
+import CoreDocuments
 import CoreMap
 import CoreNetwork
 import CoreSync
@@ -18,6 +19,9 @@ final class AppServices {
     let shell: AppShell
     let auth: AuthFlow
     let affiliation: AffiliationFlow
+    /// The LZ/PZs: the open set, the one on the map, its analysis, weather, tools and aircraft.
+    let lz: LzWorkspace
+    private let lzHandler: LzMapHandler
     /// The database could not be opened where it lives, so this launch keeps its plans in memory only.
     let databaseProblem: Bool
     private(set) var lastSync: SyncReport?
@@ -37,8 +41,10 @@ final class AppServices {
         }
         database = db
         databaseProblem = problem
+        // Every write to the records is heard, so the panels read the Library again when a sync or another screen changes it.
+        let observed = ObservedSyncStore(db.syncStore)
         engine = SyncEngine(
-            api: ApiSyncApi(client: client), store: db.syncStore,
+            api: ApiSyncApi(client: client), store: observed,
             deviceLabel: UIDevice.current.userInterfaceIdiom == .pad ? "this iPad" : "this iPhone")
         let api = ClientAuthApi(client)
         auth = AuthFlow(api: api)
@@ -51,7 +57,21 @@ final class AppServices {
                 startSyncing: { await relay.services?.sync() },
                 signedOut: { await relay.services?.signedOut() },
                 configured: { config in await map.configure(mapboxToken: config.mapbox.publicToken, charts: Self.charts(config)) }))
+        let records = SyncRepository(store: observed)
+        let asks = ServicesSync { Task { @MainActor in await relay.services?.sync() } }
+        let repository = DiagramRepository(sync: records, requests: asks)
+        let session = DiagramSession.diagrams(repository)
+        lz = LzWorkspace(
+            repository: repository, session: session, open: OpenDiagrams(store: DefaultsIdList("ezpz.openDiagrams")),
+            analysis: AnalysisService(api: client, session: session), weather: WeatherService(api: client, cache: InMemoryWeatherCache()),
+            aircraft: AircraftProfiles(
+                sync: records, store: FileMasterProfiles(), source: client, choice: DefaultsAircraftChoice(), requests: asks))
+        lzHandler = LzMapHandler(workspace: lz, map: map)
+        map.interaction = lzHandler
         relay.services = self
+        Task { [lz] in
+            for await kinds in observed.changes() where kinds.contains(.lz) || kinds.contains(.aircraft) { await lz.reload() }
+        }
     }
 
     func start() { shell.start() }
@@ -75,7 +95,14 @@ final class AppServices {
         lastSync = await engine.sync()
     }
 
-    private func signedOut() {
+    /// Once the person is in: the LZ/PZ that was on the map comes back, and the admin's airframes are asked for quietly.
+    func planningOpened() async {
+        await lz.restore()
+        await lz.aircraft.refreshQuietly()
+    }
+
+    private func signedOut() async {
+        await lz.signedOut()
         affiliation.useDifferentAddress()
         auth.open(.signIn)
     }

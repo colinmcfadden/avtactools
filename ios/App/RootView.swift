@@ -1,5 +1,8 @@
+import CoreDocuments
+import CoreModel
 import DesignSystem
 import FeatureMap
+import FeatureWorkspace
 import SwiftUI
 
 /// The map at the root, and over it the frame the window has room for: the iPad's at least 840 pt wide and 480 tall (Android's
@@ -10,6 +13,7 @@ struct RootView: View {
     let display: DisplaySettings
     @State private var frame = FrameState()
     @Environment(\.palette) private var palette
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         GeometryReader { geo in
@@ -31,6 +35,7 @@ struct RootView: View {
                 .frame(width: full.width, height: full.height)
                 // The dim goes over the grid's labels too (Android's order): bright pills would light a cockpit at night.
                 GridLabels(store: map).frame(width: full.width, height: full.height)
+                LzOverlay(store: map).frame(width: full.width, height: full.height)
                 NightDim().frame(width: full.width, height: full.height)
                 if pad {
                     PadFrame(map: map, display: display, frame: frame, window: full, safe: inset)
@@ -41,6 +46,17 @@ struct RootView: View {
             .frame(width: full.width, height: full.height)
             .background(palette.background)
             .ignoresSafeArea()
+        }
+        .task { await services.planningOpened() }
+        .onChange(of: services.lz.mapContent(), initial: true) { _, content in map.lz = content }
+        .onChange(of: services.lz.notice) { _, words in
+            if let words {
+                map.toast = words
+                services.lz.notice = nil
+            }
+        }
+        .onChange(of: services.lz.session.activeId) { _, _ in
+            if let style = services.lz.session.active?.view.mapStyle { map.selectStyle(style) }
         }
         // The keyboard is not a safe area here: counted in the insets it moved the map's padding, the crosshair and the iPad's
         // panes each time it came up. It covers the map as the sheet at full height does.
@@ -96,7 +112,7 @@ enum Panel: String, CaseIterable, Identifiable {
     /// What the panel will hold, said while it holds nothing yet: the steps that bring each are in docs/IOS_PLAN.md §11.
     var later: String {
         switch self {
-        case .lz: "LZ/PZs, their analysis and planning graphics arrive in the next build (I4)."
+        case .lz: ""
         case .routes: "Sketching, planning and AMPS export arrive with routes (I6)."
         case .threats: "Threats, their rings and terrain masks arrive with threats (I7)."
         case .imports: "AMPS missions, local points and threat files arrive with imports (I6)."
@@ -104,12 +120,25 @@ enum Panel: String, CaseIterable, Identifiable {
     }
 }
 
-/// A panel's contents. Empty in I3, saying what comes; the panels themselves are I4 onwards.
+/// A panel's contents: the LZ/PZ panel (I4); the others say what comes.
 struct PanelContent: View {
     let panel: Panel
+    let map: MapStore
+    var planElsewhere = false
     @Environment(\.palette) private var palette
+    @Environment(AppServices.self) private var services
 
     var body: some View {
+        if panel == .lz {
+            LzPanel(workspace: services.lz, planElsewhere: planElsewhere, crosshair: { map.camera?.center }) { at in
+                map.fly(to: at, zoom: 16)
+            }
+        } else {
+            later
+        }
+    }
+
+    private var later: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(panel.title, systemImage: panel.symbol).font(.title3.weight(.semibold))
             Text(panel.later).font(.body).foregroundStyle(palette.onSurfaceVariant)
@@ -118,6 +147,16 @@ struct PanelContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
     }
+}
+
+/// What the map's long press offers for the LZ/PZs: a new one there.
+@MainActor
+func lzMenuItems(_ services: AppServices, _ map: MapStore, _ press: MapPress) -> [MapMenuItem] {
+    [
+        MapMenuItem("New LZ/PZ here", symbol: "scope") {
+            Task { _ = await services.lz.newAt(press.at) }
+        }
+    ]
 }
 
 /// The account's menu: who is signed in, night mode, the version, sign-out (Android's `AccountButton`).

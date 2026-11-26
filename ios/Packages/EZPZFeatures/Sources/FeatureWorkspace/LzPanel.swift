@@ -1,0 +1,189 @@
+import CoreDocuments
+import CoreGeo
+import CoreModel
+import CorePlanning
+import CoreSync
+import DesignSystem
+import SwiftUI
+
+/// The LZ/PZ panel (Android's `LzPanel`, S3 of docs/ANDROID_SCREENS_PLAN.md): the open LZ/PZs, making one at the crosshair, the open
+/// one's card (its name, analysis, summary tiles, slope map, weather), its tools, graphics and inspector, the mission aircraft, and the
+/// Library's other LZ/PZs to open. The map is the frame's: `crosshair` says where its middle is, `show` takes it to a place.
+public struct LzPanel: View {
+    @Bindable var workspace: LzWorkspace
+    let crosshair: () -> LatLon?
+    let show: (LatLon) -> Void
+    /// On an iPad the plan (tools, graphics, inspector) is the inspector's, beside the map.
+    let planElsewhere: Bool
+    @State private var confirmDelete: OpenLz?
+    @Environment(\.palette) private var palette
+
+    public init(workspace: LzWorkspace, planElsewhere: Bool = false, crosshair: @escaping () -> LatLon?, show: @escaping (LatLon) -> Void) {
+        self.workspace = workspace
+        self.planElsewhere = planElsewhere
+        self.crosshair = crosshair
+        self.show = show
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            if let words = workspace.error {
+                Banner(words, tone: .error) { workspace.error = nil }
+            }
+            if let open = workspace.session.active {
+                LzCard(workspace: workspace, diagram: open, show: show)
+                if !planElsewhere { LzPlan(workspace: workspace, crosshair: crosshair) }
+            }
+            let others = workspace.openList.filter { $0.id != workspace.session.activeId }
+            if !others.isEmpty {
+                SectionLabel("Also open")
+                ForEach(others) { lz in row(lz, open: true) }
+            }
+            let library = workspace.library.filter { s in !workspace.open.ids.contains(s.uuid) }
+            if !library.isEmpty {
+                SectionLabel("In the Library")
+                ForEach(library, id: \.uuid) { s in
+                    row(
+                        OpenLz(id: s.uuid, name: s.name, grid: s.target?.mgrs, status: s.status, sync: s.sync, conflictOf: s.conflictOf),
+                        open: false)
+                }
+            } else if workspace.session.active == nil && others.isEmpty {
+                Text("No LZ/PZs yet. Move the map to a target and make one at the crosshair, or press and hold on the map.")
+                    .font(.callout).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .confirmationDialog(
+            confirmDelete.map { "Delete \($0.name)?" } ?? "",
+            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+            titleVisibility: .visible, presenting: confirmDelete
+        ) { lz in
+            Button("Delete", role: .destructive) { Task { await workspace.delete(lz.id) } }
+            Button("Keep it", role: .cancel) {}
+        } message: { _ in
+            Text("It is deleted from the Library on every device. This cannot be undone.")
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            Label("LZ/PZ", systemImage: "scope").font(.title3.weight(.semibold))
+            Spacer()
+            Button {
+                Task {
+                    if let made = await workspace.newAt(crosshair()), let t = made.target { show(LatLon(lat: t.lat, lon: t.lon)) }
+                }
+            } label: {
+                Label("New at the crosshair", systemImage: "plus")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(workspace.busy)
+        }
+    }
+
+    private func row(_ lz: OpenLz, open: Bool) -> some View {
+        Button {
+            Task {
+                if await workspace.openLz(lz.id), let d = workspace.session.active, let t = d.target {
+                    show(LatLon(lat: t.lat, lon: t.lon))
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: lz.status == .analyzed ? "checkmark.seal" : "scope")
+                    .foregroundStyle(lz.status == .analyzed ? palette.success : palette.onSurfaceVariant)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lz.name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(
+                        [lz.grid, LzWords.status(lz.status), LzWords.sync(lz.sync, conflict: lz.conflictOf != nil)].compactMap { $0 }
+                            .joined(separator: " · ")
+                    )
+                    .font(.caption).foregroundStyle(palette.onSurfaceVariant).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: Metrics.touchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if open {
+                Button("Close", systemImage: "xmark") { Task { await workspace.close(lz.id) } }
+            }
+            Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = lz }
+        }
+        .accessibilityHint(open ? "Opens it on the map. More in its menu." : "Opens it on the map.")
+    }
+}
+
+/// The panel's words for an LZ/PZ's state.
+enum LzWords {
+    static func status(_ status: DiagramStatus) -> String {
+        switch status {
+        case .draft: "Draft"
+        case .targeted: "Not analysed"
+        case .analyzed: "Analysed"
+        }
+    }
+
+    static func sync(_ sync: SyncStatus?, conflict: Bool) -> String? {
+        if conflict { return "Kept from this device: choose a version" }
+        switch sync {
+        case .pending: return "Waiting to sync"
+        case .conflict: return "Changed on another device"
+        default: return nil
+        }
+    }
+}
+
+/// A heading over a group of rows.
+struct SectionLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    @Environment(\.palette) private var palette
+    var body: some View {
+        Text(text.uppercased()).font(.caption.weight(.bold)).foregroundStyle(palette.onSurfaceVariant)
+            .padding(.top, 4).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A notice in the panel, tinted with its tone, that can be put away.
+struct Banner: View {
+    enum Tone { case error, warning, info }
+    let text: String
+    let tone: Tone
+    let dismiss: (() -> Void)?
+    @Environment(\.palette) private var palette
+
+    init(_ text: String, tone: Tone, dismiss: (() -> Void)? = nil) {
+        self.text = text
+        self.tone = tone
+        self.dismiss = dismiss
+    }
+
+    private var color: Color {
+        switch tone {
+        case .error: palette.error
+        case .warning: palette.warning
+        case .info: palette.accent
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: tone == .info ? "info.circle" : "exclamationmark.triangle").foregroundStyle(color)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let dismiss {
+                Button(action: dismiss) { Image(systemName: "xmark").frame(width: 32, height: 32) }
+                    .buttonStyle(.plain).accessibilityLabel("Dismiss")
+            }
+        }
+        .padding(12)
+        .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(color.opacity(0.5)))
+    }
+}

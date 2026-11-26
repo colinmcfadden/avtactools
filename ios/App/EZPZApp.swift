@@ -26,7 +26,11 @@ struct EZPZApp: App {
                 .appTheme(night: display.night)
                 .task { services.start() }
                 .onOpenURL { services.open($0) }
-                .onChange(of: phase) { _, now in if now == .active { services.cameToFront() } }
+                .onChange(of: phase) { _, now in
+                    if now == .active { services.cameToFront() }
+                    // The system may end the app in the back without warning: the open LZ/PZ is written now.
+                    if now == .background { Task { await services.lz.flush() } }
+                }
         }
     }
 }

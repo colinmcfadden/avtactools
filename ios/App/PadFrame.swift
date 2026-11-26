@@ -1,5 +1,6 @@
 import DesignSystem
 import FeatureMap
+import FeatureWorkspace
 import SwiftUI
 
 /// The iPad's frame (docs/IOS_PLAN.md §7.2): the map full bleed, a floating glass sidebar (340 pt) with the workspace, the panel picker
@@ -14,6 +15,7 @@ struct PadFrame: View {
     let safe: EdgeInsets
     @State private var toast: Toast?
     @Environment(\.palette) private var palette
+    @Environment(AppServices.self) private var services
 
     private let sidebarWidth: CGFloat = 340
     private let inspectorWidth: CGFloat = 320
@@ -32,6 +34,7 @@ struct PadFrame: View {
             // The map's own buttons stand at the foot of the map, the readout at its middle.
             VStack {
                 Spacer()
+                LzMapBar(workspace: services.lz, crosshair: { map.camera?.center }) { frame.inspector = true }
                 ZStack(alignment: .bottomTrailing) {
                     ReadoutPill(store: map).mapChrome(map, "pad.readout").frame(maxWidth: .infinity)
                     MapButtons(store: map).mapChrome(map, "pad.buttons")
@@ -40,6 +43,13 @@ struct PadFrame: View {
             }
             .padding(.leading, leading + gap)
             .padding(.trailing, trailing + gap)
+            // The LZ/PZ's tools on the map's trailing edge, under the toolbar, while its panel is the one chosen.
+            if frame.panel == .lz {
+                LzToolRail(workspace: services.lz) { map.camera?.center }
+                    .padding(.top, toolbarBottom + 2 * gap)
+                    .padding(.trailing, trailing + gap)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             toolbar
                 .padding(.top, safe.top + gap)
                 .padding(.leading, leading + gap)
@@ -61,7 +71,7 @@ struct PadFrame: View {
                     .padding(.trailing, safe.trailing + gap)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            if let press = map.pressed { MapMenu(store: map, press: press) }
+            if let press = map.pressed { MapMenu(store: map, press: press, extra: lzMenuItems(services, map, press)) }
             if let toast {
                 ToastView(toast)
                     .frame(maxWidth: .infinity)
@@ -81,6 +91,8 @@ struct PadFrame: View {
         .onChange(of: trailing) { setPadding() }
         .onChange(of: window) { setPadding() }
         .onChange(of: map.toast) { _, words in show(words) }
+        // Opening an LZ/PZ puts its plan beside the map.
+        .onChange(of: services.lz.session.activeId) { _, id in if id != nil { frame.inspector = true } }
     }
 
     private var toolbar: some View {
@@ -118,7 +130,7 @@ struct PadFrame: View {
                 ForEach(Panel.allCases) { panel in Text(panel.title).tag(panel) }
             }
             .pickerStyle(.segmented)
-            ScrollView { PanelContent(panel: frame.panel).padding(-8) }
+            ScrollView { PanelContent(panel: frame.panel, map: map, planElsewhere: true).padding(-8) }
         }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -126,13 +138,20 @@ struct PadFrame: View {
     }
 
     private var inspector: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Inspector").font(.title3.weight(.semibold))
-            Text("The open LZ/PZ's plan, and a route's nav log as a table, are shown here once there is one (I4 and I6).")
-                .foregroundStyle(palette.onSurfaceVariant)
-            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Plan").font(.title3.weight(.semibold))
+                if services.lz.session.active != nil {
+                    LzPlan(workspace: services.lz) { map.camera?.center }
+                } else {
+                    Text(
+                        "The open LZ/PZ's plan, its tools and what is placed on it, is shown here once one is open. A route's nav log joins with routes (I6)."
+                    )
+                    .foregroundStyle(palette.onSurfaceVariant)
+                }
+            }
+            .padding(20)
         }
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .mapGlass(RoundedRectangle(cornerRadius: 28), interactive: false)
     }

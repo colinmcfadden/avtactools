@@ -1,5 +1,6 @@
 import DesignSystem
 import FeatureMap
+import FeatureWorkspace
 import SwiftUI
 
 /// The iPhone's frame (docs/IOS_PLAN.md §7.1, Android's `PhoneFrame`): a row of glass along the top (the folded search, the workspace,
@@ -15,6 +16,7 @@ struct PhoneFrame: View {
     @State private var sheetTop: CGFloat?
     @State private var toast: Toast?
     @Environment(\.palette) private var palette
+    @Environment(AppServices.self) private var services
 
     /// The row's bottom under the status bar: the top of the part of the map the crosshair marks the middle of (`MapChrome.ROW_BOTTOM`).
     private var rowBottom: CGFloat { safe.top + 8 + Metrics.mapControl }
@@ -35,9 +37,17 @@ struct PhoneFrame: View {
                 .padding(.top, rowBottom + 16)
                 .padding(.trailing, 12 + safe.trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+            // The LZ/PZ's tools stand under the map's buttons while its panel is the one chosen.
+            if frame.panel == .lz {
+                LzToolRail(workspace: services.lz) { map.camera?.center }
+                    // Under the map's two buttons, a gap apart as a group of their own.
+                    .padding(.top, rowBottom + 16 + 2 * (Metrics.mapControl + 8) + 16)
+                    .padding(.trailing, 12 + safe.trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             controls
             if let press = map.pressed {
-                MapMenu(store: map, press: press)
+                MapMenu(store: map, press: press, extra: lzMenuItems(services, map, press))
                     .padding(.bottom, covered)
             }
             if let toast {
@@ -48,7 +58,8 @@ struct PhoneFrame: View {
         }
         .frame(width: window.width, height: window.height)
         .sheet(isPresented: Binding(get: { !frame.hidden }, set: { _ in })) {
-            PhoneSheet(frame: frame, display: display) { top in sheetTop = top }
+            PhoneSheet(frame: frame, display: display, map: map) { top in sheetTop = top }
+                .environment(services)
         }
         .onChange(of: covered, initial: true) { setPadding() }
         .onDisappear { map.setAvoid("phone.status", nil) }
@@ -75,6 +86,9 @@ struct PhoneFrame: View {
                 .accessibilityHidden(frame.hidden)
                 .mapChrome(map, "phone.row", shown: !frame.hidden)
             Spacer()
+            LzMapBar(workspace: services.lz, crosshair: { map.camera?.center }) {
+                frame.choose(.lz)
+            }
             ReadoutPill(store: map)
                 .mapChrome(map, "phone.readout")
                 .padding(.horizontal, 24 + max(safe.leading, safe.trailing))
@@ -136,6 +150,7 @@ struct PhoneFrame: View {
 private struct PhoneSheet: View {
     @Bindable var frame: FrameState
     let display: DisplaySettings
+    let map: MapStore
     let top: (CGFloat) -> Void
     @State private var detent: PresentationDetent = PhoneSheet.peek
     /// Lowered: the panel's header over the tab control, the rest of the map free (Android's `PanelSheet`, lowered to its header).
@@ -152,7 +167,7 @@ private struct PhoneSheet: View {
 
     var body: some View {
         ScrollView {
-            PanelContent(panel: frame.panel)
+            PanelContent(panel: frame.panel, map: map)
         }
         .safeAreaInset(edge: .bottom) { PanelTabs(frame: frame) }
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { top($0) }

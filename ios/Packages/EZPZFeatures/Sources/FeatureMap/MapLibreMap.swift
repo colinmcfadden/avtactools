@@ -52,6 +52,11 @@ public struct MapLibreMap: UIViewRepresentable {
         view.addGestureRecognizer(tap)
         let press = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.pressed(_:)))
         view.addGestureRecognizer(press)
+        // Apple Pencil draws a boundary's corners while one is being drawn; a finger still pans the map.
+        let pencil = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.pencilMoved(_:)))
+        pencil.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        pencil.delegate = coordinator
+        view.addGestureRecognizer(pencil)
 
         coordinator.view = view
         coordinator.onTap = onTap
@@ -66,10 +71,11 @@ public struct MapLibreMap: UIViewRepresentable {
         context.coordinator.applyStyle()
         // Read here so a new padding updates the view: the frame may set it before the view exists.
         context.coordinator.applyPadding(store.padding)
+        context.coordinator.showLz(store.lz)
     }
 
     @MainActor
-    public final class Coordinator: NSObject, @MainActor MLNMapViewDelegate {
+    public final class Coordinator: NSObject, @MainActor MLNMapViewDelegate, @MainActor UIGestureRecognizerDelegate {
         let store: MapStore
         weak var view: MLNMapView?
         var onTap: (LatLon) -> Void = { _ in }
@@ -79,6 +85,13 @@ public struct MapLibreMap: UIViewRepresentable {
         private var gridSource: MLNShapeSource?
         private var lastGrid: GridResult = .empty
         private var movingByHand = false
+        // The open LZ/PZ's layers (LzLayers.swift).
+        var lzSource: MLNShapeSource?
+        var contourSource: MLNShapeSource?
+        var slopeSource: MLNImageSource?
+        var slopeLayer: MLNRasterStyleLayer?
+        var drawnLz: LzMapContent?
+        var drawnSlope: SlopeImage??
 
         init(store: MapStore) { self.store = store }
 
@@ -118,6 +131,7 @@ public struct MapLibreMap: UIViewRepresentable {
 
         public func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installGrid(in: style)
+            installLz(in: style)
             store.cameraMoved(byHand: false)
             store.settleGrid()
         }
@@ -144,12 +158,74 @@ public struct MapLibreMap: UIViewRepresentable {
 
         @objc func tapped(_ recognizer: UITapGestureRecognizer) {
             guard let view, recognizer.state == .ended else { return }
-            let at = view.convert(recognizer.location(in: view), toCoordinateFrom: view)
-            onTap(LatLon(lat: at.latitude, lon: at.longitude))
+            let tap = mapTap(recognizer.location(in: view), view)
+            if store.interaction?.mapTapped(tap) == true { return }
+            onTap(tap.at)
+        }
+
+        /// A tap or a press as the interaction reads it.
+        private func mapTap(_ point: CGPoint, _ view: MLNMapView) -> MapTap {
+            let at = view.convert(point, toCoordinateFrom: view)
+            return MapTap(
+                at: LatLon(lat: at.latitude, lon: at.longitude), point: ScreenPoint(x: point.x, y: point.y), zoom: view.zoomLevel
+            ) { [weak view] p in
+                guard let view else { return nil }
+                let s = view.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), toPointTo: view)
+                return s.x.isFinite && s.y.isFinite ? ScreenPoint(x: s.x, y: s.y) : nil
+            }
+        }
+
+        private var dragging = false
+        private var pencilFrom: CGPoint?
+
+        /// The Pencil's stroke: a corner where it touched down and another each time it has moved 24 pt on, while a boundary is drawn.
+        @objc func pencilMoved(_ recognizer: UIPanGestureRecognizer) {
+            guard let view else { return }
+            let point = recognizer.location(in: view)
+            switch recognizer.state {
+            case .began:
+                pencilFrom = point
+                view.isScrollEnabled = false
+                store.interaction?.mapPencil(mapTap(point, view))
+            case .changed:
+                if let from = pencilFrom, hypot(point.x - from.x, point.y - from.y) >= 24 {
+                    pencilFrom = point
+                    store.interaction?.mapPencil(mapTap(point, view))
+                }
+            default:
+                pencilFrom = nil
+                view.isScrollEnabled = true
+            }
+        }
+
+        public func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            if recognizer is UIPanGestureRecognizer { return store.interaction?.takesPencil == true }
+            return true
         }
 
         @objc func pressed(_ recognizer: UILongPressGestureRecognizer) {
-            guard let view, recognizer.state == .began else { return }
+            guard let view else { return }
+            // A press on something that can be picked up moves it until the finger lifts, and the map does not pan meanwhile.
+            switch recognizer.state {
+            case .began:
+                if store.interaction?.mapPressed(mapTap(recognizer.location(in: view), view)) == true {
+                    dragging = true
+                    view.isScrollEnabled = false
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    return
+                }
+            case .changed:
+                if dragging { store.interaction?.mapDragged(mapTap(recognizer.location(in: view), view)) }
+                return
+            case .ended, .cancelled, .failed:
+                if dragging {
+                    dragging = false
+                    view.isScrollEnabled = true
+                    store.interaction?.mapDragEnded()
+                }
+                return
+            default: return
+            }
             let point = recognizer.location(in: view)
             let at = view.convert(point, toCoordinateFrom: view)
             // The map repeats the world across the date line: a longitude past ±180 is the same place.
