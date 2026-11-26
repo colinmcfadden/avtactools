@@ -6,9 +6,12 @@ import PackageDescription
 let package = Package(
     name: "EZPZData",
     platforms: [.iOS("26.0"), .macOS("26.0")],
-    products: [.library(name: "CoreDatabase", targets: ["CoreDatabase"])],
+    products: [
+        .library(name: "CoreDatabase", targets: ["CoreDatabase"]), .library(name: "CoreSymbols", targets: ["CoreSymbols"]),
+    ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.0"),
+        .package(url: "https://github.com/swhitty/SwiftDraw", exact: "0.30.0"),
         .package(path: "../EZPZCore"),
     ],
     targets: [
@@ -17,6 +20,17 @@ let package = Package(
             dependencies: [
                 .product(name: "GRDB", package: "GRDB.swift"), .product(name: "CoreSync", package: "EZPZCore"),
                 .product(name: "CoreJS", package: "EZPZCore"),
+            ]),
+        // MIL-STD-2525C symbols (Android's core-symbols): the presets the web pre-rendered, milsymbol itself in JavaScriptCore for the
+        // rest, and the SVG drawn by SwiftDraw (owner-approved, docs/IOS_PLAN.md §4).
+        .target(
+            name: "CoreSymbols",
+            dependencies: [.product(name: "SwiftDraw", package: "SwiftDraw"), .product(name: "CoreJS", package: "EZPZCore")],
+            resources: [.copy("Symbols")]),
+        .testTarget(
+            name: "CoreSymbolsTests",
+            dependencies: [
+                "CoreSymbols", .product(name: "CoreJS", package: "EZPZCore"), .product(name: "CoreTesting", package: "EZPZCore"),
             ]),
         .testTarget(
             name: "CoreDatabaseTests",
