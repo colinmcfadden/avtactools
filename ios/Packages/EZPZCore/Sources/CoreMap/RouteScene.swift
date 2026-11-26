@@ -124,6 +124,11 @@ public struct RouteScene: Equatable, Sendable {
 public struct RouteHit: Equatable, Sendable {
     public var routeId: String
     public var pointId: String?
+
+    public init(routeId: String, pointId: String?) {
+        self.routeId = routeId
+        self.pointId = pointId
+    }
 }
 
 /// Which route, and which point of it, a tap was on (Android's `RouteHitTest`), worked out on the screen. A point within `reach` of

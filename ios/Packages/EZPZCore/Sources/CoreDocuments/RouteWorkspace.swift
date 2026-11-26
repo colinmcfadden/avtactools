@@ -1,0 +1,660 @@
+import CoreGeo
+import CoreJS
+import CoreMap
+import CoreModel
+import CorePlanning
+import CoreSync
+import Foundation
+import Observation
+
+/// One of the sets of routes open now, for the Routes panel's list.
+public struct OpenRouteSet: Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var routeCount: Int
+    public var isMission: Bool
+    public var sync: SyncStatus?
+    public var conflictOf: String?
+}
+
+/// What the map menu's *Add route point here* does now.
+public enum MapPointAction: Equatable, Sendable {
+    /// A turn point at the end of the named route.
+    case addTo(String)
+    /// No route to add to: a new one starts there.
+    case startRoute
+    /// Routes to choose between, and none held.
+    case chooseRoute
+    /// An imported mission is open: its routes are its file's.
+    case mission
+}
+
+/// The open sets of routes and what can be done to them, held by the Routes panel, the route's plan and the map (Android's
+/// `RoutesViewModel`, without the mission packs, which are I8): the sets in the session, the one on the map, its routes and their
+/// points, drawing a new route, the plan's values, and the winds and ground fetched for it.
+@MainActor
+@Observable
+public final class RouteWorkspace {
+    public let repository: RouteRepository
+    public let session: RouteSession
+    public let open: OpenRouteSets
+    public let selection: RouteSelection
+    public let sketching: RouteSketching
+    public let planning: RoutePlanning
+    @ObservationIgnored let aircraft: AircraftProfiles
+    @ObservationIgnored let defaults: UserDefaults
+
+    /// Every saved set, missions included, for the Library and the list.
+    public private(set) var library: [RouteSetSummary] = []
+    /// Why the last thing asked was not done, in words; the screen shows it and puts it away.
+    public var error: String?
+    /// What was done, for a toast.
+    public var notice: String?
+    public private(set) var busy = false
+    /// What is being fetched for the held route, and what the last fetch came to.
+    public private(set) var fetching: Fetch?
+    public var fetchNote: (text: String, failed: Bool)?
+
+    public enum Fetch: Equatable, Sendable { case winds, elevations }
+
+    /// Every local point loaded, for a name typed on a route point to snap onto (the Imports panel's sets).
+    @ObservationIgnored public var localNames: () -> LocalPointNames = { LocalPointNames([]) }
+    /// Where a new point's id comes from; a test sets its own.
+    @ObservationIgnored var newPointId: () -> String = { UUID().uuidString.lowercased() }
+    // A set made for a sketch, and the one on the map before it: taken away again if the sketch ends with no route.
+    @ObservationIgnored private var madeForSketch: (made: String, before: String?)?
+    @ObservationIgnored private var drag: (routeId: String, pointId: String, from: LatLon, key: UUID)?
+    @ObservationIgnored private var restored = false
+
+    public init(
+        repository: RouteRepository, session: RouteSession, open: OpenRouteSets, planning: RoutePlanning, aircraft: AircraftProfiles,
+        drawing: DrawingMode, defaults: UserDefaults = .standard
+    ) {
+        self.repository = repository
+        self.session = session
+        self.open = open
+        self.planning = planning
+        self.aircraft = aircraft
+        self.defaults = defaults
+        selection = RouteSelection()
+        sketching = RouteSketching(session: session, mode: drawing) { [aircraft] in aircraft.active }
+    }
+
+    static let missionRoutesAreTheFiles =
+        "An AMPS mission's routes are part of its file: they can't be drawn, renamed or removed here. Make a new set to draw a route."
+    static let missionPointTypesAreTheFiles = "What kind of point this is is fixed in the mission's file."
+    static let twoNamedPoints = "A route needs at least two named points."
+    static let chooseARoute = "Tap the route to add the point to first: this set has more than one."
+    static let moveTheMapFirst = "Move the map to where the point should go first."
+
+    // MARK: Lists
+
+    public func reload() async {
+        if let list = try? await repository.summaries() { library = list }
+    }
+
+    /// The sets open now, in the order they were opened, the one on the map included.
+    public var openList: [OpenRouteSet] {
+        let byId = Dictionary(library.map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
+        return open.ids.compactMap { id in
+            if let active = session.active, active.id == id {
+                return OpenRouteSet(
+                    id: id, name: active.name, routeCount: active.routes.count, isMission: active.mission != nil, sync: byId[id]?.sync,
+                    conflictOf: byId[id]?.conflictOf)
+            }
+            guard let s = byId[id] else { return nil }
+            return OpenRouteSet(
+                id: id, name: s.name, routeCount: s.routeCount, isMission: s.isMission, sync: s.sync, conflictOf: s.conflictOf)
+        }
+    }
+
+    /// Opens the set that was on the map at the last launch, once, if it is still among the open ones.
+    public func restore() async {
+        guard !restored else { return }
+        restored = true
+        await reload()
+        guard session.active == nil, let last = defaults.string(forKey: Keys.last), open.ids.contains(last) else { return }
+        _ = await openSet(last)
+    }
+
+    /// Whether the open set still offers *Save*: sketched, not named yet, with a route, not a conflict copy.
+    public var canSave: Bool {
+        guard let set = session.active, set.mission == nil, !set.routes.isEmpty else { return false }
+        return RouteSetNames.isMadeUp(set.name) && library.first { $0.uuid == set.id }?.conflictOf == nil
+    }
+
+    var isMission: Bool { session.active?.mission != nil }
+
+    // MARK: Sets
+
+    /// An empty set, on the map. A blank `name` is the next made-up one.
+    @discardableResult
+    public func newSet(_ name: String = "") async -> String? {
+        let title = RouteSetNames.clean(name).isEmpty ? RouteSetNames.next(library.map(\.name)) : RouteSetNames.clean(name)
+        return await run("The set could not be made.") { try await self.make(title) }
+    }
+
+    private func make(_ title: String) async throws -> String {
+        let made = try await repository.create(name: title)
+        do {
+            guard try await switchTo(made.id) else { throw CancellationError() }
+        } catch {
+            try? await repository.delete(made.id)
+            throw error
+        }
+        await reload()
+        return made.id
+    }
+
+    @discardableResult
+    public func openSet(_ id: String) async -> Bool {
+        if session.activeId == id { return true }
+        return await run("The set could not be opened.") { try await self.switchTo(id) } ?? false
+    }
+
+    private func switchTo(_ id: String) async throws -> Bool {
+        endDrag()
+        guard try await session.open(id) else {
+            open.remove(id)
+            error = "That set is no longer here."
+            return false
+        }
+        sketching.dropDraftNotOn(id)
+        if let held = selection.held, session.active?.route(held.routeId) == nil { selection.clear() }
+        open.add(id)
+        defaults.set(id, forKey: Keys.last)
+        return true
+    }
+
+    /// Takes `id` out of the open sets (it stays in the Library); the one on the map is written, and the last still open opens.
+    public func close(_ id: String) async {
+        _ = await run("The set could not be closed.") {
+            self.open.remove(id)
+            if self.session.activeId == id {
+                try await self.closeKeepingNothingNew()
+                try await self.openNext()
+            }
+            await self.reload()
+            return true
+        }
+    }
+
+    /// Deletes `id` for good (asked first by the screen).
+    public func delete(_ id: String) async {
+        _ = await run("The set could not be deleted.") {
+            try await self.deleteNow(id)
+            await self.reload()
+            return true
+        }
+    }
+
+    private func deleteNow(_ id: String) async throws {
+        let wasOpen = session.activeId == id
+        if wasOpen { try await closeKeepingNothingNew() }
+        try await repository.delete(id)
+        open.remove(id)
+        if wasOpen { try await openNext() }
+    }
+
+    // A record deleted elsewhere while open is kept under a new id by the save closing makes; that id is not opened as "the one before".
+    private func closeKeepingNothingNew() async throws {
+        let before = Set(open.ids)
+        sketching.dropDraftNotOn(nil)
+        selection.clear()
+        endDrag()
+        defer { for id in open.ids where !before.contains(id) { open.remove(id) } }
+        try await session.close()
+    }
+
+    private func openNext() async throws {
+        for id in open.ids.reversed() {
+            if (try? await switchTo(id)) == true { return }
+            open.remove(id)
+        }
+    }
+
+    /// Names the open set (the design's *Save*: it is saved already, so what saving adds is the name). A name taken becomes `NAME 2`.
+    /// Nil once named, else why not, for the field. With `replacing`, the set that has the name is deleted and this takes it.
+    @discardableResult
+    public func saveAs(_ typed: String, replacing: String? = nil) async -> String? {
+        let title = RouteSetNames.clean(typed)
+        if title.isEmpty { return "Give the routes a name." }
+        guard let set = session.active else { return "Open a set of routes first." }
+        if replacing == set.id { return nil }
+        let chosen = replacing != nil ? title : RouteSetNames.free(title, library.filter { $0.uuid != set.id }.map(\.name))
+        if RouteSetNames.isMadeUp(chosen) { return RouteSetNames.madeUpRefused }
+        if chosen.unicodeScalars.count > maxName { return "Enter a name of up to \(maxName) characters." }
+        _ = await run("The routes could not be saved.") {
+            if let replacing { try await self.deleteNow(replacing) }
+            self.session.edit("Name") {
+                var s = $0
+                s.name = chosen
+                return s
+            }
+            try await self.session.flush()
+            await self.reload()
+            self.notice = chosen == title ? "Saved as \(chosen)." : "Saved as \(chosen): \(title) was taken."
+            return true
+        }
+        return nil
+    }
+
+    /// Renames `id` (the Library's rename). Nil once done, else why not.
+    @discardableResult
+    public func renameSet(_ id: String, to typed: String, replacing: String? = nil) async -> String? {
+        let title = RouteSetNames.clean(typed)
+        if title.isEmpty { return "A set needs a name." }
+        let mission = library.first { $0.uuid == id }?.isMission == true
+        if !mission && RouteSetNames.isMadeUp(title) { return RouteSetNames.madeUpRefused }
+        if replacing == id { return nil }
+        _ = await run("The set could not be renamed.") {
+            if let replacing { try await self.deleteNow(replacing) }
+            if self.session.activeId == id {
+                self.session.edit("Rename set") {
+                    var s = $0
+                    s.name = title
+                    return s
+                }
+                try await self.session.flush()
+            } else {
+                try await self.repository.rename(id, to: title)
+            }
+            await self.reload()
+            return true
+        }
+        return nil
+    }
+
+    /// Writes the open set now (the app going to the back).
+    public func flush() async { try? await session.flush() }
+
+    // MARK: Routes
+
+    /// Works on `routeId`: the map draws it heavier. Choosing the one held puts it down.
+    public func selectRoute(_ routeId: String) {
+        guard session.active?.route(routeId) != nil else { return }
+        if selection.held?.routeId == routeId { selection.clear() } else { selection.select(routeId) }
+    }
+
+    public func toggleVisible(_ routeId: String) {
+        session.edit("Show or hide route") { set in
+            set.mapRoute(routeId) {
+                var r = $0
+                r.visible.toggle()
+                return r
+            }
+        }
+    }
+
+    public func renameRoute(_ routeId: String, _ name: String) {
+        if isMission { return fail(Self.missionRoutesAreTheFiles) }
+        let title = Js.trim(name).uppercased()
+        if title.isEmpty { return fail("A route needs a name.") }
+        session.edit("Rename route") { set in
+            set.mapRoute(routeId) {
+                var r = $0
+                r.name = title
+                return r
+            }
+        }
+    }
+
+    public func deleteRoute(_ routeId: String) {
+        if isMission { return fail(Self.missionRoutesAreTheFiles) }
+        if selection.held?.routeId == routeId { selection.clear() }
+        session.edit("Delete route") { $0.without(routeId) }
+    }
+
+    // MARK: Winds and ground
+
+    public func fetchWinds() { fetch(.winds) }
+    public func fetchElevations() { fetch(.elevations) }
+
+    private func fetch(_ kind: Fetch) {
+        guard let set = session.active, let routeId = selection.held?.routeId, set.route(routeId) != nil, fetching == nil else { return }
+        fetching = kind
+        fetchNote = nil
+        Task {
+            let outcome =
+                kind == .winds
+                ? await planning.fetchWinds(setId: set.id, routeId: routeId)
+                : await planning.fetchElevations(setId: set.id, routeId: routeId)
+            switch outcome {
+            case .done(let text): fetchNote = (text, false)
+            case .failed(let text): fetchNote = (text, true)
+            }
+            fetching = nil
+        }
+    }
+
+    // MARK: The plan and the points
+
+    /// Applies what was typed in the route-wide plan: only what differs from `before`. Nil when applied (or nothing changed), else why
+    /// not, for the field. Edits under one `coalesce` key in a row are one undo step.
+    public func applyPlan(_ routeId: String, typed: PlanDraft, before: PlanDraft, coalesce: AnyHashable? = nil) -> String? {
+        guard session.active?.route(routeId) != nil else { return "That route is no longer here." }
+        switch typed.check(before: before) {
+        case .refused(let message): return message
+        case .valid(let patch):
+            if patch != PlanPatch() {
+                session.edit("Change plan", coalesce: coalesce) { set in set.mapRoute(routeId) { SketchOps.withPlan($0, patch) } }
+            }
+            return nil
+        }
+    }
+
+    /// Applies what was typed for one point: only what changed from `before`, in one undo step.
+    public func applyPoint(
+        _ routeId: String, _ pointId: String, typed: PointDraft, before: PointDraft, first: Bool, coalesce: AnyHashable? = nil
+    ) -> String? {
+        guard session.active?.route(routeId) != nil else { return "That route is no longer here." }
+        switch typed.check(before: before, first: first) {
+        case .refused(let message): return message
+        case .valid(let valid):
+            if !valid.isEmpty {
+                session.edit("Change point", coalesce: coalesce) { set in
+                    set.mapRoute(routeId) { route in
+                        var next = route
+                        let p = valid.patch
+                        if p.altitude != nil || p.airspeed != nil || p.wind != nil { next = SketchOps.withOverride(next, pointId, p) }
+                        if let clock = valid.clock { next = SketchOps.withClock(next, pointId, clock) }
+                        return next
+                    }
+                }
+            }
+            return nil
+        }
+    }
+
+    /// Holds `pointId` of the held route, or puts it down when it is held already.
+    public func selectPoint(_ pointId: String) {
+        guard let held = selection.held else { return }
+        selection.holdPoint(held.pointId == pointId ? nil : pointId)
+    }
+
+    /// The local point `typed` would name, for the field to say so before it is saved.
+    public func localPointNamed(_ typed: String) -> LocalPointMatch? {
+        let m = localNames().match(typed)
+        return m.at == nil ? nil : m
+    }
+
+    /// Renames a point in capitals. A local point's name puts the point on it, with its charted elevation, as the web does.
+    public func renamePoint(_ routeId: String, _ pointId: String, _ name: String) {
+        let match = localNames().match(name)
+        session.edit("Rename point") { set in
+            set.mapRoute(routeId) {
+                SketchOps.rename(
+                    $0, pointId, match.name, snapTo: match.at.map { (lat: $0.lat, lon: $0.lon) }, chartElevationFt: match.chartElevationFt)
+            }
+        }
+    }
+
+    /// Makes a point of the held route what `role` says, by the plan's rules (`SketchOps.designate`). Nil once done (or it is that
+    /// already), else why not.
+    @discardableResult
+    public func setPointRole(_ routeId: String, _ pointId: String, _ role: PointRole) -> String? {
+        if isMission { return Self.missionPointTypesAreTheFiles }
+        guard let route = session.active?.route(routeId),
+            let point = route.points.first(where: { $0.id?.utf16.elementsEqual(pointId.utf16) == true })
+        else { return nil }
+        if PointRoles.roleOf(kind: point.kind, ptType: point.ptType, name: point.name) == role { return nil }
+        let spec =
+            role == .shaping
+            ? PointSpec(RoutePoint.kindShaping)
+            : PointSpec(RoutePoint.kindAmps, ptType: role.ptType, name: PointRoles.nameFor(role, point.name))
+        if SketchOps.designate(route, pointId, spec) == route { return role == .shaping ? Self.twoNamedPoints : nil }
+        session.edit(role == .shaping ? "Make shaping point" : "Change point type") { set in
+            set.mapRoute(routeId) { SketchOps.designate($0, pointId, spec) }
+        }
+        return nil
+    }
+
+    /// Moves a point `northFt` north and `eastFt` east, as a drag would.
+    public func nudgePoint(_ routeId: String, _ pointId: String, northFt: Double, eastFt: Double) {
+        movePoint(routeId, pointId) { GraphicEdits.offset($0, northM: northFt / Units.metersToFeet, eastM: eastFt / Units.metersToFeet) }
+    }
+
+    /// Puts a point at the crosshair.
+    public func pointToCrosshair(_ routeId: String, _ pointId: String, at: LatLon?) {
+        guard let at else { return fail(Self.moveTheMapFirst) }
+        error = nil
+        movePoint(routeId, pointId) { _ in at }
+    }
+
+    /// Puts a point at a grid or coordinate typed. Nil when moved, else the words for the field.
+    public func pointToText(_ routeId: String, _ pointId: String, _ text: String) -> String? {
+        switch PlaceSearch.resolve(text) {
+        case .found(let at, _):
+            movePoint(routeId, pointId) { _ in at }
+            return nil
+        case .notUnderstood(let message): return message
+        }
+    }
+
+    private func movePoint(_ routeId: String, _ pointId: String, _ to: @escaping (LatLon) -> LatLon) {
+        guard let route = session.active?.route(routeId),
+            route.points.contains(where: { $0.id?.utf16.elementsEqual(pointId.utf16) == true })
+        else { return }
+        session.edit("Move point") { $0.withPointMoved(routeId, pointId, to) }
+    }
+
+    /// A point that only bends the line, at the crosshair, in the leg it is nearest, held so it can be moved into place. In a mission it
+    /// is a named point (`.NEWPT`) that splits the leg: the file has no shaping point to give.
+    public func addShapingPoint(_ routeId: String, at: LatLon?) {
+        guard let at else { return fail(Self.moveTheMapFirst) }
+        guard let route = session.active?.route(routeId) else { return }
+        let id = newPointId()
+        if isMission {
+            if SketchOps.insertMissionPoint(route, at.lat, at.lon, newPointId: { id }) == route {
+                return fail("A route needs two points before another can be put on it.")
+            }
+            error = nil
+            session.edit("Add point") { set in set.mapRoute(routeId) { SketchOps.insertMissionPoint($0, at.lat, at.lon) { id } } }
+        } else {
+            if SketchOps.insertShaping(route, at.lat, at.lon, newPointId: { id }) == route {
+                return fail("A route needs two points before the line can be bent.")
+            }
+            error = nil
+            session.edit("Add shaping point") { set in set.mapRoute(routeId) { SketchOps.insertShaping($0, at.lat, at.lon) { id } } }
+        }
+        selection.holdPoint(id)
+    }
+
+    public func undo() {
+        _ = session.undoLast()
+        dropStaleSelection()
+    }
+
+    public func redo() {
+        _ = session.redoLast()
+        dropStaleSelection()
+    }
+
+    private func dropStaleSelection() {
+        guard let held = selection.held else { return }
+        if session.active?.route(held.routeId) == nil { selection.clear() }
+    }
+
+    // MARK: Drawing
+
+    /// *Sketch a route*: into the set on the map when it is a set of sketched routes, otherwise into a new one, called by the next
+    /// made-up name until it is saved. Refused in words, before any set is made, while something else has the map's taps.
+    public func startSketch(first: LatLon? = nil) async {
+        if let set = session.active, set.mission == nil {
+            let refused = sketching.start()
+            if refused == nil, let first { sketching.addPoint(first) }
+            return fail(refused)
+        }
+        if let refused = sketching.refusal() { return fail(refused) }
+        let before = session.activeId
+        guard let made = await run("The routes could not be made.", { try await self.make(RouteSetNames.next(self.library.map(\.name))) })
+        else { return }
+        if let refused = sketching.start() {
+            fail(refused)
+            await abandon(made, before)
+            return
+        }
+        madeForSketch = (made, before)
+        if let first { sketching.addPoint(first) }
+    }
+
+    /// Puts a point down at the crosshair while drawing.
+    public func addAtCrosshair(_ at: LatLon?) {
+        guard let at else { return fail(Self.moveTheMapFirst) }
+        if sketching.addPoint(at) { error = nil } else { fail("That point could not be added.") }
+    }
+
+    public func undoPoint() {
+        error = nil
+        sketching.removeLastPoint()
+    }
+
+    /// Makes the drawn line a route of the open set and holds it.
+    public func finishDrawing(name: String = "") {
+        switch sketching.finish(name: name) {
+        case .done(let routeId):
+            madeForSketch = nil
+            error = nil
+            selection.select(routeId)
+        case .refused(let reason): fail(reason)
+        }
+    }
+
+    /// Stops drawing. A set made for this sketch that still has no route goes again, and the set before it comes back.
+    public func cancelDrawing() async {
+        error = nil
+        sketching.cancel()
+        if let m = madeForSketch {
+            madeForSketch = nil
+            await abandon(m.made, m.before)
+        }
+    }
+
+    // Takes away `made` if it is still empty and still called by its made-up name; the set on the map before it comes back.
+    private func abandon(_ made: String, _ before: String?) async {
+        let onMap = session.activeId == made ? session.active : nil
+        var stored: RouteSet?
+        if onMap == nil { stored = (try? await repository.open(made)) ?? nil }
+        guard let set = onMap ?? stored, set.routes.isEmpty, set.unreadable.isEmpty,
+            RouteSetNames.isMadeUp(set.name)
+        else { return }
+        do {
+            if onMap != nil { try await closeKeepingNothingNew() }
+            try await repository.delete(made)
+            open.remove(made)
+            if onMap != nil, session.active == nil {
+                var back = false
+                if let before { back = (try? await switchTo(before)) ?? false }
+                if !back { try await openNext() }
+            }
+            await reload()
+        } catch {
+            self.error = "The empty set could not be taken away."
+        }
+    }
+
+    // MARK: The map
+
+    /// What *Add route point here* would do now.
+    public func pointAction() -> MapPointAction {
+        guard let set = session.active else { return .startRoute }
+        if set.mission != nil { return .mission }
+        if let route = selection.held.flatMap({ set.route($0.routeId) }) ?? (set.routes.count == 1 ? set.routes.first : nil) {
+            return .addTo(route.name)
+        }
+        return set.routes.isEmpty ? .startRoute : .chooseRoute
+    }
+
+    /// *Add route point here*: a turn point at the end of the route worked on, held; with none to add to, a new route starts there.
+    public func addPointAt(_ at: LatLon) async {
+        switch pointAction() {
+        case .addTo(let name):
+            guard let set = session.active,
+                let route = selection.held.flatMap({ set.route($0.routeId) }) ?? (set.routes.count == 1 ? set.routes.first : nil)
+            else { return }
+            let id = newPointId()
+            error = nil
+            session.edit("Add point") { s in
+                s.mapRoute(route.id) { SketchOps.appendAmps($0, at.lat, at.lon, name: ".CP", ptType: "turn") { id } }
+            }
+            selection.select(route.id, pointId: id)
+            notice = "Added a point to the end of \(name)."
+        case .startRoute: await startSketch(first: at)
+        case .chooseRoute: fail(Self.chooseARoute)
+        case .mission: fail(Self.missionRoutesAreTheFiles)
+        }
+    }
+
+    /// A tap on the map, after the LZ/PZ has had its turn: a point while drawing, else a route or its point held (`hit`), else what is
+    /// held put down. True when the tap was the routes' (it did something), false when it is the frame's.
+    public func tapped(at: LatLon, hit: RouteHit?) -> Bool {
+        if sketching.draft != nil { return sketching.addPoint(at) }
+        if let hit {
+            selection.select(hit.routeId, pointId: hit.pointId)
+            return true
+        }
+        guard let held = selection.held else { return false }
+        if held.pointId != nil {
+            selection.releasePoint()
+            return true
+        }
+        return false
+    }
+
+    /// A long press on a point of a route: it is held and picked up. False when there is nothing to pick up.
+    public func pressed(at: LatLon, hit: RouteHit?) -> Bool {
+        guard sketching.draft == nil, let hit, let pointId = hit.pointId,
+            let point = session.active?.route(hit.routeId)?.points.first(where: { $0.id?.utf16.elementsEqual(pointId.utf16) == true })
+        else { return false }
+        selection.select(hit.routeId, pointId: pointId)
+        drag = (hit.routeId, pointId, LatLon(lat: point.lat, lon: point.lon), UUID())
+        return true
+    }
+
+    /// The finger moved past the slop: the point is where it now is, one undo step for the whole drag. It forgets the ground fetched for
+    /// the place it left, so a drag back to the start is still a step (the screen moves nothing under the slop).
+    public func dragged(to at: LatLon) {
+        guard let d = drag else { return }
+        session.edit("Move point", coalesce: d.key) { $0.withPointMoved(d.routeId, d.pointId) { _ in at } }
+    }
+
+    public func dragEnded() { drag = nil }
+    public var dragging: Bool { drag != nil }
+    private func endDrag() { drag = nil }
+
+    /// What the map draws for the open set.
+    public var scene: RouteScene {
+        RouteScene.of(
+            session.active, selectedRouteId: selection.held?.routeId, selectedPointId: selection.held?.pointId,
+            draft: sketching.draft.map { $0.points.map { LatLon(lat: $0.lat, lon: $0.lon) } } ?? [])
+    }
+
+    /// At sign-out: the open set written and closed, nothing held.
+    public func signedOut() async {
+        sketching.cancel()
+        selection.clear()
+        endDrag()
+        try? await session.close()
+        library = []
+    }
+
+    private func fail(_ message: String?) { error = message }
+
+    private func run<T>(_ fallback: String, _ block: () async throws -> T) async -> T? {
+        if busy {
+            error = "Still working on the last thing asked. Try again in a moment."
+            return nil
+        }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do { return try await block() } catch {
+            if self.error == nil { self.error = fallback }
+            return nil
+        }
+    }
+
+    private enum Keys {
+        static let last = "ezpz.lastRouteSet"
+    }
+}
