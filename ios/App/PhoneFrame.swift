@@ -128,12 +128,12 @@ struct PhoneFrame: View {
                 Spacer(minLength: 0)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        RowButton(title: "Import", symbol: "square.and.arrow.down", showTitle: true) { soon("Import") }
-                        RowButton(title: "Library", symbol: "books.vertical", showTitle: true) { soon("The Library") }
+                        RowButton(title: "Import", symbol: "square.and.arrow.down", showTitle: true) { frame.picking = true }
+                        RowButton(title: "Library", symbol: "books.vertical", showTitle: true) { frame.library = frame.libraryTab }
                     }
                     HStack(spacing: 8) {
-                        RowButton(title: "Import", symbol: "square.and.arrow.down", showTitle: false) { soon("Import") }
-                        RowButton(title: "Library", symbol: "books.vertical", showTitle: false) { soon("The Library") }
+                        RowButton(title: "Import", symbol: "square.and.arrow.down", showTitle: false) { frame.picking = true }
+                        RowButton(title: "Library", symbol: "books.vertical", showTitle: false) { frame.library = frame.libraryTab }
                     }
                 }
                 AccountMenu(display: display)
@@ -143,8 +143,6 @@ struct PhoneFrame: View {
         // The row's controls are a fixed 48 pt; past this their words would push the account off the screen.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
-
-    private func soon(_ what: String) { map.toast = "\(what) arrives in a later build." }
 
     private func setPadding() {
         // The camera's padding: the row (or the status bar alone with the frame hidden) and the sheet, so the crosshair is the
@@ -188,7 +186,7 @@ private struct PhoneSheet: View {
 
     var body: some View {
         ScrollView {
-            PanelContent(panel: frame.panel, map: map)
+            PanelContent(panel: frame.panel, map: map, pick: { frame.picking = true }, openRoutes: { frame.choose(.routes) })
         }
         .safeAreaInset(edge: .bottom) { PanelTabs(frame: frame) }
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { top($0) }
@@ -197,6 +195,7 @@ private struct PhoneSheet: View {
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
         .presentationBackground { if palette.mode == .night { palette.surfaceContainerLow } }
+        .modifier(ImportPresenters(frame: frame, map: map))
         .appTheme(night: display.night)
     }
 }

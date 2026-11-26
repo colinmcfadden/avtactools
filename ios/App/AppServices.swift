@@ -1,7 +1,9 @@
 import CoreAuth
 import CoreDatabase
 import CoreDocuments
+import CoreGeo
 import CoreMap
+import CoreModel
 import CoreNetwork
 import CoreSync
 import FeatureMap
@@ -24,6 +26,12 @@ final class AppServices {
     let lz: LzWorkspace
     /// The sets of routes: the open ones, the one on the map, its routes and their plans.
     let routes: RouteWorkspace
+    /// The local points: the Library's sets, this session's, and the point held.
+    let points: PointsWorkspace
+    /// The map overlays brought in for this session.
+    let overlays: OverlayWorkspace
+    /// The files brought in, waiting for the review.
+    let imports: ImportQueue
     private let mapHandler: MapHandler
     /// The database could not be opened where it lives, so this launch keeps its plans in memory only.
     let databaseProblem: Bool
@@ -75,7 +83,13 @@ final class AppServices {
             repository: routeRepository, session: routeSession, open: OpenRouteSets(store: DefaultsIdList("ezpz.openRouteSets")),
             planning: RoutePlanning(api: client, session: routeSession), aircraft: lz.aircraft, drawing: lz.drawing)
         routes.missionTemplate = { ExportTemplates.mission() }
-        mapHandler = MapHandler(lz: lz, routes: routes, map: map)
+        let points = PointsWorkspace(
+            repository: PointSetRepository(sync: records, requests: asks), views: DefaultsPointViewStore("ezpz.pointSetViews"))
+        self.points = points
+        routes.localNames = { MainActor.assumeIsolated { points.names } }
+        overlays = OverlayWorkspace()
+        imports = ImportQueue()
+        mapHandler = MapHandler(lz: lz, routes: routes, points: points, map: map)
         map.interaction = mapHandler
         relay.services = self
         Task { [lz] in
@@ -84,6 +98,56 @@ final class AppServices {
         Task { [routes] in
             for await kinds in observed.changes() where kinds.contains(.route) || kinds.contains(.mission) { await routes.reload() }
         }
+        Task { [points] in
+            for await kinds in observed.changes() where kinds.contains(.pointSet) { await points.reload() }
+        }
+        joinImports(map)
+    }
+
+    /// What the review brings each kind in by: a mission and a route file as a set of routes opened on the map (which goes to them),
+    /// points to the Library or this session, an overlay for this session.
+    private func joinImports(_ map: MapStore) {
+        let routes = routes
+        let points = points
+        let overlays = overlays
+        func show(_ center: LatLon, _ span: Double) { map.fly(to: center, zoom: MapZoom.fitting(center.lat, span)) }
+        imports.bringMission = { name, bytes in
+            guard let extent = await routes.importMission(fileName: name, bytes: bytes) else { return false }
+            show(extent.center, extent.spanMeters)
+            return true
+        }
+        imports.bringRoutes = { file, name in
+            guard let extent = await routes.importRoutes(file, name: name) else { return false }
+            show(extent.center, extent.spanMeters)
+            return true
+        }
+        imports.bringPoints = { set, name, library in await points.bringIn(set, name: name, toLibrary: library) != nil }
+        imports.bringOverlay = { overlay, name in
+            overlays.add(overlay, name: name)
+            if let b = overlay.bounds {
+                let center = LatLon(lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2)
+                let span = max(b.north - b.south, (b.east - b.west) * cos(center.lat * .pi / 180)) * 111_320
+                show(center, span)
+            }
+            return true
+        }
+    }
+
+    /// Files another app opened with this one, or the person picked or dropped: read now, while the grant lasts, and held for the review.
+    func bringIn(_ urls: [URL]) {
+        var files: [(name: String, bytes: Data)] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if size > ImportQueue.maxBytes {
+                imports.refusedNote = "\(url.lastPathComponent) was left out: it is over 32 MB."
+                continue
+            }
+            if let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) { files.append((url.lastPathComponent, bytes)) }
+        }
+        guard !files.isEmpty else { return }
+        Task { await imports.add(files) }
     }
 
     func start() { shell.start() }
@@ -111,18 +175,27 @@ final class AppServices {
     func planningOpened() async {
         await lz.restore()
         await routes.restore()
+        await points.reload()
         await lz.aircraft.refreshQuietly()
     }
 
     private func signedOut() async {
         await lz.signedOut()
         await routes.signedOut()
+        points.signedOut()
+        overlays.signedOut()
+        imports.signedOut()
         SharedFiles.clearAll()
         affiliation.useDifferentAddress()
         auth.open(.signIn)
     }
 
     func open(_ url: URL) {
+        // A file another app opened with this one: never an address the auth flow reads.
+        if url.isFileURL {
+            bringIn([url])
+            return
+        }
         shell.open(url.absoluteString)
         if let link = shell.link {
             auth.open(link)

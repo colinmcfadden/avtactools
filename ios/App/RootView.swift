@@ -4,6 +4,7 @@ import DesignSystem
 import FeatureMap
 import FeatureWorkspace
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The map at the root, and over it the frame the window has room for: the iPad's at least 840 pt wide and 480 tall (Android's
 /// expanded width, and not a phone on its side), else the iPhone's. One map view under both, so turning a window across the line
@@ -37,6 +38,7 @@ struct RootView: View {
                 GridLabels(store: map).frame(width: full.width, height: full.height)
                 LzOverlay(store: map).frame(width: full.width, height: full.height)
                 RouteOverlay(store: map).frame(width: full.width, height: full.height)
+                PointNamesOverlay(store: map).frame(width: full.width, height: full.height)
                 NightDim().frame(width: full.width, height: full.height)
                 if pad {
                     PadFrame(map: map, display: display, frame: frame, window: full, safe: inset)
@@ -49,6 +51,26 @@ struct RootView: View {
             .ignoresSafeArea()
         }
         .task { await services.planningOpened() }
+        .onChange(of: services.points.mapScene(), initial: true) { _, scene in map.points = scene }
+        .onChange(of: services.overlays.mapScene(), initial: true) { _, scene in map.overlays = scene }
+        .onChange(of: services.points.held) { _, held in if held != nil { frame.choose(.imports) } }
+        .onChange(of: services.points.notice) { _, words in
+            if let words {
+                map.toast = words
+                services.points.notice = nil
+            }
+        }
+        .onChange(of: services.imports.isOpen) { _, open in
+            // The review is presented from the frame's own sheet on a phone: a hidden frame comes back for it.
+            if open { frame.hidden = false }
+            // What each file came to is said once the review has closed, never under it.
+            if !open, let said = services.imports.takeOutcomes().first { map.toast = said }
+        }
+        // A file dragged onto the map from Files or another app (an iPad's drag and drop) goes to the review as any other.
+        .onDrop(of: [.fileURL, .item], isTargeted: nil) { providers in
+            dropped(providers)
+            return true
+        }
         .onChange(of: services.lz.mapContent(), initial: true) { _, content in map.lz = content }
         .onChange(of: services.routes.scene, initial: true) { _, scene in map.routes = scene }
         .onChange(of: services.routes.notice) { _, words in
@@ -72,6 +94,47 @@ struct RootView: View {
     }
 }
 
+/// The picker, the review and the Library, presented from whatever presents last (the phone's sheet, or the iPad's frame): SwiftUI
+/// presents one thing at a time from a view, and a second from under a presented sheet is refused.
+struct ImportPresenters: ViewModifier {
+    @Bindable var frame: FrameState
+    let map: MapStore
+    @Environment(\.palette) private var palette
+    @Environment(AppServices.self) private var services
+
+    func body(content: Content) -> some View {
+        content
+            // Every file waits for the review: nothing is brought in until Import.
+            .sheet(isPresented: Binding(get: { services.imports.isOpen }, set: { if !$0 { services.imports.cancel() } })) {
+                ImportReview(queue: services.imports).environment(\.palette, palette)
+            }
+            .fileImporter(isPresented: $frame.picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                if case .success(let urls) = result { services.bringIn(urls) }
+            }
+            .sheet(item: $frame.library) { tab in
+                LibraryPage(lz: services.lz, routes: services.routes, points: services.points, tab: tab) { opened in
+                    frame.library = nil
+                    frame.choose(opened == .lz ? .lz : opened == .routes ? .routes : .imports)
+                }
+                .environment(\.palette, palette)
+            }
+    }
+}
+
+extension RootView {
+    /// Reads what was dropped (a file's own representation, under the name it had) and hands it to the review.
+    func dropped(_ providers: [NSItemProvider]) {
+        for provider in providers.prefix(ImportQueue.maxFiles) {
+            let name = provider.suggestedName ?? "Dropped file"
+            _ = provider.loadFileRepresentation(for: .item, openInPlace: false) { url, _, _ in
+                guard let url, let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
+                let file = (name: url.lastPathComponent.isEmpty ? name : url.lastPathComponent, bytes: bytes)
+                Task { @MainActor in await services.imports.add([file]) }
+            }
+        }
+    }
+}
+
 /// What the frame shows, kept across a change of frame: the panel chosen, whether the phone's frame is hidden.
 @MainActor @Observable
 final class FrameState {
@@ -81,6 +144,19 @@ final class FrameState {
     var searchText = ""
     var inspector = false
     var sidebar = true
+    /// The system's file picker, from Import.
+    var picking = false
+    /// The Library page, open at a tab.
+    var library: LibraryPage.Tab?
+
+    /// The Library's tab for the panel showing.
+    var libraryTab: LibraryPage.Tab {
+        switch panel {
+        case .routes: .routes
+        case .imports: .points
+        default: .lz
+        }
+    }
 
     func toggleHidden() {
         hidden.toggle()
@@ -123,7 +199,7 @@ enum Panel: String, CaseIterable, Identifiable {
         case .lz: ""
         case .routes: "Sketching, planning and AMPS export arrive with routes (I6)."
         case .threats: "Threats, their rings and terrain masks arrive with threats (I7)."
-        case .imports: "AMPS missions, local points and threat files arrive with imports (I6)."
+        case .imports: ""
         }
     }
 }
@@ -133,6 +209,8 @@ struct PanelContent: View {
     let panel: Panel
     let map: MapStore
     var planElsewhere = false
+    var pick: () -> Void = {}
+    var openRoutes: () -> Void = {}
     @Environment(\.palette) private var palette
     @Environment(AppServices.self) private var services
 
@@ -143,6 +221,10 @@ struct PanelContent: View {
             }
         } else if panel == .routes {
             RoutesPanel(workspace: services.routes, planElsewhere: planElsewhere) { map.camera?.center }
+        } else if panel == .imports {
+            ImportsPanel(
+                points: services.points, overlays: services.overlays, routes: services.routes, crosshair: { map.camera?.center },
+                pick: pick, openRoutes: openRoutes)
         } else {
             later
         }

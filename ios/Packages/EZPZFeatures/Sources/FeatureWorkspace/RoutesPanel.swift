@@ -265,6 +265,12 @@ public struct RoutesPanel: View {
 enum RouteWords {
     static func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(one)s" }
 
+    /// Whole feet with a comma, as a point's elevation is shown (`1,730 ft`).
+    static func feet(_ ft: Double) -> String { "\(ImportDetectWords.withCommas(Int(RouteCalc.jsRound(ft)))) ft" }
+
+    /// A number as it is typed back into a field: whole without a point, else to one place.
+    static func plain(_ x: Double) -> String { x == x.rounded() ? String(Int64(x)) : oneDecimal(x) }
+
     /// A route's line in the list: its distance, time and fuel, the web's, or its points while it cannot be planned.
     static func meta(_ route: SketchRoute) -> String {
         guard let totals = RouteCalc.computeRoutePlan(route.points, route.plan, elevationsFt: route.elevations).totals else {
@@ -371,5 +377,17 @@ public struct RouteMapBar: View {
         }
         .barCard()
         .onChange(of: pointId) { refusal = nil }
+    }
+}
+
+enum ImportDetectWords {
+    static func withCommas(_ n: Int) -> String {
+        let digits = String(abs(n))
+        var out = ""
+        for (i, c) in digits.enumerated() {
+            if i > 0, (digits.count - i) % 3 == 0 { out.append(",") }
+            out.append(c)
+        }
+        return n < 0 ? "-" + out : out
     }
 }

@@ -93,12 +93,14 @@ struct ServicesSync: SyncRequests {
 final class MapHandler: MapInteraction {
     let lz: LzWorkspace
     let routes: RouteWorkspace
+    let points: PointsWorkspace
     let map: MapStore
     private var draggingRoute = false
 
-    init(lz: LzWorkspace, routes: RouteWorkspace, map: MapStore) {
+    init(lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, map: MapStore) {
         self.lz = lz
         self.routes = routes
+        self.points = points
         self.map = map
     }
 
@@ -121,8 +123,19 @@ final class MapHandler: MapInteraction {
         if let corner = LzHitTest.corner(scene, at: tap.point, project: tap.project) {
             return lz.tapped(at: tap.at, graphic: nil, corner: corner)
         }
+        // A local point: a route point snapped onto one is the route's, which had its turn.
+        if let pin = PointHitTest.pick(map.points, at: tap.point, reach: reach, project: tap.project) {
+            lz.editor.deselect()
+            lz.releaseCorner()
+            routes.selection.releasePoint()
+            let held = HeldPoint(setId: pin.setId, pointId: pin.pointId)
+            points.held = points.held == held ? nil : held
+            return true
+        }
         let putDown = lz.tapped(at: tap.at, graphic: nil, corner: nil)
-        return routes.tapped(at: tap.at, hit: nil) || putDown
+        let pointDown = points.held != nil
+        points.held = nil
+        return routes.tapped(at: tap.at, hit: nil) || putDown || pointDown
     }
 
     func mapPressed(_ tap: MapTap) -> Bool {
@@ -162,6 +175,24 @@ final class MapHandler: MapInteraction {
     func mapPencil(_ tap: MapTap) {
         if lz.boundary.draft != nil { lz.boundary.add(tap.at) } else { lz.backstop.add(tap.at) }
     }
+}
+
+extension PointsWorkspace {
+    /// What the map draws of the local points: every shown set's, the held one marked.
+    func mapScene() -> PointScene {
+        PointScene(
+            pins: sets.filter(\.shown).flatMap { shown in
+                shown.set.points.map { p in
+                    PointScene.Pin(
+                        setId: shown.id, pointId: p.id, name: p.name, color: shown.color, at: p.at,
+                        held: held == HeldPoint(setId: shown.id, pointId: p.id))
+                }
+            })
+    }
+}
+
+extension OverlayWorkspace {
+    func mapScene() -> OverlayScene { OverlayScene(overlays.filter(\.shown).map { ($0.id, $0.overlay) }) }
 }
 
 extension LzWorkspace {

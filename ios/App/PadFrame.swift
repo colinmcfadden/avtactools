@@ -88,6 +88,7 @@ struct PadFrame: View {
             }
         }
         .frame(width: window.width, height: window.height)
+        .modifier(ImportPresenters(frame: frame, map: map))
         .animation(.easeInOut(duration: 0.3), value: frame.sidebar)
         .animation(.easeInOut(duration: 0.3), value: frame.inspector)
         .onChange(of: leading, initial: true) { setPadding() }
@@ -122,9 +123,9 @@ struct PadFrame: View {
 
     private func fileButtons(titled: Bool) -> some View {
         HStack(spacing: 8) {
-            RowButton(title: "Import", symbol: "square.and.arrow.down", showTitle: titled) { soon("Import") }
+            RowButton(title: "Import", symbol: "square.and.arrow.down", showTitle: titled) { frame.picking = true }
                 .keyboardShortcut("i", modifiers: .command)
-            RowButton(title: "Library", symbol: "books.vertical", showTitle: titled) { soon("The Library") }
+            RowButton(title: "Library", symbol: "books.vertical", showTitle: titled) { frame.library = frame.libraryTab }
                 .keyboardShortcut("l", modifiers: .command)
         }
     }
@@ -136,7 +137,11 @@ struct PadFrame: View {
                 ForEach(Panel.allCases) { panel in Text(panel.title).tag(panel) }
             }
             .pickerStyle(.segmented)
-            ScrollView { PanelContent(panel: frame.panel, map: map, planElsewhere: true).padding(-8) }
+            ScrollView {
+                PanelContent(
+                    panel: frame.panel, map: map, planElsewhere: true, pick: { frame.picking = true }, openRoutes: { frame.choose(.routes) }
+                ).padding(-8)
+            }
         }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -165,8 +170,6 @@ struct PadFrame: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .mapGlass(RoundedRectangle(cornerRadius: 28), interactive: false)
     }
-
-    private func soon(_ what: String) { map.toast = "\(what) arrives in a later build." }
 
     private func setPadding() {
         map.setPadding(MapInsets(top: toolbarBottom, bottom: safe.bottom, leading: leading, trailing: trailing))
