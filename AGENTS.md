@@ -3334,9 +3334,19 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
   - **Where things are kept**: the open set and the mission aircraft's slug in `UserDefaults` (ids only); the admin's airframes in
     `Application Support/aircraft-master.json`; the slope map's opacity on this device. **The weather is held in memory only** so far (Android
     keeps it in a file, so a launch with no signal shows the last report).
-  - **Not built yet**: the measurement line; backstops are drawn (read-only) but not sketched, moved or aimed; the Library page (the panel lists
-    the Library's LZ/PZs to open); the tool rail folding into *More* when the sheet leaves it too little room; the UH-60's picture is a
-    simplified outline, not Android's `uh60.svg`. **Not verifiable here**: the Pencil (the simulator has none), and how anything reads in sunlight.
+  - **The measurement line and backstops are the web's** (`LzMeasure`, the web's `lzMeasure.js` with turf's feet; `Backstops`, held to
+    `planning/backstops.json`; `BackstopDrawing` beside `BoundaryDrawing`, one `DrawingMode`): the line laid along the box until moved, then one
+    item of `graphics.measurements` (a field a newer version wrote kept); a backstop sketched point by point (taps, *Add here*, the Pencil),
+    finished by the tool again once it has two points, then its arrow moved whole by a press on its shaft and aimed by its head, which goes back
+    onto the target within 20 pt (put back where it started is no change and no step). A backstop is written whole (`setGraphicItems`), since
+    `upsertGraphic` merges and could never take an `arrow` away. **Not like the web**: there is no hover, so a held line or arrow shows its
+    handles, and a press anywhere on the arrow or a part of the line picks it up; the web's right-click to delete is the held bar's *Delete backstop*.
+  - **Taps while drawing are a recognizer of their own** (`MapLibreMap`'s `drawTap`, on only while a boundary, a backstop or a tool takes taps):
+    the map's single tap waits for its double tap to fail, so quick taps were lost or read as a zoom; MapLibre's double-tap and quick-zoom
+    recognizers are off while drawing, as Android's long press is.
+  - **Not built yet**: the Library page (the panel lists the Library's LZ/PZs to open); the tool rail folding into *More* when the sheet leaves
+    it too little room (on a phone only three of its buttons show over a half sheet); the UH-60's picture is a simplified outline, not Android's
+    `uh60.svg`. **Not verifiable here**: the Pencil (the simulator has none), and how anything reads in sunlight.
 - **The map, things that bit in I3** (each found on a simulator; there is no GPU-free way to test them):
   - MapLibre iOS adjusts its content inset to the safe area by itself (`automaticallyAdjustsContentInset`, on by default): turn it off, or
     the crosshair and what the readout names part by the status bar's height.

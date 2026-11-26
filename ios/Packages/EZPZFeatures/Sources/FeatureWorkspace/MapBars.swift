@@ -24,10 +24,14 @@ public struct LzMapBar: View {
         Group {
             if let draft = workspace.boundary.draft {
                 boundary(draft)
+            } else if let draft = workspace.backstop.draft {
+                backstop(draft)
             } else if let placing = workspace.placement.placing {
                 placement(placing)
             } else if let inspector = workspace.editor.inspector {
                 held(inspector)
+            } else if let extra = workspace.heldExtra {
+                heldExtra(extra)
             } else if workspace.heldCorner != nil {
                 corner
             }
@@ -41,7 +45,7 @@ public struct LzMapBar: View {
             Text("Drawing the boundary · \(draft.points.count) corner\(draft.points.count == 1 ? "" : "s")").font(
                 .callout.weight(.semibold))
             Text("Tap the map for each corner, or draw with Apple Pencil.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
-            HStack(spacing: 8) {
+            BarRow {
                 barButton("Add here", "plus.viewfinder") { if let at = crosshair() { workspace.boundary.add(at) } }
                 barButton("Undo", "arrow.uturn.backward") { workspace.boundary.removeLast() }.disabled(draft.points.isEmpty)
                 barButton("Cancel", "xmark") { workspace.boundary.cancel() }
@@ -54,12 +58,71 @@ public struct LzMapBar: View {
         .barCard()
     }
 
+    /// The web's `BackstopDrawBar`: what is being drawn, how many points, and its three buttons.
+    private func backstop(_ draft: BackstopDraft) -> some View {
+        let count = draft.points.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Drawing a backstop.").font(.callout.weight(.semibold))
+            Text(
+                "Tap the map beyond the LZ/PZ to lay out the line."
+                    + (count > 0 ? " \(count) \(count == 1 ? "point" : "points") so far." : "")
+            )
+            .font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            BarRow {
+                barButton("Add here", "plus.viewfinder") { if let at = crosshair() { workspace.backstop.add(at) } }
+                barButton("Undo point", "arrow.uturn.backward") { workspace.backstop.removeLast() }.disabled(count == 0)
+                barButton("Cancel", "xmark") { workspace.backstop.cancel() }
+                barButton(count < 2 ? "Add two points" : "Finish", "checkmark", prominent: true) {
+                    if let why = workspace.backstop.finish() { workspace.notice = why }
+                }
+                .disabled(count < 2)
+            }
+        }
+        .barCard()
+    }
+
+    /// A backstop or the measurement line held: what it reads, and how to move it.
+    private func heldExtra(_ extra: LzWorkspace.HeldExtra) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    switch extra {
+                    case .backstop(let reading, let onTarget):
+                        Text("Backstop").font(.callout.weight(.semibold))
+                        if let reading { Text(reading).font(.caption.monospaced()).foregroundStyle(palette.onSurfaceVariant) }
+                        if onTarget { Text("Points at the target.").font(.caption).foregroundStyle(palette.onSurfaceVariant) }
+                    case .measure(let length, let width):
+                        Text("LZ measurement").font(.callout.weight(.semibold))
+                        Text("Length \(length) · width \(width)").font(.caption.monospaced()).foregroundStyle(palette.onSurfaceVariant)
+                    }
+                }
+                Spacer()
+                Button {
+                    workspace.editor.deselect()
+                } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Put it down")
+            }
+            switch extra {
+            case .backstop:
+                barButton("Delete backstop", "trash", role: .destructive) { workspace.editor.delete() }
+                Text("Press and hold the arrow to move it, or its head to aim it.").font(.caption)
+                    .foregroundStyle(palette.onSurfaceVariant)
+            case .measure:
+                Text("Press and hold the corner or either end to move it.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            }
+        }
+        .barCard()
+    }
+
     private func placement(_ placing: GraphicPlacement.Placing) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Placing \(placing.tool.plural) · \(placing.placed.count)").font(.callout.weight(.semibold))
             Text("Tap the map for each one.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
             if let why = workspace.placement.error { Text(why).font(.caption).foregroundStyle(palette.error) }
-            HStack(spacing: 8) {
+            BarRow {
                 barButton("Add here", "plus.viewfinder") { workspace.placement.place(at: crosshair()) }
                 barButton("Cancel all", "xmark") { workspace.placement.cancel() }
                 barButton("Done", "checkmark", prominent: true) { workspace.placement.finish() }
@@ -88,7 +151,7 @@ public struct LzMapBar: View {
             if let fields = inspector.doghouse {
                 DoghouseForm(editor: workspace.editor, fields: fields, on: GraphicOf(diagramId: inspector.diagramId, ref: inspector.ref))
             }
-            HStack(spacing: 8) {
+            BarRow {
                 barButton("Options", "slider.horizontal.3", action: options)
                 barButton("Delete", "trash", role: .destructive) { workspace.editor.delete() }
             }
@@ -118,11 +181,50 @@ public struct LzMapBar: View {
     private func barButton(
         _ title: String, _ symbol: String, prominent: Bool = false, role: ButtonRole? = nil, action: @escaping () -> Void
     ) -> some View {
+        BarButton(title: title, symbol: symbol, prominent: prominent, role: role, action: action)
+    }
+}
+
+/// A bar's buttons on one line: with their words where they fit, else as their symbols alone (still named for a screen reader),
+/// never cut to "Ad…".
+struct BarRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { content() }
+            HStack(spacing: 8) { content() }.environment(\.barCompact, true)
+        }
+    }
+}
+
+struct BarButton: View {
+    let title: String
+    let symbol: String
+    let prominent: Bool
+    let role: ButtonRole?
+    let action: () -> Void
+    @Environment(\.barCompact) private var compact
+
+    var body: some View {
         Button(role: role, action: action) {
-            Label(title, systemImage: symbol).font(.callout.weight(.semibold)).lineLimit(1).frame(minHeight: 36)
+            Group {
+                if compact {
+                    Image(systemName: symbol).frame(minWidth: 28)
+                } else {
+                    Label(title, systemImage: symbol).lineLimit(1).fixedSize()
+                }
+            }
+            .font(.callout.weight(.semibold))
+            .frame(minHeight: 36)
         }
         .buttonStyle(prominent ? AnyPrimitiveButtonStyle(.borderedProminent) : AnyPrimitiveButtonStyle(.bordered))
+        .accessibilityLabel(title)
     }
+}
+
+extension EnvironmentValues {
+    @Entry var barCompact = false
 }
 
 /// The open LZ/PZ's tools on the map's edge (the owner's request of 2026-10-22: no going into the panel to add an object): Draw LZ,
@@ -162,6 +264,9 @@ public struct LzToolRail: View {
                 }
                 rail("Add a unit", "shield.lefthalf.filled", on: false, enabled: analysed) {
                     workspace.editor.addUnit(UnitDraft(), at: crosshair())
+                }
+                rail("Backstop", ToolGlyph.backstopSymbol, on: workspace.backstop.draft != nil, enabled: analysed) {
+                    if let why = workspace.toggleBackstop() { workspace.notice = why }
                 }
             }
             .confirmationDialog("Draw a new boundary?", isPresented: $askClear, titleVisibility: .visible) {

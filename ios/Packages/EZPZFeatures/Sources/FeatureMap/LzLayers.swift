@@ -6,7 +6,7 @@ import UIKit
 
 /// The open LZ/PZ on MapLibre (Android's `DiagramOverlay`): the slope raster over the base map and the grid, its contours, then the
 /// boundary, a boundary drawn by hand or being drawn, the sectors, the keep-out ring, the separation lines, the PZ markers' lines, the
-/// backstops and the target, each a layer choosing its features by `role`. What is drawn over them as pictures and words (aircraft,
+/// backstops, the measurement line and the target, each a layer choosing its features by `role`. What is drawn over them as pictures and words (aircraft,
 /// doghouses, units, arrows) is `LzOverlay`, projected from the same scene.
 extension MapLibreMap.Coordinator {
     func installLz(in style: MLNStyle) {
@@ -98,17 +98,37 @@ extension MapLibreMap.Coordinator {
         pz.lineCap = constant("round")
         style.addLayer(pz)
 
+        // The web's backstop: red dashes outlined in white, both square-capped on one pattern of 7 and 10 points (MapLibre counts a
+        // dash in line widths, so each width has its own numbers), so the white goes round each dash's ends as well as its sides.
+        let backstopCasing = MLNLineStyleLayer(identifier: "lz-backstop-casing", source: lz)
+        backstopCasing.predicate = role("backstop")
+        backstopCasing.lineColor = color(0xFFFFFF)
+        backstopCasing.lineWidth = constant(5)
+        backstopCasing.lineDashPattern = constant([7.0 / 5, 10.0 / 5])
+        backstopCasing.lineCap = constant("square")
+        style.addLayer(backstopCasing)
         let backstop = MLNLineStyleLayer(identifier: "lz-backstop", source: lz)
         backstop.predicate = role("backstop")
-        backstop.lineColor = color(0xE11D48)
+        backstop.lineColor = color(0xE60000)
         backstop.lineWidth = constant(3)
+        backstop.lineDashPattern = constant([7.0 / 3, 10.0 / 3])
+        backstop.lineCap = constant("square")
         style.addLayer(backstop)
-        let backstopArrow = MLNLineStyleLayer(identifier: "lz-backstop-arrow", source: lz)
-        backstopArrow.predicate = role("backstop-arrow")
-        backstopArrow.lineColor = color(0xE11D48)
-        backstopArrow.lineWidth = constant(2)
-        backstopArrow.lineDashPattern = constant([2, 1.5])
-        style.addLayer(backstopArrow)
+        let backstopVertex = MLNCircleStyleLayer(identifier: "lz-backstop-vertex", source: lz)
+        backstopVertex.predicate = role("backstop-vertex")
+        backstopVertex.circleRadius = constant(4)
+        backstopVertex.circleColor = color(0xE60000)
+        backstopVertex.circleStrokeColor = color(0xFFFFFF)
+        backstopVertex.circleStrokeWidth = constant(2)
+        style.addLayer(backstopVertex)
+
+        // The LZ's measurement line: the web's orange, two points wide, dashed five and five.
+        let measure = MLNLineStyleLayer(identifier: "lz-measure", source: lz)
+        measure.predicate = role("measure")
+        measure.lineColor = color(0xFF8C00)
+        measure.lineWidth = constant(2)
+        measure.lineDashPattern = constant([2.5, 2.5])
+        style.addLayer(measure)
 
         let vertex = MLNCircleStyleLayer(identifier: "lz-vertex", source: lz)
         vertex.predicate = role("vertex")

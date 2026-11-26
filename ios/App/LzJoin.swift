@@ -53,7 +53,8 @@ struct ServicesSync: SyncRequests {
 }
 
 /// What the map asks of the open LZ/PZ: a tap holds a graphic or a corner, or puts a boundary's corner or a tool's graphic down; a
-/// press on a graphic picks it up; Apple Pencil draws corners.
+/// press on a graphic, a backstop's arrow or the measurement line picks it up; Apple Pencil draws a boundary's corners and a backstop's
+/// line.
 @MainActor
 final class LzMapHandler: MapInteraction {
     let workspace: LzWorkspace
@@ -72,20 +73,22 @@ final class LzMapHandler: MapInteraction {
     }
 
     func mapPressed(_ tap: MapTap) -> Bool {
-        let scene = map.lz.scene
-        let onTip = scene.pzMarkers.first { p in
-            guard let s = tap.project(p.tip) else { return false }
-            return hypot(s.x - tap.point.x, s.y - tap.point.y) <= LzHitTest.reach
-        }
-        if let tip = onTip, workspace.pressed(at: tap.at, graphic: tip.ref, tip: true) { return true }
-        let graphic = LzHitTest.graphic(scene, at: tap.point, zoom: tap.zoom, project: tap.project)
-        return workspace.pressed(at: tap.at, graphic: graphic, tip: false)
+        workspace.pressed(at: tap.at, target: LzHitTest.press(map.lz.scene, at: tap.point, zoom: tap.zoom, project: tap.project))
     }
 
-    func mapDragged(_ tap: MapTap) { workspace.dragged(to: tap.at) }
+    func mapDragged(_ tap: MapTap) {
+        workspace.dragged(to: tap.at) { place in
+            guard let p = tap.project(place) else { return .infinity }
+            return hypot(p.x - tap.point.x, p.y - tap.point.y)
+        }
+    }
+
     func mapDragEnded() { workspace.dragEnded() }
-    var takesPencil: Bool { workspace.boundary.draft != nil }
-    func mapPencil(_ tap: MapTap) { workspace.boundary.add(tap.at) }
+    var takesPencil: Bool { workspace.boundary.draft != nil || workspace.backstop.draft != nil }
+    var takesTaps: Bool { takesPencil || workspace.placement.placing != nil }
+    func mapPencil(_ tap: MapTap) {
+        if workspace.boundary.draft != nil { workspace.boundary.add(tap.at) } else { workspace.backstop.add(tap.at) }
+    }
 }
 
 extension LzWorkspace {
@@ -98,9 +101,10 @@ extension LzWorkspace {
                 east: a.bounds.last?.last ?? 0, dataUri: a.overlay, contours: Self.pieces(a.contours))
         }
         let draft = boundary.draft.flatMap { $0.diagramId == open?.id ? $0.points : nil } ?? []
+        let line = backstop.draft.flatMap { $0.diagramId == open?.id ? $0.points : nil } ?? []
         let scene = LzScene.of(
             open, slope: slope, profiles: aircraft.profiles, active: aircraft.active, selected: editor.selected, draft: draft,
-            heldCorner: heldCorner)
+            heldCorner: heldCorner, backstopDraft: line)
         return LzMapContent(scene: scene, slopeShown: slopeShown, slopeOpacity: slopeOpacity)
     }
 

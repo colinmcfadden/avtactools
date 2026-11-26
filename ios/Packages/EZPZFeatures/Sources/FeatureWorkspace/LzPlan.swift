@@ -129,6 +129,9 @@ public struct LzPlan: View {
             ToolTile(title: "Unit", symbol: "shield.lefthalf.filled", on: building != nil, enabled: analysed) {
                 building = building == nil ? UnitDraft() : nil
             }
+            ToolTile(title: "Backstop", symbol: ToolGlyph.backstopSymbol, on: workspace.backstop.draft != nil, enabled: analysed) {
+                if let why = workspace.toggleBackstop() { workspace.error = why }
+            }
         }
     }
 
@@ -141,7 +144,9 @@ public struct LzPlan: View {
             Button {
                 editor.undo()
             } label: {
-                Label(workspace.session.undoLabel.map { "Undo \($0.lowercased())" } ?? "Undo", systemImage: "arrow.uturn.backward")
+                Label(
+                    workspace.session.undoLabel.map { "Undo \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "Undo",
+                    systemImage: "arrow.uturn.backward")
             }
             .disabled(workspace.session.undoDepth == 0)
             Spacer()
@@ -214,9 +219,12 @@ enum ToolGlyph {
         case .goAround: "arrow.uturn.left"
         case .doghouse: "house"
         case .unit: "shield.lefthalf.filled"
-        case .backstop: "arrow.down.to.line"
+        case .backstop: backstopSymbol
         }
     }
+
+    /// A line with an arrow back from it, as the web's `BackstopGlyph` draws one.
+    static let backstopSymbol = "arrow.down.to.line"
 }
 
 /// The held graphic's inspector: where it is (a nudge in feet, the crosshair, a grid typed), how it faces, and what its kind has.

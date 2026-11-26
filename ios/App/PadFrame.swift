@@ -35,6 +35,8 @@ struct PadFrame: View {
             VStack {
                 Spacer()
                 LzMapBar(workspace: services.lz, crosshair: { map.camera?.center }) { frame.inspector = true }
+                    // Clear of the tool rail on the map's trailing edge.
+                    .padding(.trailing, frame.panel == .lz ? Metrics.mapControl + gap : 0)
                 ZStack(alignment: .bottomTrailing) {
                     ReadoutPill(store: map).mapChrome(map, "pad.readout").frame(maxWidth: .infinity)
                     MapButtons(store: map).mapChrome(map, "pad.buttons")

@@ -77,9 +77,23 @@ public struct LzOverlay: View {
                         if let p = store.point(of: u.at) { UnitSymbolView(unit: u, scale: scale, at: p) }
                     }
                 }
+                let target = scene.target.flatMap { store.point(of: $0) }
                 ForEach(Array(scene.backstops.enumerated()), id: \.offset) { _, b in
-                    if let label = b.label, let p = store.point(of: b.tip) {
-                        MapWords(label, tint: Color(red: 0.88, green: 0.11, blue: 0.28)).position(x: p.x, y: p.y - 14)
+                    if let tail = store.point(of: b.tail), let tip = store.point(of: b.tip),
+                        let arrow = BackstopArrowShape.Geometry(tail: tail, tip: tip, target: target)
+                    {
+                        BackstopArrowView(geometry: arrow, label: b.label, held: b.selected)
+                    }
+                }
+                if let m = scene.measure, let corner = store.point(of: m.line.corner),
+                    let length = store.point(of: m.line.lengthTip), let width = store.point(of: m.line.widthTip)
+                {
+                    MeasureLabel(text: m.lengthText).position(x: (corner.x + length.x) / 2, y: (corner.y + length.y) / 2)
+                    MeasureLabel(text: m.widthText).position(x: (corner.x + width.x) / 2, y: (corner.y + width.y) / 2)
+                    if m.selected {
+                        ForEach(Array([corner, length, width].enumerated()), id: \.offset) { _, p in
+                            MapHandle(symbol: "arrow.up.and.down.and.arrow.left.and.right").position(p)
+                        }
                     }
                 }
                 if let held = scene.selectedAt, let p = store.point(of: held) {
@@ -90,6 +104,132 @@ public struct LzOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// A backstop's arrow as the web draws it (`Backstop.jsx`): a red shaft outlined in white from the tail to a head that stops short
+/// of the target when it is on it, the azimuth and distance beyond the tail on a black label, and, held, the handles to move and aim
+/// it.
+struct BackstopArrowView: View {
+    let geometry: BackstopArrowShape.Geometry
+    let label: String?
+    let held: Bool
+    private static let red = Color(red: 0xE6 / 255, green: 0, blue: 0)
+
+    var body: some View {
+        let g = geometry
+        ZStack(alignment: .topLeading) {
+            BackstopArrowShape(geometry: g, part: .shaft).stroke(.white, style: StrokeStyle(lineWidth: 5))
+            BackstopArrowShape(geometry: g, part: .shaft).stroke(Self.red, style: StrokeStyle(lineWidth: 3))
+            BackstopArrowShape(geometry: g, part: .head).stroke(.white, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            BackstopArrowShape(geometry: g, part: .head).fill(Self.red)
+            if let label {
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .dynamicTypeSize(.large)
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 4))
+                    .position(x: g.tail.x - g.ux * 24, y: g.tail.y - g.uy * 24)
+            }
+            if held {
+                MapHandle(symbol: "arrow.up.and.down.and.arrow.left.and.right").position(g.middle)
+                MapHandle(symbol: "arrow.triangle.2.circlepath").position(g.head)
+            }
+        }
+    }
+}
+
+/// The shaft or the head of a backstop's arrow, in the overlay's points.
+struct BackstopArrowShape: Shape {
+    struct Geometry {
+        let tail: CGPoint
+        let head: CGPoint
+        let shaftEnd: CGPoint
+        let middle: CGPoint
+        let ux: Double
+        let uy: Double
+
+        /// The web's `arrowOnScreen`: less of a gap at the target the further the tip is from it, so an arrow does not jump as it is
+        /// picked up from there. Nil for an arrow with no length.
+        init?(tail: CGPoint, tip: CGPoint, target: CGPoint?) {
+            let dx = tip.x - tail.x
+            let dy = tip.y - tail.y
+            let length = hypot(dx, dy)
+            guard length > 0 else { return nil }
+            let (ux, uy) = (dx / length, dy / length)
+            let fromTarget = target.map { hypot(tip.x - $0.x, tip.y - $0.y) } ?? .infinity
+            let gap = min(max(0, 16 - fromTarget), length / 2)
+            let drawn = length - gap
+            func along(_ d: Double) -> CGPoint { CGPoint(x: tail.x + ux * d, y: tail.y + uy * d) }
+            self.tail = tail
+            head = along(drawn)
+            shaftEnd = along(max(0, drawn - 10))
+            middle = along(drawn / 2)
+            self.ux = ux
+            self.uy = uy
+        }
+    }
+
+    enum Part { case shaft, head }
+    let geometry: Geometry
+    let part: Part
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let g = geometry
+        switch part {
+        case .shaft:
+            path.move(to: g.tail)
+            path.addLine(to: g.shaftEnd)
+        case .head:
+            // The web's polygon `20,10 2,2 6,10 2,18`, its point on the head.
+            func at(_ back: Double, _ side: Double) -> CGPoint {
+                CGPoint(x: g.head.x - g.ux * back - g.uy * side, y: g.head.y - g.uy * back + g.ux * side)
+            }
+            path.move(to: at(0, 0))
+            path.addLine(to: at(18, -8))
+            path.addLine(to: at(14, 0))
+            path.addLine(to: at(18, 8))
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// The measurement line's label: the web's orange pill with white words.
+struct MeasureLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .bold))
+            .dynamicTypeSize(.large)
+            .foregroundStyle(.white)
+            .shadow(color: .black, radius: 0.5)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(red: 1, green: 0x8C / 255, blue: 0), in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.white, lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+    }
+}
+
+/// A handle on something held, where a press picks that part up.
+struct MapHandle: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.black)
+            .frame(width: 28, height: 28)
+            .background(Color(red: 1, green: 0.76, blue: 0.03), in: Circle())
+            .overlay(Circle().stroke(.white, lineWidth: 2))
+            .shadow(color: .black.opacity(0.5), radius: 2)
     }
 }
 

@@ -48,8 +48,21 @@ public struct MapLibreMap: UIViewRepresentable {
         // A tap is the frame's only once it cannot be the first of a double tap (MapLibre's zoom): Android's onSingleTapConfirmed.
         for case let other as UITapGestureRecognizer in view.gestureRecognizers ?? [] where other.numberOfTapsRequired == 2 {
             tap.require(toFail: other)
+            coordinator.doubleTaps.append(other)
         }
+        // MapLibre's quick zoom (a tap, then touch and drag) would take the second of two quick taps too.
+        for case let other as UILongPressGestureRecognizer in view.gestureRecognizers ?? [] where other.numberOfTapsRequired >= 1 {
+            coordinator.doubleTaps.append(other)
+        }
+        tap.delegate = coordinator
         view.addGestureRecognizer(tap)
+        // While taps are a drawing's (corners, a backstop's line, a tool's mode) each lands at once: two quick ones are two points,
+        // not a zoom, so MapLibre's double tap is off meanwhile and this one waits for nothing.
+        let drawTap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped(_:)))
+        drawTap.delegate = coordinator
+        view.addGestureRecognizer(drawTap)
+        coordinator.singleTap = tap
+        coordinator.drawTap = drawTap
         let press = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.pressed(_:)))
         view.addGestureRecognizer(press)
         // Apple Pencil draws a boundary's corners while one is being drawn; a finger still pans the map.
@@ -92,6 +105,9 @@ public struct MapLibreMap: UIViewRepresentable {
         var slopeLayer: MLNRasterStyleLayer?
         var drawnLz: LzMapContent?
         var drawnSlope: SlopeImage??
+        var doubleTaps: [UIGestureRecognizer] = []
+        weak var singleTap: UIGestureRecognizer?
+        weak var drawTap: UIGestureRecognizer?
 
         init(store: MapStore) { self.store = store }
 
@@ -199,7 +215,17 @@ public struct MapLibreMap: UIViewRepresentable {
         }
 
         public func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            let drawing = store.interaction?.takesTaps == true
+            if recognizer === singleTap { return !drawing }
+            if recognizer === drawTap { return drawing }
             if recognizer is UIPanGestureRecognizer { return store.interaction?.takesPencil == true }
+            return true
+        }
+
+        /// Each touch: MapLibre's double-tap and quick zoom are on only while taps are not a drawing's.
+        public func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            let drawing = store.interaction?.takesTaps == true
+            for other in doubleTaps where other.isEnabled == drawing { other.isEnabled = !drawing }
             return true
         }
 
