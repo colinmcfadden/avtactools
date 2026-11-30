@@ -282,7 +282,7 @@ attachment shown.
 |---|---|---|
 | Web | **pdf.js** (`pdfjs-dist`, Mozilla, Apache-2.0), one exact version (the owner's choice, 2026-11-22) | Loaded only when a document opens (a dynamic import, as Cesium stays out of the main bundle), its worker served from the site's own origin, XFA off and no scripting, annotation layer or links. pdf.js 6 has no eval path at all (CVE-2024-4367 ran script through a font's, behind the `isEvalSupported` option that version removed). **Its legacy build** (`legacy/build/pdf.mjs` and its worker): the modern one calls `Promise.try` and `Map.prototype.getOrInsertComputed` with no fallback, which a browser a year or two old lacks. Pages drawn on canvases as they scroll into sight, a few either side kept |
 | Android | The platform's **`PdfRenderer`**, as the brief's review draws its PDF (`RendererBriefPdfs`) | No dependency. Pages drawn as bitmaps as they scroll into sight; pinch and double tap to zoom |
-| iOS | **PDFKit**'s `PDFView` (`docs/IOS_PLAN.md`) | A full viewer; its own search is not used, so results match the others (§8.2) |
+| iOS | **PDFKit**'s `PDFView` (`docs/IOS_PLAN.md` §1.5) | A full viewer; its own search is not used, so results match the others (§8.2) |
 
 **The browser's own viewer** in an `<iframe>` was the alternative: no dependency and a good viewer on a desktop, but Chrome on Android
 does not show a PDF inline at all (it downloads it), iOS Safari's is limited, and its look and its search are each browser's.
@@ -381,11 +381,18 @@ pack's documents and opens them). Launching is taking the key out of `DEFAULT_OF
 
 ### 9.4 iOS
 
-A section in `docs/IOS_PLAN.md` once that plan is on `develop` (it is being written). What it will say: the Library's and the Pack panel's
-documents as on Android; PDFKit's `PDFView` with the shared search rule over the server's text (PDFKit's `PDFSelection` can draw the hit's
-highlight, which Android cannot yet); upload from the Files app (`UIDocumentPickerViewController`) and, later, a share extension; and **the
-PDF to ForeFlight's Documents** through the share sheet, the same way the plan sends a brief there, since crews carry their OPORD in
-ForeFlight on the iPad.
+**Planned in `docs/IOS_PLAN.md` §1.5** (D4, 2026-11-30), its step **ID**, after mission packs (I8). In short:
+
+- **The same rules as Android's.** `CoreSync` takes the kind from I2, the step that first writes it, so no iOS build needs the cursor
+  forgotten as Android's version 6 does; changes online; the files kept by hash and checked; the Library's tab, the Pack panel's group, the
+  one import review.
+- **PDFKit's `PDFView`** for the viewer, with the shared search rule over the server's text: PDFKit's own search is not used. Drawing the
+  hit from PDFKit's selection, which Android cannot, comes later.
+- **On iPad, a window of its own**, so the OPORD sits beside the plan.
+- **Upload** from the Files picker, a drop, and *Open in EZ/PZ* (document types at the *Alternate* rank, Android's SEND and never VIEW); a
+  share extension later.
+- **The PDF to ForeFlight**: to its Documents by the share sheet, or attached to a waypoint in the content pack. Crews carry their OPORD in
+  ForeFlight on the iPad.
 
 ---
 
@@ -411,7 +418,7 @@ updated in the same commit, a PR to `develop`.
 | **D1 Server** | `saved_document`; `documents/` (the store's root, `convert` through Gotenberg, `pdf` checks and text with pypdf), `/api/documents` and its files, the feed's `document`, the pack routes and the `document` kind (`pack_ops`, `apply_ops`'s refusal, copy in and out, update from original, item files), deletion of files (§5.3) and the sweep, account deletion, `/api/config`'s `documentConversion`, the entitlement; on the web only `packOps.js`'s kind and the fixtures it writes (`ops-document.json`), since the server is held to them, and `packApi`'s calls for the pack's document routes (its test wants one for every pack route in the spec); OpenAPI 3.0.0 with recorded responses, and on Android only core-network's types for them (`DtoFixtureTest` decodes every recording strictly); tests (each limit, each refusal, a hostile PDF, idempotent upload, files deleted only when nothing names them) | D0 |
 | **D2 Web** | The Library's tab, the upload review, Import and a drop, the OOXML sniff, the Pack panel's group, the viewer (pdf.js), find in the document (`documentSearch.js`, `documents/search.json`), `apiSupport.json`; USER_GUIDE. No sentences of the client's: the server writes a document's (an upload, a copy, a new version), and a rename's or removal's are the kinds' shared ones (`packSentences.js`), so `describe.json` has none to add | D1 |
 | **D3 Android** | core-network, `RecordKind.DOCUMENT`, `DocumentFiles`, `feature-documents`, the Library tab, the Pack panel's group, Import and the share target, `FileKinds`, the ports held to the fixtures, `ezpz.apiMajors`; AGENTS.md §17, `docs/HANDOFF.md`. **Built** (`feat/documents-android`), with database version 6 and the upload's priority by method (§9.2); not yet run on a device | D1 (D2 for the fixtures it writes) |
-| **D4 iOS** | The section of §9.4 in `docs/IOS_PLAN.md` | the iOS plan on `develop` |
+| **D4 iOS** | The section of §9.4 in `docs/IOS_PLAN.md`. **Planned** (its §1.5, 2026-11-30); built as the iOS plan's step ID | the iOS plan on `develop` |
 | launch | Take `documents` out of `DEFAULT_OFF` (the owner) | D2, D3 tried on a device |
 
 ---
