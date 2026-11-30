@@ -35,7 +35,7 @@ When this plan changes, update this file in the same PR, as for `AGENTS.md`.
 - **Agents can verify far more here than on Android.** The iOS Simulator runs on the owner's Mac and an agent can drive it and take screenshots,
   and the simulator draws Metal: the map, the 3D view and every screen can be looked at. The pure modules run as plain `swift test` on macOS, as
   Android's run on the JVM. What still needs a device: ForeFlight (it cannot be installed in the simulator), GPS, Pencil, and performance.
-- **Rough size: 10 to 14 weeks of agent-assisted work to parity, ±30%.** The ForeFlight route hand-off lands by about week 5 and the content pack
+- **Rough size: 11 to 15 weeks of agent-assisted work to parity, ±30%.** The ForeFlight route hand-off lands by about week 5 and the content pack
   by about week 8 (§11). For scale, Android is about 82,600 lines of Kotlin and 92,600 of tests, built from 2026-10-02 to now, with the backend and
   the fixtures built along the way. iOS reuses all of that.
 
@@ -81,6 +81,7 @@ says why.
 | The Library and sync | Library, `/api/sync/changes` | Sync engine, outbox, conflicts kept side by side, Room v4 | The same engine over GRDB, run through the same scenarios | — |
 | Mission packs | Built | Engine A1–A15 and screens P1–P4 | Engine ported; the same screens in SwiftUI | — |
 | Live stream | WebSocket | OkHttp WebSocket | `URLSessionWebSocketTask` | — |
+| Documents | Built (D2): the Library's *Documents* tab, the Pack panel's group, upload by Import or a drop, the pdf.js viewer with find over the server's page text | Built (D3): the same, `PdfRenderer` viewer, the files kept by hash, shared to the app by SEND | **The same over PDFKit's `PDFView`**: the Files picker, a drop and *Open in EZ/PZ* from other apps, a window of its own on iPad, **and the PDF to ForeFlight** (§1.5) | Crews carry their OPORD in ForeFlight on the iPad |
 | Mission brief | Setup, PDF, live sandtable, strip charts | Tablet only: setup, review over the real PDF (`PdfRenderer`), Share, Save, sandtable | **iPad**: the same, with **PDFKit** review. **iPhone**: review and share a brief set up elsewhere (§7) | PDFKit is a full viewer. A brief's PDF can go to ForeFlight's Documents |
 | Sandtable on another screen | — | — | iPad: the sandtable on an **external display or AirPlay** while the presenter keeps the controls (§7.4) | A secondary `UIScene` on an external display |
 | Notifications | — (N3 not built) | Polled every 15 min by WorkManager (N1) | **APNs "look now" push**, with polling at launch and on coming to the front | iOS gives no reliable 15-minute background run (§9) |
@@ -126,6 +127,101 @@ Rules:
 - **Out of every AMPS, GPX and FPL export**, as on the web. **To ForeFlight** they go as KML in the content pack and on their own (§3.2), and
   drawn into the mission overlay.
 
+### 1.5 Documents (`docs/DOCUMENTS.md`, its D4)
+
+The OPORD, its annexes and the other papers of a mission: a PDF, Word, Excel or PowerPoint file uploaded to the Library or into a mission
+pack, every one read as the PDF the server made and checked, never edited. The server (D1), the web (D2) and Android (D3) are built, and their
+rules are `docs/DOCUMENTS.md`'s. **iOS follows them as Android does, and adds ForeFlight.** AGENTS.md §17, *Documents*, is what Android
+learned building it.
+
+**The data**
+
+- **`CoreSync` takes `RecordKind.document` from I2**, the step that first writes it: pulled and kept like any record, and shown from ID. So
+  no iOS build moves its cursor past a document, and none needs the cursor forgotten once, as Android's database version 6 does.
+  `EZPZ_API_MAJORS` lists 3 from that build: a build with no packs reads no pack item, and from I8 `PackOps` knows the kind (`packs/ops-document.json`).
+- **Changed online, never queued** (its §6): `create`, `edit` and `delete` refuse the kind. An upload, a rename, a new version and a delete
+  call `/api/documents` or the pack's routes, hold the server's answer as the next pull would bring it (`take`, an older answer changing
+  nothing; `forget` for a delete) and ask for a sync. With no connection each is refused in words, and nothing waits.
+- **`CoreNetwork`**: the routes are in `contracts/openapi.yaml` since API 3.0.0, decoded strictly against `network/responses.json`. An
+  upload is a multipart `URLSession` upload task, heavy by its method and path (`PriorityPaths.isHeavy`, held to `network/priority.json`),
+  with the 190 s read timeout; a file over 25 MB is refused before it is sent. A PDF is read at most 50 MB, its text 9 MB.
+- **The files on the device** (`DocumentFiles`, Android's twin): a PDF and its page text downloaded whole, named by the SHA-256 their record
+  names and **checked against it before they are moved into place** (CryptoKit, the file read in pieces), so a file that is not the one named
+  is never shown. They live in `Application Support/documents/`, excluded from backup. Not in `Caches/`, which the system empties when storage
+  is short: a document kept for a flight with no signal must still be there. At most 500 MB, the longest unopened let go first; *Keep on this
+  device* pins one past that, per account; a Library document and its copy in a pack are one file. Everything is cleared at sign-out (a file
+  fetched across the clear is not kept), and a document deleted elsewhere leaves the device after the sync that brings its tombstone.
+
+**The viewer** (`FeatureDocuments`)
+
+- **PDFKit's `PDFView`** over the kept file in place (`PDFDocument(url:)`): continuous pages, *page n of N*, pinch and double tap to zoom,
+  thumbnails on iPad. Static, as every viewer is: PDFKit runs no PDF script, a web link is not followed (`PDFViewDelegate`'s
+  `pdfViewWillClick(onLink:with:)` does nothing), form fields are read only (`PDFAnnotation.isReadOnly`), and no attachment opens.
+- **Find** is the web's `findInDocument` ported (`documentSearch.js`, held to `documents/search.json`) over the server's page text, fetched
+  the first time it is asked for. **PDFKit's own `findString` is not used**, so a query finds the same hits on all three. A scan says it has
+  no text. The fold is done on Unicode scalars:
+  - NFKD (`decomposedStringWithCompatibilityMapping`), with marks dropped by their general category;
+  - each scalar lower-cased alone (`properties.lowercaseMapping`, as the web lowers one code point at a time);
+  - white space by `properties.isWhitespace`;
+  - a snippet's 40 counted in scalars, never in `Character`s (§6).
+
+  v1 goes to the hit's page. Drawing the hit itself is later: from PDFKit's own selection on that page, where it finds as many hits there.
+  Android cannot draw it at all.
+- **Pages stay white.** At night a red-shifted veil (Android's `VEIL`, multiplied) lies over the view and takes no touches, so the paper is
+  never the brightest thing on a night screen.
+- **It follows its document** (`DocumentViewing`'s twin): a rename retitles it, and a new version opens in place of the old. One deleted,
+  removed from its pack, or whose pack is left closes and says why.
+- **Where it opens.**
+  - On iPhone, a full-screen cover over the frame, the frame kept under it as it was (as Android's 3D view and viewer are drawn).
+  - On iPad, a **window of its own** (`WindowGroup(for: DocumentKey.self)`): it is read only, which is the kind of view §7.4 gives a second
+    scene. So the OPORD sits beside the plan in Split View or Stage Manager, as the web's window sits beside its map. Where the iPad shows
+    one window, a full-screen cover.
+- ***Share PDF*** (`ShareLink`, a copy named for the document in the exports folder: §8's rules), ***Save to Files***
+  (`UIDocumentPickerViewController(forExporting:)`), ***Keep on this device*** and ***Send to ForeFlight*** (below).
+
+**Where documents come in**
+
+- **Import's *Document***: the Files picker (`forOpeningContentTypes:` the PDF type, and the Word, Excel and PowerPoint types only where
+  `/api/config`'s `services.documentConversion` is true; `asCopy: true`).
+- **A drop on the iPad's map.**
+- **A file from another app.** PDF and the Office types are declared as document types with `LSHandlerRank` *Alternate*, so EZ/PZ is
+  offered in the share sheet's *Open in* but is never a PDF's default (Files keeps its own viewer): Android's SEND and never VIEW.
+  - With `LSSupportsOpeningDocumentsInPlace` off, the system hands a copy in `Documents/Inbox/`, which iCloud backs up unless told not to. So
+    it is read into the import review at once and deleted, and nothing about a mission waits there.
+  - A share extension, which would upload without opening the app, is later: it needs the session in a shared Keychain group.
+- **The one import review**: the type read from the content (`FileKinds`, the web's OOXML sniff `officeKindOf`). It goes into the open pack
+  for a person who can change it, else into the Library (which needs `cloud_save`), never into this session. An upload that fails stays in
+  the review with why, under the same `client_uuid` (in a pack the item id `doc-<uuid>`), so trying again is the same document.
+
+**The Library and the Pack panel**
+
+- **The Library's *Documents* tab**, for an account with `documents`: each row says *14 pages · from Word* (`documentWords.js`'s
+  `documentDetail`). It offers read, *Rename*, *New version…*, *Delete* (asked first), *Upload document* and *Add to Mission Pack…* (the
+  server copies it).
+  - Documents may share a name, so *Rename* has no *Keep Both* or *Replace*.
+  - There is no *Duplicate*, as on the web.
+- **The Pack panel's *Documents* group**: every member reads them, with the feature or without it.
+  - *Upload a document* and *New version…* are for an editor with the feature.
+  - *Save a copy to Library…* asks the server to copy it, since a client never writes a document's content.
+  - Rename and removal are the kinds' ordinary operations.
+
+**To ForeFlight** (§3)
+
+- ***Send to ForeFlight***, on a document's menu and in the viewer, hands the PDF to the share sheet, where ForeFlight should take it into its
+  Documents (*to confirm*: §3.9, question 5). Only the PDF the server keeps goes; the file first uploaded is not kept anywhere.
+- **In the content pack** (I7), a document ticked in the sheet goes as a PDF attached to a waypoint (`navdata/<WAYPOINT><name>.PDF`): an
+  LZ/PZ's target chosen in the sheet, or else the mission's first. Which of the two is offered first waits on the same device run.
+
+**What can be checked where.**
+
+- **In the simulator**: PDFKit draws real PDFs, and the Files picker and drag and drop work. So an agent can look at the viewer, the night
+  veil and find.
+- **On a device only**:
+  - ForeFlight's Documents, and a waypoint's PDF;
+  - memory with a document of a few hundred pages, scrolled end to end;
+  - *Open in EZ/PZ* from Mail and Files;
+  - VoiceOver in the viewer.
+
 ---
 
 ## 2. Where iOS is built differently from Android, on purpose
@@ -135,7 +231,8 @@ Rules:
 - **JavaScriptCore** runs milsymbol in the process. Android's sandbox can be missing or out of date, and its isolate has a binder limit.
   `JSContext` has neither: symbols always render, and there is no `Unavailable` state to design for.
   - Keep the pre-rendered presets anyway: they cost a JavaScript start.
-- **PDFKit** shows the brief and the LZ card as real documents (search, zoom, thumbnails). Android draws page bitmaps with `PdfRenderer` and
+- **PDFKit** shows the brief, the LZ card and the mission's documents (§1.5) as real documents (zoom, thumbnails, search; a document's
+  find is the shared rule's, so it finds what the web and Android find). Android draws page bitmaps with `PdfRenderer` and
   manages a cache folder for it.
 - **Metal** for the 3D view (the native plan's choice). The renderer's rules, the tile choice and the camera are already pure Kotlin in
   `core-scene3d`, so the Swift port is a port, and only the GPU half is new.
@@ -194,6 +291,7 @@ Everything can also go **together in one content pack** (§3.3).
 | Local points (`.LPS`) | — | KML of points, which ForeFlight offers to make user waypoints | `navdata/` waypoints |
 | LZ card | — | PDF | Attached to the LZ's waypoint (`navdata/<NAME><display name>.PDF`) |
 | Mission brief | — | PDF (`POST /api/brief/pdf`) | Attached to the mission's first waypoint, or left out (*to decide on a device*) |
+| Documents (§1.5) | — | The PDF the server keeps, by the share sheet, to ForeFlight's Documents (*to confirm*) | When ticked, attached to a waypoint the sheet names (`navdata/`) |
 | Slope map | — | — | Later: raster MBTiles over the LZ (§3.5) |
 | **Everything but the LZ/PZs, as one picture** | — | **The web's mission overlay**: routes, FLOTs, phase lines, threats, local points and imported overlays drawn as pieces of 2,048 px with no base map (iOS: `MLNMapSnapshotter` over a style of the plan's layers alone), sent to the server's overlay job (`overlay_jobs.py`), which writes **MBTiles** (every ForeFlight subscription) or a **GeoTIFF in EPSG:4326** (Military Flight Bag), see-through or over USGS topo; never satellite or Mapbox (their terms), never an LZ/PZ (the owner, 2026-11-16) | Instead of the KML layers where a person chooses a picture, or alongside them |
 
@@ -266,7 +364,7 @@ Rules:
   - the Threats panel;
   - the workspace menu (the whole mission), and the map's long press (the grid under the finger).
   - On iPad it is also in the toolbar, with `⌘⇧F` for the mission.
-- **One sheet**: what to send, with checkboxes for Routes, LZ/PZs, Threats, MGRS grid, Local points, LZ cards and the Brief, each saying what it
+- **One sheet**: what to send, with checkboxes for Routes, LZ/PZs, Threats, MGRS grid, Local points, LZ cards, the Brief and Documents, each saying what it
   will carry ("3 routes, 41 waypoints"). The choices are remembered on the device. Then one button, **Send**, which builds the pack and opens the
   share sheet with ForeFlight in it. The sheet carries the classification notice ("Not authorised for CUI or classified information").
 - **The route's fastest path skips the sheet**: *Open in ForeFlight* opens the URL at once. The app declares `foreflightmobile` in
@@ -360,7 +458,7 @@ The native plan's choices stand. The owner approved its library list. Versions a
 | SVG | AndroidSVG | **SwiftDraw** (0.30) | Approved |
 | QR | ZXing (UTF-8 with an ECI header, level M) | Core Image `CIQRCodeGenerator`, read back in a test with Vision | — (§14: no ECI header) |
 | QR scan | — | VisionKit `DataScannerViewController` | — |
-| PDF | `PdfRenderer` | PDFKit; `UIGraphicsPDFRenderer` for the LZ card | — |
+| PDF | `PdfRenderer` (the brief's review, the documents' viewer) | PDFKit (the same, §1.5); `UIGraphicsPDFRenderer` for the LZ card | — |
 | Background | WorkManager | `BGTaskScheduler`, background `URLSession`, APNs | — |
 | Location | `LocationManager` | Core Location, when in use only | — |
 | Tests | JUnit 5, Robolectric, Roborazzi | Swift Testing; XCTest and XCUITest; **swift-snapshot-testing** (1.19) | Approved |
@@ -391,7 +489,7 @@ ios/
    │   CoreSync   CoreMissionPacks  CoreTesting  ForeFlight
    ├─ EZPZData/            CoreNetwork  CoreData (GRDB)  CoreSymbols (JavaScriptCore, SwiftDraw)
    └─ EZPZFeatures/        DesignSystem  FeatureAuth  FeatureMap  FeatureWorkspace  FeaturePacks
-                           FeatureBrief  FeatureViewer3D  FeatureExports
+                           FeatureBrief  FeatureViewer3D  FeatureExports  FeatureDocuments
 ```
 
 **Rules**
@@ -600,13 +698,14 @@ Material:
 - **Files**:
   - `Application Support/` (database, imports) with file protection `.completeUntilFirstUserAuthentication`, so a background sync can run;
   - `isExcludedFromBackup` on all of it: LZ locations stay out of iCloud backups (the native plan);
+  - documents' PDFs and page text in `Application Support/documents/`, by hash (§1.5), not in `Caches/`;
   - caches in `Caches/`: tiles, symbols, tilesets (a week, at most 256 MB, cleared at sign-out), exports.
 - **Exports** are written to a temporary folder for the share sheet, and cleared after a day; threat files, KMZ and content packs carrying
   threats after an hour; all of them at sign-out (Android's `ShareExport` rule).
 - **The session** is in the Keychain, this device only, after first unlock. A session the server ended leaves a note in its place, so the next
   launch says why (`EndedSession`).
 - **The plans on a device belong to one account** (`AccountScope`): another person signing in sees nothing of them until they clear them or sign
-  out. A sign-out wipes the threat file, the exports, the weather cache, the tileset cache and the notifications.
+  out. A sign-out wipes the threat file, the exports, the weather cache, the tileset cache, the documents' files and the notifications.
 - **Nothing leaves without the person**: GPS never; threats only through the terrain mask, the KMZ call or an export they press; no analytics.
   MetricKit only.
 - **Info.plist**:
@@ -614,6 +713,8 @@ Material:
   - `LSApplicationQueriesSchemes = [foreflightmobile]`;
   - the document types and UTTypes:
     - imported: `.msnx` (zip), `.ths` and `.lps` (SQLite), `.kml`, `.kmz` and `.gpx`;
+    - documents, as the system declares them (`com.adobe.pdf`, `org.openxmlformats.wordprocessingml.document`, `…spreadsheetml.sheet`,
+      `…presentationml.presentation` and the older `.doc`, `.xls` and `.ppt`), at `LSHandlerRank` *Alternate*, never *Owner* (§1.5);
     - exported: none of our own; we write others' formats;
   - `ITSAppUsesNonExemptEncryption = NO`;
   - associated domains for Universal Links.
@@ -680,13 +781,14 @@ until the app plans and exports on its own. Weeks are rough, for one person with
 | **I6 Threats** | Threats panel and form, **threat sets in the Library** (written as they change, masks kept with their threats; the sealed file only without `threats` or `cloud_save`), `.ths` written on the device, terrain mask; **F2: threats as KMZ** (the server's KMZ, by the explicit button); grid sharing with QR; the LZ card (snapshot, `.xlsx` from the server, PDF on the device) | `threats/export.json`, `sqlite/tables.json`'s `threats.ths`, `threats/kmz.json` | 1 |
 | **I7 ForeFlight hub** | On the web first: `feature/foreflight/` and its fixtures. Then iOS: `ForeFlight` module (KML writers per kind, names, CSV, manifest, simple-ring check, content pack), the *Send to ForeFlight* sheet, App Intents, iPad drag out, the export cache rules; **F3–F6** (LZ/PZs with backstops, control measures, grid, local points, LZ card and brief PDFs as waypoint documents), **the mission overlay** (pieces from `MLNMapSnapshotter`, the server's job, MBTiles or GeoTIFF) | `foreflight/*`; **the owner's device run of §3.9** | 1 |
 | **I8 Mission packs** | `CoreMissionPacks` (ops, diff, session, own fields, sentences, history, client, engine, invitations; every item kind, `threatset` and a `CONTROL MEASURES` route item included), GRDB pack store held to `PackStoreContract`, the editors' join, the live stream, and every pack screen (switcher, Pack panel, read-only, finished, pointers, new pack, members, teams, copies, update, kept edits) | `packs/*` strictly; `PackScenarioBook` on the fake, GRDB and the real server; two devices (an iPad and the web) end to end | 2.5 |
+| **ID Documents** | `FeatureDocuments` (the viewer over PDFKit, find, the night veil, Share, Save to Files, Keep on this device, the iPad's window), `DocumentFiles`, the Library's tab, the Pack panel's group, Import's *Document*, a drop and *Open in EZ/PZ*, *Send to ForeFlight* for a document and documents in the content pack (§1.5). `RecordKind.document` itself is I2's | `documents/search.json`, `network/priority.json`, `packs/ops-document.json`; a document uploaded on the iPad read on the web and Android, a new version followed while it is open | 1 |
 | **I9 Brief** | `CoreBrief` (compile, light, strips with the fdlibm port, strip grid, sandtable steps and fit, the setup's edits), the iPad setup, PDFKit review, Share and Save, the sandtable (and on an external display), iPhone reading; **the brief to ForeFlight Documents** | `brief/*` bit for bit; `contracts/briefs` byte for byte | 1.5 |
 | **I10 3D** | `CoreScene3D` (frame, readers, camera, tile choice, budgets, terrain and imagery tiling, routes in 3D, compass), the Metal renderer (points with attenuation and eye-dome lighting, log depth, terrain, imagery, route lines, curtains, labels), streaming with `frame`, the tileset cache, build on save | `viewer3d/*`; Metal's validation layer on in tests; simulator screenshots against the web's view at the Ellijay LZ | 2 |
 | **iN Notifications** | iN1 polling; iN2 APNs (if the owner agrees, with server change 8) | NOTIFICATIONS fixtures and the outbox's recorded answers | 0.5 |
 | **Field and release** | TestFlight internal build; the field checklist (§12) on the owner's iPad and iPhone; fixes | Owner | 1 |
 
-The total is about 18.5 weeks of work if each step runs to its estimate. Several steps are ports of code that has already been debugged, which
-brings it down. Hence the 10 to 14 weeks, ±30%, given in §0.
+The total is about 19.5 weeks of work if each step runs to its estimate. Several steps are ports of code that has already been debugged, which
+brings it down. Hence the 11 to 15 weeks, ±30%, given in §0.
 
 **Later, shared with Android:**
 
@@ -716,6 +818,7 @@ brings it down. Hence the 10 to 14 weeks, ±30%, given in §0.
   - GPS and Pencil;
   - Universal Links (they need the site's file);
   - APNs, background refresh timing;
+  - a document of a few hundred pages scrolled end to end (memory), and *Open in EZ/PZ* from Mail;
   - sunlight and night in a cockpit, gloves.
 - **The field checklist** before a TestFlight external build: a mission planned in airplane mode (as far as the app is offline before P3), a
   mission sent to ForeFlight and flown in it on the ground, a pack edited between an iPad and the web, the night palette in a dark cockpit, the
@@ -765,7 +868,7 @@ brings it down. Hence the 10 to 14 weeks, ±30%, given in §0.
 4. **APNs "look now" pushes for iOS notifications** (server work, a key kept server-side), or polling only.
 5. **ForeFlight**:
    - Which ForeFlight subscription the crews have. Content packs need Performance or above on Military Flight Bag.
-   - Whether the brief goes into the pack.
+   - Whether the brief goes into the pack, and whether a document goes to ForeFlight's Documents or onto a waypoint in it (§1.5).
    - Whether *Open in ForeFlight* (the URL) or the GPX is the route's first choice. The device run of §3.9 informs this.
 6. **The web's own *Send to ForeFlight*** (`feature/foreflight/`, the reference for the fixtures). It is the cheapest way to keep three clients
    agreeing.
