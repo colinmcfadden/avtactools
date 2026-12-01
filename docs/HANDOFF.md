@@ -5,6 +5,14 @@ rules that bit once, what cannot be verified without a device); this file is the
 Read both, then `docs/NATIVE_APPS_PLAN.md` for the plan and its phases. Refresh this file in the same commit as any change
 that moves the "where things stand" or "next" sections.
 
+**Leg doghouses, and a route's leg standing in for an LZ/PZ's doghouse (2026-11-26, on `feat/lz-doghouses-follow-routes`).** The owner's decision, for every platform
+(web first, then Android; iOS in `docs/IOS_PLAN.md` §1.4): a leg of a route shown that flies into an LZ/PZ (its named point there within 500 m of the target) stands in for
+the LZ/PZ's landing doghouse, and one flying out for its takeoff doghouse: the LZ/PZ's own is not drawn, and the slope tile, its profile, the LZ card and the brief go by
+the leg's true course, the tile saying whose. Android also draws the web's doghouse on each route leg now, with *Route doghouses* in the Layers menu (AGENTS.md §17, *Leg
+doghouses on Android*). Every test and lint pass; none of it has run on a device. **To try first on a device:** a route sketched into an analysed LZ/PZ (its landing
+doghouse gives way, the slope tile names the route), the route hidden and shown again, the leg doghouses at a few zooms and with the map turned, and *Route doghouses*
+switched off and on across a restart.
+
 **Documents (2026-11-25, `docs/DOCUMENTS.md`, D3, on `feat/documents-android`, on top of D1's server and D2's web).** The Library's *Documents* tab, the Pack panel's *Documents* group, Import's *Document* and a PDF or Office file shared to the app (through the one import review), and the viewer: a page over the frame on the platform's `PdfRenderer`, with *Find* over the server's page text, *Share PDF*, *Save to device* and *Keep on this device* (AGENTS.md §17, *Documents*). Documents are changed online, never queued; their PDFs are kept on the device by hash, checked before they are kept, and cleared at sign-out. Database version 6 forgets the sync cursor once. Every test, lint and the debug build pass; none of it has run on a device. **To try first on a device:** a PDF and a Word file uploaded from the Library and opened (pages, zoom, *Find*, night mode), the same document opened on a second device and on the web, a new version uploaded while it is open on the other device, a document uploaded into a pack and read by a member without the `documents` feature, and a large PDF (a few hundred pages) scrolled end to end to watch memory. **Needs the server of D1 live, Gotenberg ≥ 8.34.0 for Office files, and `documents` ticked for the testers.**
 
 **Backstops, FLOTs and phase lines (2026-11-22, on `claude/android-phase-lines-backstops-5cbf8a`).** The web's three lines drawn across the map are on Android: ported to
