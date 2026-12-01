@@ -3,7 +3,6 @@ package app.ezpztac.android
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.ezpztac.geo.GridShare
 import app.ezpztac.android.export.ExportCleaner
 import app.ezpztac.android.notifications.NotificationShell
 import app.ezpztac.android.notifications.NotificationTap
@@ -14,9 +13,11 @@ import app.ezpztac.android.packs.PackRuntime
 import app.ezpztac.auth.AuthLinks
 import app.ezpztac.auth.AuthRoute
 import app.ezpztac.auth.InviteLinks
+import app.ezpztac.data.ControlMeasures
 import app.ezpztac.data.AccountScope
 import app.ezpztac.data.BriefFlush
 import app.ezpztac.data.DiagramSession
+import app.ezpztac.data.DocumentFilesCleaner
 import app.ezpztac.data.IncomingFiles
 import app.ezpztac.data.Ownership
 import app.ezpztac.data.RouteSession
@@ -24,6 +25,7 @@ import app.ezpztac.data.SessionPointSets
 import app.ezpztac.data.ThreatStore
 import app.ezpztac.data.TilesetCacheCleaner
 import app.ezpztac.data.WeatherService
+import app.ezpztac.geo.GridShare
 import app.ezpztac.missionpacks.InviteAcceptance
 import app.ezpztac.missionpacks.InviteState
 import app.ezpztac.missionpacks.PackUser
@@ -48,11 +50,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** The entitlements that let an account save threats: `/api/threatsets` needs both, and a write it refused would wait in the outbox for good. */
+private const val THREATS = "threats"
+private const val CLOUD_SAVE = "cloud_save"
 
 /**
  * The shell: reads the session, asks the server what it will allow, works out whose plans are on this device, and says which [Gate]
@@ -73,6 +80,7 @@ class AppViewModel @Inject constructor(
     private val incoming: IncomingFiles,
     private val sessionPoints: SessionPointSets,
     private val mapTokens: MapTokenSink,
+    private val mapCharts: MapChartsSink,
     private val packs: PackRuntime,
     private val briefs: BriefFlush,
     invites: PackInvites,
@@ -80,8 +88,14 @@ class AppViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     @Named("appVersion") private val version: String,
     private val notifications: NotificationShell,
+    private val measures: ControlMeasures? = null,
+    // Last, with a default, so a test that builds the shell by position need not name it.
+    private val documentFiles: DocumentFilesCleaner = DocumentFilesCleaner {},
 ) : ViewModel() {
     private val config = MutableStateFlow<AppConfig?>(null)
+
+    /** The server turns Word, Excel and PowerPoint files into PDFs (its config's `services.documentConversion`, docs/DOCUMENTS.md §4.4): false until it answers. */
+    val documentConversion: StateFlow<Boolean> = config.map { it?.services?.documentConversion == true }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     private val link = MutableStateFlow<AuthRoute?>(null)
     private val ownership = MutableStateFlow<Ownership?>(null)
 
@@ -170,6 +184,13 @@ class AppViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            // Threats are saved sets once the plans here are this account's and it may save them (`threats` and `cloud_save`, which an admin can change at any time). A
+            // null passes through, so the same account coming back after a sign-out asks again.
+            combine(backend.state, ownership) { auth, owner ->
+                (auth as? AuthState.SignedIn)?.user?.takeIf { it.accessOk && owner == Ownership.Yours }?.let { it.id.toString() to (it.hasFeature(THREATS) && it.hasFeature(CLOUD_SAVE)) }
+            }.distinctUntilChanged().filterNotNull().collect { (account, saves) -> quietly { threats.attach(account, saves) } }
+        }
+        viewModelScope.launch {
             // An invitation is accepted once the person is in (signed in, past the gate, the plans here theirs) and the app may send (accepting
             // joins a shared pack), and asked about again when Mission Packs are turned on or off for them, or another link comes.
             combine(gate, inviteToken, mayGoOut) { gate, token, may -> (gate as? Gate.Ready)?.user?.takeIf { may } to token }
@@ -225,6 +246,7 @@ class AppViewModel @Inject constructor(
             withContext(NonCancellable) {
                 quietly { session.flush() }
                 quietly { routeSession.flush() }
+                quietly { threats.flush() }
                 quietly { briefs.flush() }
                 quietly { if (packs.unsentCount() > 0) sync.requestSync() }
             }
@@ -260,9 +282,10 @@ class AppViewModel @Inject constructor(
                 // follows from being cleared.
                 quietly { packs.disable() }
                 weather.clear()                                                  // where this account's landing zones are does not stay for the next person
-                threats.wipe()                                                   // nor does the threat picture: it is the most sensitive thing on the device
+                quietly { threats.signOut() }                                    // what was changed is saved first; then none of it stays in memory, and a device-only picture goes
                 exports.clear()                                                  // nor a .ths or mission that was shared: they are in the clear in the cache
                 tiles.clear()                                                    // nor the point clouds the 3D view kept: each is a place
+                documentFiles.clear()                                            // nor the documents: each is the account's
             }
             return
         }
@@ -297,6 +320,8 @@ class AppViewModel @Inject constructor(
         } catch (_: Exception) {
             // Likewise the set of routes.
         }
+        // And the control measures (their last change written), with a line half drawn.
+        quietly { measures?.signOut() }
         // The brief's waiting change, written under this account, and a pack's sent while the pack still takes it.
         quietly { briefs.flush() }
     }
@@ -327,6 +352,7 @@ class AppViewModel @Inject constructor(
             minimumVersion.remember(fetched.minAppVersion.android, fetched.servedApiMajors)   // first: packs, invitations and the sync all go by it
             config.value = fetched
             mapTokens.update(fetched.mapbox.publicToken)                  // remembered, so the next start with no signal can draw imagery
+            mapCharts.update(fetched.charts?.vfr)                         // and the FAA's charts, which no build at all takes back to ArcGIS
         } catch (_: ApiException) {
             // Offline: nothing is blocked for want of a config, and the minimum last heard stands.
         }

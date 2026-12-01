@@ -7,22 +7,23 @@ EZ-PZ is a map-based planning tool for helicopter landing zone / pickup zone (LZ
 The interface has four parts:
 
 - **Left panel** — MGRS search, LZ/PZ analysis data, placement tools, export, and route tools.
-- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, the **Library** button, and your account (sign out is in its menu).
-- **Map** — the working area, with the unit badge and zoom controls at its top-left.
+- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, **Export** (a mission overlay, or every open threat as one file), the **Library** button, and your account (sign out is in its menu).
+- **Map** — the working area, with the zoom buttons at its top-left.
 - **Dock** (right) — one panel at a time, picked from the icons on its right edge: **LZ/PZ**, **Routes**, **Threats** and **Imports**. Click the open panel's icon again to fold it away. A small amber dot on an icon means something there has unsaved changes. On a narrow window the dock is a sheet along the bottom: drag its handle up or down, or tap a tab.
 
 ---
 
 ## 1. Getting started: set a target
 
-Type an MGRS grid, or a latitude and longitude in any common form (`34.5457, -84.1234`, `34°32'44.4"N 84°07'24.4"W`, `3432.740N 08407.407W`), in the **MGRS Target** box. As you type, a list under the box shows the grid and the lat/long it reads; choose either (or press **GO** or Enter) to go there. If what you typed could mean two places, such as `34 84` with no minus sign or N/S/E/W, the list offers both, nearest the map first, and you choose. The map flies to the location, drops a gold star on the target, and automatically generates two **doghouses** (SP/RP flight-data cards) beside it.
+Type an MGRS grid, or a latitude and longitude in any common form (`34.5457, -84.1234`, `34°32'44.4"N 84°07'24.4"W`, `3432.740N 08407.407W`), in the search box in the top bar (on a phone it is the top of the screen: see [On a phone](#7-on-a-phone)). It opens wider over the map when you click or tap it. As you type, a list under the box shows the grid and the lat/long it reads; choose either (or press **GO** or Enter) to go there. A local point can be found the same way by its name, whether its set is on the map or kept in your Library. The share button on each row, or beside **GO**, sends that grid to someone: by your device's share sheet, a copy, a link or a QR code. If what you typed could mean two places, such as `34 84` with no minus sign or N/S/E/W, the list offers both, nearest the map first, and you choose. The map flies to the location, drops a gold star on the target, and automatically generates two **doghouses** (SP/RP flight-data cards) beside it.
 
 ![Search result with doghouses](images/02-search.png)
 
 You can also **right-click anywhere on the map** → **Set as Target** to move the target without typing a grid.
 
 - Doghouse values (heading, time, distance, airspeed) are editable — click a value and enter a new one.
-- Use **Layers** (bottom left of the map) to switch between **Satellite**, **Topo** and the **VFR** sectional, and to turn on the **MGRS grid** over any of them. The grid draws zone boundaries, 100 km squares, and lines at 10 km, 1 km or 100 m as you zoom in, labelled with the zone, the square and each line's digits, so a grid reference can be read straight off the map. It is for planning on screen only: it never appears on an exported LZ card.
+- Use **Layers** (bottom left of the map) to switch between **Satellite**, **USGS** (the USGS topographic map), **Topo** and the **VFR** sectional, and to turn on the **MGRS grid** over any of them. Each map overlay you have open has its own switch right under the grid's. The grid draws zone boundaries, 100 km squares, and lines at 10 km, 1 km or 100 m as you zoom in, labelled with the zone, the square and each line's digits, so a grid reference can be read straight off the map. It is for planning on screen only: it never appears on an exported LZ card.
+- **Where the map opens.** The first time the map loads, your browser may ask to share your location. Allow it and the map opens around where you are; refuse it (EZ/PZ will not ask again in that browser) and it opens where it always has. Your location only centres the map: it is not sent to the server, saved with a plan or shown to anyone in a Mission Pack. If an LZ/PZ, a grid link or a pack opens first, or you move the map before the browser answers, the map stays where it is. To be asked again, allow location for the site in your browser's settings.
 
 ## 2. Analyze the LZ
 
@@ -56,8 +57,11 @@ The **LZ/PZ Tools** grid places draggable markers on the map:
 | **Sector** | Sector-of-fire triangle — drag its corner points to shape it. |
 | **Unit** | Opens a menu of unit symbols to place. |
 | **L-GA / R-GA** | Left/right go-around arrows. |
+| **Backstop** | A red dashed line beyond the LZ/PZ for a crew that overflies it. Click along the terrain or landmark you want, then Finish; a red arrow from the line back to the LZ/PZ is labelled with its true azimuth and its length in km. The line stays where you drew it and the arrow is what you move: drag it anywhere along its length to move it whole, or drag its tip to change its length and heading (hover or tap the arrow to see the handles). Drop the tip on the LZ/PZ to point it back there. Right-click the line or the arrow to delete the backstop. |
 
 Everything is draggable; most markers can be deleted from their own controls or right-click.
+
+As you zoom out, the doghouses, go-arounds, units, the LZ's length and width and the feet between aircraft are drawn smaller, so they never hide the LZ or the route; two levels further out they are put away until you zoom back in. Point at one, or select it, to see it at full size with its controls. Helicopters are always drawn to scale.
 
 ## 4. Export an LZ/PZ card
 
@@ -73,10 +77,15 @@ Everything is draggable; most markers can be deleted from their own controls or 
 
 ## 5. Routes (.msnx)
 
-The **Routes (.msnx)** card has two tools:
+The **Routes** card in the left panel has the three lines you draw across the map:
 
 - **Route** — sketch a new route by clicking on the map.
-- **Upload** — import an existing AMPS/Mission X `.msnx` file.
+- **FLOT** — draw the forward line of own troops (see *The FLOT* below).
+- **PL** — draw a phase line and name it (see *Phase lines* below).
+
+![Route, FLOT and PL in the left panel](images/36-routes-tools.jpg)
+
+None of them needs an LZ/PZ. An existing AMPS/Mission X `.msnx` file comes in through **Import** (see *Importing a .msnx* below).
 
 ### Sketching a route
 
@@ -104,7 +113,9 @@ This mirrors how AMPS models routes: only *designated* points (SP, checkpoints, 
 
 Symbols match AMPS iconography, and designations survive export/re-import. Each route keeps at least two designated endpoints.
 
-**Editing**: drag any point to move it. Right-click the route *line* → **Insert Point Here** to add a point mid-leg.
+**Editing**: drag any point to move it. Moving the mouse onto a route thickens and lights up its line and names it. Right-click the route *line* → **Add point here** to bend the line there, or **Add checkpoint here** to add a named point. Right-click a *point* → **Delete point** to take it off (a route keeps at least two points, two of them named).
+
+The route's list of points does the same without the map. The trash button deletes a point. **Add point here** under a point, or **Add point** at the end of the list, opens a box that takes a grid, a lat/long, a place or a local point from your Library; the box stays open so you can add several in a row. A point added from a place or a local point takes its name, and a local point its charted elevation. On an imported mission a new point goes on the nearest leg, can't be undone, and points can't be deleted.
 
 ### Importing a .msnx
 
@@ -114,6 +125,44 @@ Use **Import → Mission file** in the top bar, **Import .msnx** at the foot of 
 
 Imported routes are fully editable: drag points (serpentine geometry updates too) and insert points on legs.
 
+### The FLOT
+
+**FLOT**, beside **Route** in the left panel's Routes card, marks the forward line of troops. Click along the line in order, then **Finish** in the bar over the map (or **End FLOT** in the left panel). It draws as a scalloped blue line labelled FLOT.
+
+- **Flip** beside it in the Routes panel, or **Flip the scallops** on its right-click menu (right-click the line or any of its points), chooses which side the scallops face.
+- Hover the line and drag a point to move it. **Delete FLOT** is on the right-click menu, and the panel has a remove button beside it.
+
+A FLOT stands on its own: it belongs to no route set, and you can draw one with no route on the map. It is kept with your control measures (see *Control measures* below), and never goes into an exported `.msnx` or a route sent to ForeFlight.
+
+### Phase lines
+
+**PL**, beside **Route** and **FLOT**, draws a phase line. Click along the line in order, then **Finish** (or **End PL**), and give it a name. The name is what follows PL: type `RED` and the line reads **PL RED**. A name is suggested (ALPHA, BRAVO, …) that you can type over, and it is kept in capitals.
+
+![A route, a FLOT and a phase line](images/33-lines-after.jpg)
+
+It draws as a solid black line on a white edge, with **PL** and its name beyond each end, so it reads over the satellite, topo and VFR maps alike:
+
+![A phase line over satellite, topo and the VFR chart](images/34-phase-line-base-maps.jpg)
+
+- **Rename**: the pencil beside it in the Routes panel, or **Rename…** on its right-click menu (right-click the line or any of its points).
+- Hover the line and drag a point to move it. **Delete phase line** is on the right-click menu, and the panel has a remove button beside it.
+
+A phase line stands on its own, as a FLOT does: it belongs to no route set, needs no route, and is never part of an exported `.msnx` or a route sent to ForeFlight.
+
+### Control measures
+
+The FLOT and your phase lines are **control measures**. They are listed in the Routes panel in a section of their own, under the route sets:
+
+![Route sets, and control measures in a section of their own](images/38-control-measures.jpg)
+
+- The first line you draw starts a set called **CONTROL MEASURES**. Lines you draw after it join it.
+- **Save** keeps the set in your Library under the name you give it; after that it saves without asking. The pencil renames it, and **⋯** has **Save as…**, **Add to Mission Pack…** and **Close**.
+- To get it back, open it from the Library (it is listed with your saved routes). Lines you draw while it is open are added to it.
+- In a Mission Pack the pack has its own **CONTROL MEASURES**, made when the first line is drawn there and shared with everyone in the pack as you work. The pack's history names each line, e.g. *added PL RED*.
+- Routes never go into a set of control measures, and it is never exported.
+
+**Lines saved inside a route set.** Before control measures stood on their own, a FLOT or a phase line was saved inside the route set it was drawn with. Open such a set and its lines are listed with the control measures, on a card under the route set's name. **Keep on their own** on that card moves them out into your control measures; then save both.
+
 ### The Routes panel
 
 Routes are listed in the dock's **Routes** panel, one card per *route set*: the routes you sketched this session, and each imported mission file.
@@ -121,8 +170,65 @@ Routes are listed in the dock's **Routes** panel, one card per *route set*: the 
 - **Save** — the first time, asks for a name; after that it saves without asking. The card says *Not saved yet*, *Unsaved changes* or *Saved · 14:02*.
 - **Export .msnx** — sketched routes export as a new mission file; an imported file re-exports with your edits. Tick **Include threats as a .ths file** to get the threats beside it.
 - On each route: the **arrow** opens its plan (date, temperature, fuel flow, and the altitude, speed and wind *to* each point; **Get winds** and **Get elevations** fill them in), the **paper plane** sends it to ForeFlight, the **eye** hides it, and **⋯** removes it.
-- **⋯** on a set: **Save as…** (a copy under a new name) and **Close** (asks first if there are unsaved changes).
-- **Sketch a route** and **Import .msnx** are at the foot of the panel.
+- The **coloured dot** beside a route's name changes its colour.
+- **⋯** on a route also has **Combine with…** and **Move to another set…** (below).
+- Beside the set's name: the **pencil** renames it, and the **paper plane** sends the whole set to ForeFlight (below).
+- **⋯** on a set: **Send to ForeFlight**, **Sketch a route into this set**, **Save as…** (a copy under a new name) and **Close** (asks first if there are unsaved changes).
+- **Sketch a route**, **Import .msnx** and **New route set** are at the foot of the panel. The **FLOT** and **phase lines** are drawn from the left panel's Routes card (on a phone, from the map's route tool) and listed below the route sets, under **Control measures**.
+
+### Doghouses on the legs
+
+Every leg of a route, between two of its route points (a checkpoint, the SP or RP, the target), has a doghouse, as on a strip map. Its roof names the point the leg flies to; under it are the leg's **true course**, its **time** (minutes+seconds), its **length in km** and the planned **airspeed**, all from the route's plan, so they change as you change the plan. Shaping points only bend the line: a leg runs through them, and its doghouse stands beside the longest straight part of it, on the right of the way it is flown.
+
+Each doghouse is turned to its leg, so it reads upright when the map is turned that way (ForeFlight's track-up view while flying the leg). As you zoom out it never disappears: where its leg is too short on the screen to hold it, it is drawn smaller, down to a small mark. It goes into a mission overlay at its full size where the leg has room, and never smaller than three-quarters of it, so it can be read when you zoom in on the route in ForeFlight. Turn them all off and on with **Route doghouses** in **Layers**; your browser remembers the choice.
+
+![Route doghouses in an exported overlay](images/39-route-doghouses.jpg)
+
+### Arranging routes: sets, moving, combining and colours
+
+| A route's menu | Its colours |
+|---|---|
+| ![A route's menu](images/28-route-menu.jpg) | ![The colours a route can take](images/29-route-colours.jpg) |
+
+- **New route set**, at the foot of the panel, makes an empty set under the name you give it. The routes you sketch next go into it, and its card says so. To sketch into another set, use that set's **⋯** → **Sketch a route into this set**. A set with no routes yet cannot be saved.
+- **Move to another set…**, in a route's **⋯**, moves the route to another of your sets, or to a new one you name there. It keeps its points, its plan and its colour.
+
+  ![Moving a route](images/30-route-move.jpg)
+
+- **Combine with…**, in a route's **⋯**, joins another route of the same set onto the end of this one. The one route keeps this route's name and colour, and the other is no longer a route of its own. The route that begins where this one ends is offered first, and where the two meet on the same point, that point is kept once.
+
+  ![Combining two routes](images/31-route-combine.jpg)
+
+  Every point keeps its type and name, so look at the points where the two were joined: a target in the middle of the longer route is probably not what you want, and its type is changed in the plan as for any point. The plan is this route's; the legs that came from the other route keep the altitude, speed and wind they were planned with. To join routes of two sets, move one first. To put the other route first, start from that route.
+- **Colour**: click the dot beside a route's name, or **⋯** → **Colour…**, and pick one of twelve.
+
+Each of these is one **Undo**. In a Mission Pack they are shared like any other change and appear in the pack's history. The routes of an imported `.msnx` can change colour but cannot be moved or combined: which routes a mission has is its file's.
+
+### Sending routes to ForeFlight and other apps
+
+The **paper plane** on a route opens its export screen:
+
+- a **QR code** to scan with the iPad's camera, which opens the route in ForeFlight directly. A route with too many points for that gets a code to a download page instead (the link lasts 30 minutes);
+- **Download GPX** and **Download .fpl** (Garmin's flight plan format), to open on the iPad and share into ForeFlight, or into any other app that reads them;
+- the route as text, to paste into ForeFlight's search.
+
+**A whole route set** has the same screen: the paper plane beside the set's name, next to the pencil.
+
+| The set's card | Its export screen |
+|---|---|
+| ![The paper plane beside a set's name](images/24-route-set-send.jpg) | ![The export screen showing a set](images/25-route-set-foreflight.jpg) |
+
+- **Download GPX** is **one file with every route of the set**, in the order the panel lists them and with every point of each. Routes you have hidden on the map are in it too. A route with fewer than two points is left out, and the screen says which. A FLOT is not a route and is never exported.
+- The **QR code** opens a page to download that same file (you need to be signed in and online to make it; the link lasts 30 minutes).
+- A Garmin `.fpl`, the route text and ForeFlight's direct QR code hold **one route each**, by their formats. For those, choose a route under **Send** at the top of the screen; the first choice there, all the routes as one file, goes back to the set. A set with a single route is offered all of them straight away.
+- Apps differ in what they do with several routes in one file. If one shows only the first, choose each route under **Send** and send them one at a time.
+- Opened again with **Import**, the file comes back as a route set with the same routes, in the same order, named for the file. As with any GPX, a point's name comes back as letters and digits (`.TGT` as `TGT`).
+
+The paper plane is greyed out while the set has no route of two points, and says why. It is there in a finished Mission Pack too: sending changes nothing. On a phone it is in the Routes sheet:
+
+| The Routes sheet | The export screen |
+|---|---|
+| ![The set's card on a phone](images/26-phone-route-set-send.jpg) | ![The export screen on a phone](images/27-phone-route-set-foreflight.jpg) |
 
 ### Opening exports in AMPS
 
@@ -132,39 +238,108 @@ Exported files deliberately contain geometry only — after opening one in AMPS,
 
 **Save is on the thing you are working on.** The open LZ/PZ's card in the **LZ/PZ** panel has a **Save** button, and so does each route set in **Routes**. The first save asks for a name (a name already in your Library offers *Keep both* or *Replace*); every later save happens without asking and shows a short note at the bottom of the screen. **Ctrl S** (**⌘ S** on a Mac) saves whatever the dock is showing.
 
+**Undo and Redo** are in the top bar (on a phone, at the foot of the map beside the tools, once there is something to undo), and on **Ctrl Z** and **Ctrl Shift Z** (**⌘ Z** and **⇧⌘ Z** on a Mac). They take back the last thing you did on the map, wherever you did it: moving or changing an object, a route or its plan, a boundary. An analysis and fetched winds are not taken back, and neither is anything someone else did in a Mission Pack. While you are drawing a route or a boundary, Ctrl Z removes the last point. A route you have finished comes back the same way, one point at a time, until its last two points go together.
+
 - An LZ/PZ must be analyzed before it can be saved. Saving captures the target, boundary, analysis, everything placed on it and the doghouse edits. Threats and routes are not part of it.
 - **Close** (in an LZ/PZ's **⋯** menu) takes it out of this session; with unsaved changes it asks *Cancel / Don't save / Save*.
 
-**The Library** (top bar) is everything you have saved, in three tabs: LZ/PZ, Routes and Local points. Search, sort, and **Open** one to add it to this session (one already open says *Open in session*). Its **⋯** menu renames, duplicates or deletes it; deleting asks first, because it is gone from every device. The LZ/PZ panel also lists the three most recent LZ/PZs with a quick **Open**.
+**The Library** (top bar) is everything you have saved, in tabs: LZ/PZ, Routes, Local points, Threats and Overlays, and Documents where your account has them. Search, sort, and **Open** one to add it to this session (one already open says *Open in session*). Its **⋯** menu renames, duplicates or deletes it; deleting asks first, because it is gone from every device. The LZ/PZ panel also lists the three most recent LZ/PZs with a quick **Open**.
 
 Your account menu (your name, top right) holds **Sign out**, and for admins a link to the admin dashboard.
 
 ### Importing files
 
-**Import** in the top bar takes AMPS mission files (`.msnx`), local points (`.LPS`) and threats (`.ths`). You can also drop files anywhere on the map. EZ-PZ works out what each file is from its content, then shows what it found and asks where each should live: local points and missions can be saved to your Library or kept in this session; threats always stay in this session. Anything it cannot read is listed with the reason and left out.
+**Import** in the top bar takes AMPS mission files (`.msnx`), local points (`.LPS`), threats (`.ths`), flight plans (`.fpl` and `.gpx`), map overlays (`.kmz` and `.kml`) and, where your account has them, documents (below). You can also drop files anywhere on the map. EZ-PZ works out what each file is from its content, then shows what it found and asks where each should live: local points and missions can be saved to your Library or kept in this session; a threat file becomes a set of threats in your Library. Anything it cannot read is listed with the reason and left out.
 
 The **Imports** panel lists what you have brought in, with where it lives; mission files and threat files link to the panel where they are edited.
 
+**Flight plans.** A Garmin `.fpl` or a `.gpx` opens as a route set in **Routes**, to save and plan like one you drew. Neither format says what kind of point each one is, so EZ-PZ goes by the name: `TGT`, `LZ` or `PZ` is a target, `SP`, `RP` or `IP` an IP point, and any other name a checkpoint; a point with no name only bends the line. Check them before you export for AMPS. A `.gpx` that holds only waypoints comes in as local points.
+
+**Map overlays.** A `.kmz` or `.kml` is drawn over the map as a layer of your own: points, lines, areas and any picture laid on the ground that is inside the file. Save it to your Library (the **Overlays** tab) or keep it for this session. **Layers** has a switch for each one that is open, and clicking a point or line shows what the file says about it. The review says what was left out: nothing in the file is ever fetched from the internet, so network links and pictures held elsewhere do not come in, nor do rotated pictures or 3D models. Overlays are yours alone and are not shared in a Mission Pack.
+
+**Your own local points.** **New local point** in the Imports panel, or right-click the map and choose **Add Local Point Here**, makes one with a name, a place (an MGRS grid or a lat/long), and if you like an elevation, a group and a description. Add it to a set you have open or start a new one. Under a set, the arrow shows its points by group: add to a group, change a point with the pencil, or use **⋯** to delete it or export it. A set's own **⋯** menu saves it to your Library, once it has at least one point, and exports the whole set as `.LPS` for AMPS or as GPX; a group or a single point exports the same way.
+
+### Documents
+
+Keep the OPORD, its annexes and the other papers of a mission beside the plan, to read while you plan. A document is a PDF, or a Word, Excel or PowerPoint file, up to 25 MB; EZ-PZ turns an Office file into a PDF when you upload it and keeps only the PDF, so what you read is the PDF, never the original. Documents are for reading: nothing in one is changed here.
+
+- **Upload** from **Import › Document**, the **Upload document** button in the Library's **Documents** tab, or by dropping the file on the map. The review asks where it goes: your Library, or the open Mission Pack, where everyone in the pack can read it. Converting a large Office file can take a minute; the review waits and says so. If the upload fails (no connection, the converter busy), the review stays open with the reason, and **Import** tries the same upload again.
+- **Read** with **Open** (Library) or a click on its row (Pack panel). The document opens in a window over the map, which you can move and resize; on a phone it is the whole screen. Zoom with **−** and **+**, and **Find** searches the document's text, listing every page it is on: a click goes to it. A scanned paper has no text to search, and the window says so.
+- **⋯** on a document renames it, uploads a **New version…** (it replaces the old one under the same name, for you or for the whole pack), **Download PDF**, adds a Library document to a Mission Pack or saves a pack's to your Library, and deletes or removes it.
+- **Classification**: documents are unclassified only, like everything in EZ-PZ. Do not upload anything marked CUI or higher.
+
+![The Library's Documents tab](images/40-library-documents.jpg)
+
+![Reading a document, with Find](images/41-document-viewer.jpg)
+
+![A Mission Pack's documents](images/42-pack-documents.jpg)
+
 ### Mission Packs
 
-A Mission Pack is a shared space for one operation: everyone in it edits the same LZ/PZs, route sets and point sets, and sees each other's changes as they are made. Use the workspace switcher at the top left (it says **Library** until a pack is open).
+A Mission Pack is a shared space for one operation: everyone in it edits the same LZ/PZs, route sets, point sets and threats, reads the same documents, and sees each other's changes as they are made. Use the workspace switcher at the top left (it says **Library** until a pack is open).
 
 - **New pack**: name it, say what it is for, and choose who can open it (just you, a team as editors or viewers, or particular people). People on your teams are found by name; anyone else gets an email.
-- **While a pack is open** the top bar turns violet and says whether everything has reached everyone. Anything you start goes into the pack: a new target, a sketched route, imported local points. There is no Save: the pack keeps every change. Your Library work is put aside meanwhile and comes back as you left it when you switch back.
+- **While a pack is open** the top bar turns violet and says whether everything has reached everyone. Anything you start goes into the pack: a new target, a sketched route, imported local points, a threat. There is no Save: the pack keeps every change. Your Library work is put aside meanwhile and comes back as you left it when you switch back.
 - **The Pack panel** lists what is in the pack and who changed it last; a violet dot marks what someone else changed since you looked. **History** is every change, newest first. An item copied from your Library says so, and offers **Update** when your original has changed.
-- **Members** (Invite, for the owner): add people, change roles, share with a team, resend or withdraw invitations. Everyone in a pack sees everything in it. Threats are never shared.
+- **Members** (Invite, for the owner): add people, change roles, share with a team, resend or withdraw invitations. Everyone in a pack sees everything in it, threats included.
 - **Finish pack** makes it read-only for everyone; the owner can reopen it. Anyone can still view, export and save copies to their Library.
 - **Manage teams** (bottom of the switcher): make a team, invite people by email, and set who manages it.
 
 ### Threats
 
-Threats have their own panel. They stay in this browser tab only: they are never saved to your account. Add one in the middle of the map (or right-click the map → **Add Threat Here**), import a `.ths`, and export them as a `.ths` for AMPS or a KMZ for ForeFlight, ATAK or Aero App. **Remove all threats** asks first, because they cannot be brought back.
+Threats have their own panel. They are kept in your Library as you work, with no Save to press, in named sets: the first threat starts a set called THREATS, and an imported `.ths` becomes a set named for its file. The sets you had open come back when you next sign in, terrain masks included. Several can be open at once: each is a section of the panel with its own **⋯** menu (rename, put new threats here, close), and closing one leaves it in the Library's **Threats** tab. Add one in the middle of the map (or right-click the map → **Add Threat Here**), import a `.ths`, and export them as a `.ths` for AMPS or a KMZ for ForeFlight, ATAK or Aero App. **Remove all threats** asks first; the sets stay, empty. If cloud save is off for your account, the panel says **Session only** and threats stay in that browser tab.
 
-## 7. The unit badge
+While a Mission Pack is open the threats on the map are the pack's, and anyone who can edit it can add, move or remove them; yours are put aside and come back when you leave it. Copy a set in from the Library's **Threats** tab. Whether you have hidden a threat stays yours, and a terrain mask is worked out on each person's own screen rather than sent to the others.
 
-The A Co. 1-171st GSAB Falcons patch sits next to the zoom controls. Give it a click.
+**Exporting threats.** The foot of the Threats panel exports **every open set as one file** (it says **Export all** and the count when more than one set is open), and so does **Export → All threats** in the top bar. A set's own **⋯** menu exports that set alone. The export screen asks:
 
-![Falcons](images/15-falcon.png)
+- **Send**: all the open sets, or one of them. In a KMZ or KML each set is a folder of its own, named for the set, so ForeFlight and ATAK list them apart. Threats you have hidden on the map are in the file too.
+- **KMZ** (what ForeFlight, ATAK and Aero App expect) or **KML** (the same, unzipped, for an app that takes only KML).
+- **Download .ths for AMPS**: the same threats as one list (AMPS keeps no folders).
+- A **QR code** of the KMZ, to scan on the iPad or phone that will open it. The link lasts 10 minutes and works three times.
+
+The threats' positions go to the server once, to make the file, and nothing is kept.
+
+### Mission overlay
+
+**Export → Mission overlay** in the top bar makes **one map layer of the routes and what goes with them**, for ForeFlight: routes with their labels and leg doghouses, the FLOT and phase lines, threats with their rings and masks, local points and your own overlays, as they are drawn on the screen. **An LZ/PZ never goes in**: while the dialog is open the open LZ/PZ (its boundary, slope map, doghouses and other graphics) is taken off the map, so what you see behind the dialog is what goes in, and it comes back when the dialog closes. Send it in place of the routes and threats one by one when a crew only needs to see the plan.
+
+- **Area**: *The whole mission* (everything drawn, with a margin) or *The map as shown*. An imported KMZ overlay counts toward the whole mission only when nothing else is planned.
+- **Base map**: *None* (only what is planned, see-through, over whichever chart ForeFlight shows under it) or *USGS topo* (the USGS topographic map under it, at its own finest, about 1:20,000; the lower 48, Alaska, Hawaii and the territories only). It starts on USGS topo when that is the map on your screen. Satellite and the Mapbox maps cannot go in: their terms do not allow it.
+- **Detail**: *Finest* is as much as the file holds for the area, and no finer than the USGS map goes when it is under it; *Lighter* is a level coarser, a quarter of the size. Each says the scale it comes to (about 1:20,000 is 2 m a pixel), how much ground a pixel covers and how many pixels it is. An **MBTiles** file keeps the USGS map's own finest detail over a whole operation, about 110 by 140 km; the dialog says about how large the file will be and how long it takes to make (a whole operation on the USGS map is several hundred MB and ten minutes or more). A **GeoTIFF** is one image of at most 10,000 pixels a side, so a larger area gets less detail in it: an LZ at its sharpest, a valley at about 2 m a pixel, a county coarser.
+- **File**: *MBTiles* is ForeFlight's own map layer format and works on every subscription: AirDrop it to the iPad or open it from Files, and it appears under **Map Layers**. *GeoTIFF* is one image in latitude and longitude, at most 10,000 pixels a side: ForeFlight takes it with Military Flight Bag (open it from Files or email; AirDrop puts it in Photos), and ATAK and GIS apps open it too.
+- **Layer name**: what ForeFlight lists it as, and the file's name.
+
+The map is drawn in pieces, so a phone draws as much detail as a computer, and only the pieces with something planned in them are drawn and sent. The file is then made on the server while the dialog shows how far it has got; keep the page open until it downloads (closing the dialog or the tab stops it). The download link works for 30 minutes. What is left out besides the LZ/PZ: the base map on your screen, the MGRS grid, popups, the LZ card's frame and other people's pointers in a Mission Pack. **Hide anything that should not go in first.** It is a picture: nothing in it can be selected or changed in ForeFlight, and its labels grow and shrink as ForeFlight zooms. What is drawn goes to the server once, to be made into the file (with the USGS map fetched there, if you chose it); the server deletes the file 30 minutes after making it, and everything else as soon as it has.
+
+## 7. On a phone
+
+On a phone (a window 850 px wide or narrower) the app is laid out for one hand, and shows you only what you can use next.
+
+| Nothing set | Target set | Drawing | Analysed |
+|---|---|---|---|
+| ![Nothing set](images/16-phone-start.jpg) | ![Target set](images/18-phone-target.jpg) | ![Drawing the boundary](images/19-phone-drawing.jpg) | ![Analysed](images/20-phone-analysed.jpg) |
+
+- **Search** is the top of the screen. Tap it and it opens across the whole width with its list under it; **GO** is at its end. A grid is spaced for you as you type it.
+- **Menu** (☰, beside GO) holds everything else from the top bar: the workspace, your account, **Tools** (the left panel: aircraft, analysis data, the slope map and LZ box switches), **Brief**, **Import** and the **Library**. Tap ☰ again, or the map, to put it away.
+- **The crosshair** marks the middle of the map you can see. **Set Target** puts the target there: move the map until the crosshair is on the spot, then tap it. (Searching a grid, or a long press on the map → **Set as Target**, still work.)
+- **The tools come in the order you use them**, at the bottom right where your thumb is:
+  1. With no target: the route tool and **Set Target**. The route tool opens a short list: **Sketch a route**, **Draw the FLOT** or **Draw a phase line (PL)**. While you sketch a route, the same button ends it.
+  2. With a target: **Analyze** and **Draw LZ** appear.
+  3. While you draw a boundary, **Analyze** is greyed out until you tap **Finish LZ**.
+  4. Once the LZ is analysed, the planning tools appear (helicopter, PZ marker, sector, backstop, unit, go-around). Set Target, Re-analyze and Draw LZ stay, as icons.
+- **Capture** appears at the left once the LZ is analysed, and **Export** once you have set a capture area.
+- **Undo and redo** appear beside the tools while there is something to undo.
+- **Hide and show**: the **⌄** button under the tools folds them away (it then reads **Tools ⌃**). A tap on the map hides everything except the search bar, and the next tap brings it all back; so does ☰. A tap never hides anything while you are drawing, and a tap that closed a menu or folded the search does only that.
+- On a short screen (a phone on its side, or with the bottom sheet raised) the tools that do not fit are behind **⋯ More**.
+
+The route tool's choice, naming a phase line, and the phase line on the map:
+
+![The route tool's choice of lines, naming a phase line, and the line drawn](images/35-phone-lines.jpg)
+
+| Search open | Everything hidden | Menu |
+|---|---|---|
+| ![Search open](images/17-phone-search.jpg) | ![Hidden](images/21-phone-hidden.jpg) | ![Menu](images/22-phone-menu.jpg) |
 
 ---
 
@@ -173,4 +348,4 @@ The A Co. 1-171st GSAB Falcons patch sits next to the zoom controls. Give it a c
 - **First action after idle is slow** — the backend spins down when unused; the first analysis/search after a while can take up to a minute while it wakes. Subsequent requests are fast.
 - **Sign-in button does nothing / login popup blocked** — make sure your browser allows popups for the site, and give a slow backend a moment to respond after choosing an account.
 - **Imported route looks like a straight line between two named points** — that's correct: the serpentine shaping points still exist (small dots). If a route is cluttering the view, hide it with the eye toggle instead of deleting.
-- **On mobile**, the left panel is behind the ☰ button at the left of the top bar, quick-access tool buttons appear along the map edge, and the dock is a sheet along the bottom.
+- **On mobile**, the search is the top of the screen, the rest of the top bar and the left panel are behind the ☰ button beside it, the tools appear on the map as you need them, and the dock is a sheet along the bottom. See [On a phone](#7-on-a-phone).

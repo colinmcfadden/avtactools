@@ -7,6 +7,7 @@ import {
   Polygon,
   useMap,
   Tooltip,
+  CircleMarker,
 } from "react-leaflet";
 import LZDimensions from "./LZDimensions";
 import L from "leaflet";
@@ -22,19 +23,34 @@ import ExportBox from "../feature/export/ExportBox";
 import Doghouse from "../feature/doghouses/Doghouse";
 import Helicopter from "../feature/helicopters/Helicopter";
 import GoAroundMarker from "../feature/goAround/GoAround";
+import Backstop from "../feature/backstops/Backstop";
+import { BACKSTOP_CASING, BACKSTOP_LINE, BACKSTOP_RED } from "../feature/backstops/backstopStyle";
+import Flot from "../feature/flot/Flot";
+import PhaseLine from "../feature/phaseLines/PhaseLine";
+import { PHASE_LINE_CASING, PHASE_LINE_COLOR } from "../feature/phaseLines/phaseLineStyle";
 import ExportHandler from "../feature/export/ExportHandler";
 import CursorGridReadout from "./CursorGridReadout";
+import DraftPointMarkers, { plainDraftPositions } from "./DraftPointMarkers";
 import MsnxRouteLayer, {
   buildIcon as buildSketchPointIcon,
 } from "../feature/msnxImport/MsnxRouteLayer";
 import LocalPointsLayer from "../feature/localPoints/LocalPointsLayer";
 import ThreatLayer from "../feature/threats/ThreatLayer";
 import { getMapStyle } from "../feature/mapStyles/mapStyles";
+import { NO_CHARTS } from "../feature/vfrCharts/useVfrCharts";
+import { VFR_STYLE_ID } from "../feature/vfrCharts/vfrCharts";
+import VfrAttribution from "../feature/vfrCharts/VfrAttribution";
+import VfrChartLayers from "../feature/vfrCharts/VfrChartLayers";
+import KmzOverlayLayer from "../feature/overlays/KmzOverlayLayer";
 import MgrsGridLayer from "../feature/mgrsGrid/MgrsGridLayer";
 import SlopeLayer from "../feature/terrain/SlopeLayer";
 import { SLOPE_OPACITY } from "../feature/terrain/slopeOpacity";
 import PresenceLayer from "../feature/missionPacks/ui/PresenceLayer";
 import SandtableLayer from "../feature/brief/SandtableLayer";
+import StartAtLocation from "../feature/startLocation/StartAtLocation";
+import MapTap from "../feature/phoneFrame/MapTap";
+import GraphicScale from "../feature/graphicScale/GraphicScale";
+import RouteDoghouseLayer from "../feature/routeDoghouses/RouteDoghouseLayer";
 
 // Fix for default Leaflet marker icons in React
 delete L.Icon.Default.prototype._getIconUrl;
@@ -56,7 +72,7 @@ const starIcon = new L.Icon({
 // to zoom 17 after every analysis or graphic edit. While a brief is presented
 // (`paused`) the sandtable moves the map: a target that changes meanwhile (in a
 // pack, someone else's) is noted, not flown to, then or after.
-function MapUpdater({ center, targetId, paused = false }) {
+function MapUpdater({ center, targetId, paused = false, zoom = 17 }) {
   const map = useMap();
   const lastTargetKeyRef = useRef(null);
   const latitude = center?.[0];
@@ -69,8 +85,8 @@ function MapUpdater({ center, targetId, paused = false }) {
     if (lastTargetKeyRef.current === targetKey) return;
 
     lastTargetKeyRef.current = targetKey;
-    if (!paused) map.setView([latitude, longitude], 17);
-  }, [latitude, longitude, map, targetId, paused]);
+    if (!paused) map.setView([latitude, longitude], zoom);
+  }, [latitude, longitude, map, targetId, paused, zoom]);
 
   return null;
 }
@@ -96,6 +112,12 @@ function MapInteractionHandler({
   isSketchingRoute,
   addDraftPoint,
   onDraftPointContextMenu,
+  isDrawingBackstop,
+  addBackstopDraftPoint,
+  isDrawingFlot,
+  addFlotDraftPoint,
+  isDrawingPhaseLine,
+  addPhaseLineDraftPoint,
   onMapMove,
   presenting = false,
 }) {
@@ -113,6 +135,10 @@ function MapInteractionHandler({
         return;
       }
       if (isDrawingLZ) return; // Don't interrupt drawing
+      if (isDrawingBackstop || isDrawingFlot || isDrawingPhaseLine) {
+        e.originalEvent.preventDefault();
+        return;
+      }
       if (isSketchingRoute) {
         // Right-click while drawing a route: designate a point (target / IP /
         // checkpoint) at this location instead of the normal map menu.
@@ -140,6 +166,12 @@ function MapInteractionHandler({
         setDrawingPoints((prev) => [...prev, [e.latlng.lat, e.latlng.lng]]);
       } else if (isSketchingRoute) {
         addDraftPoint(e.latlng.lat, e.latlng.lng);
+      } else if (isDrawingBackstop) {
+        addBackstopDraftPoint(e.latlng.lat, e.latlng.lng);
+      } else if (isDrawingFlot) {
+        addFlotDraftPoint(e.latlng.lat, e.latlng.lng);
+      } else if (isDrawingPhaseLine) {
+        addPhaseLineDraftPoint(e.latlng.lat, e.latlng.lng);
       } else {
         setContextMenu(null); // Click anywhere else to close the menu
       }
@@ -179,6 +211,24 @@ const MapView = ({
   goArounds,
   updateGoAround,
   deleteGoAround,
+  backstops = [],
+  updateBackstop,
+  onBackstopContextMenu,
+  isDrawingBackstop = false,
+  backstopDraftPoints = [],
+  addBackstopDraftPoint,
+  flots = [],
+  updateFlot,
+  onFlotContextMenu,
+  isDrawingFlot = false,
+  flotDraftPoints = [],
+  addFlotDraftPoint,
+  phaseLines = [],
+  updatePhaseLine,
+  onPhaseLineContextMenu,
+  isDrawingPhaseLine = false,
+  phaseLineDraftPoints = [],
+  addPhaseLineDraftPoint,
   pzMarkers,
   updatePZMarker,
   deletePZMarker,
@@ -208,6 +258,9 @@ const MapView = ({
   setContextMenu,
   mapStyle,
   showMgrsGrid,
+  showRouteDoghouses = true,
+  mapOverlays = [],
+  overlayFit = null,
   // The slope map's opacity, a percentage of its own: this browser's (slopeOpacity.js).
   slopeOpacity = SLOPE_OPACITY.DEFAULT,
   localPointSets,
@@ -221,12 +274,28 @@ const MapView = ({
   // The live sandtable (feature/brief): while it is given, the map shows the brief's step and nothing of the planning
   // layers, and takes no edit. They are drawn again, as they were, when it ends.
   presentation = null,
+  // The open LZ/PZ's own layers (its target, boundary, slope map and planning graphics). The mission overlay's dialog
+  // takes them off while it is open: the overlay is the routes, control measures, threats and points, never an LZ/PZ,
+  // and the map behind the dialog then shows what goes in (feature/missionOverlay).
+  lzShown = true,
+  vfrCharts = NO_CHARTS,
+  // Given the Leaflet map once it is made: the zoom buttons beside the map work it (feature/mapZoom), and a phone's
+  // Set Target reads its middle.
+  onMap,
+  // A phone's frame (usePhoneFrame): told of a single tap on the map, which hides it and shows it again.
+  frameTap = null,
 }) => {
   // Default Center (somewhere neutral)
   const defaultCenter = [34.0522, -118.2437];
+  // A FLOT or a phase line being drawn takes the map's clicks, as a route's sketch does.
+  const isDrawingLine = isDrawingFlot || isDrawingPhaseLine;
   const activeMapStyle = getMapStyle(mapStyle);
   // Visible local points that a dragged route point can snap onto. Memoized so
   // the route layers aren't handed a fresh array on every unrelated re-render.
+  const routesForDoghouses = useMemo(
+    () => [...(importedRoutes || []), ...(sketchedRoutes || [])],
+    [importedRoutes, sketchedRoutes],
+  );
   const localSnapPoints = useMemo(
     () =>
       (localPointSets || [])
@@ -236,9 +305,12 @@ const MapView = ({
   );
   return (
     <MapContainer
+      ref={onMap}
       id="map-to-export"
       center={defaultCenter}
       zoom={11}
+      // The app's own zoom buttons stand beside the map (feature/mapZoom), in place of Leaflet's.
+      zoomControl={false}
       style={{ height: "100%", width: "100%" }}
       preserveDrawingBuffer={true}
       preferCanvas={true}
@@ -252,12 +324,29 @@ const MapView = ({
       wheelPxPerZoomLevel={30}
       updateWhenZooming={false}
     >
+      {/* First, so it hears every later move: the person's location, asked once, used only while nothing else set the view */}
+      <StartAtLocation claimed={Boolean(targetLocation || flyTo || presentation)} />
+
       {/* Base Layer - driven by the mapStyles registry */}
-      <TileLayer
-        key={activeMapStyle.id} // Forces Leaflet to refresh when the style changes
-        url={activeMapStyle.url}
-        crossOrigin="anonymous"
-        {...activeMapStyle.options}
+      {activeMapStyle.id === VFR_STYLE_ID ? (
+        <>
+          <VfrChartLayers charts={vfrCharts} />
+          <VfrAttribution charts={vfrCharts} />
+        </>
+      ) : (
+        <TileLayer
+          key={activeMapStyle.id} // Forces Leaflet to refresh when the style changes
+          url={activeMapStyle.url}
+          crossOrigin="anonymous"
+          {...activeMapStyle.options}
+        />
+      )}
+
+      {/* The KMZ and KML overlays that are switched on, under the grid and everything planned */}
+      <KmzOverlayLayer
+        overlays={mapOverlays}
+        fit={overlayFit}
+        passive={Boolean(presentation) || isDrawingLZ || isDrawingLine || isDrawingBackstop || isSketchingRoute}
       />
 
       {/* The MGRS grid, over any base map; screen only, never on an LZ card */}
@@ -269,11 +358,18 @@ const MapView = ({
         handleMapRightClick={handleMapRightClick}
         setContextMenu={setContextMenu}
         isSketchingRoute={isSketchingRoute}
+        isDrawingBackstop={isDrawingBackstop}
+        addBackstopDraftPoint={addBackstopDraftPoint}
+        isDrawingFlot={isDrawingFlot}
+        addFlotDraftPoint={addFlotDraftPoint}
+        isDrawingPhaseLine={isDrawingPhaseLine}
+        addPhaseLineDraftPoint={addPhaseLineDraftPoint}
         addDraftPoint={addDraftPoint}
         onDraftPointContextMenu={onDraftPointContextMenu}
         onMapMove={onMapMove}
         presenting={Boolean(presentation)}
       />
+      {frameTap && <MapTap before={frameTap.beforeTap} onTap={frameTap.onTap} />}
 
       {presentation && <SandtableLayer presentation={presentation} />}
 
@@ -285,6 +381,7 @@ const MapView = ({
               positions={draftPoints.map((p) => [p.lat, p.lon])}
               pathOptions={{ color: "#64D2FF", weight: 3, dashArray: "5, 5" }}
             />
+            <DraftPointMarkers positions={plainDraftPositions(draftPoints)} color="#64D2FF" />
             {draftPoints.map(
               (p, i) =>
                 p.designation && (
@@ -305,16 +402,68 @@ const MapView = ({
           </>
         )}
 
-        {/* Render the Active Drawing Line */}
-        {isDrawingLZ && drawingPoints.length > 0 && (
-          <Polyline
-            positions={drawingPoints}
-            pathOptions={{ color: "#FFC107", weight: 3, dashArray: "5, 5" }}
+        {lzShown && isDrawingBackstop && backstopDraftPoints.length > 0 && (
+          <>
+            <Polyline positions={backstopDraftPoints.map((p) => [p.lat, p.lon])} pathOptions={BACKSTOP_CASING} />
+            <Polyline positions={backstopDraftPoints.map((p) => [p.lat, p.lon])} pathOptions={BACKSTOP_LINE} />
+            {backstopDraftPoints.map((p, i) => (
+              <CircleMarker key={`backstop-draft-${i}`} center={[p.lat, p.lon]} radius={4} pathOptions={{ color: "#ffffff", weight: 2, fillColor: BACKSTOP_RED, fillOpacity: 1 }} interactive={false} />
+            ))}
+          </>
+        )}
+
+        {isDrawingFlot && flotDraftPoints.length > 0 && (
+          <>
+            <Polyline positions={flotDraftPoints.map((p) => [p.lat, p.lon])} pathOptions={{ color: "#2f8fff", weight: 3, dashArray: "8 6" }} />
+            {flotDraftPoints.map((p, i) => (
+              <CircleMarker key={`flot-draft-${i}`} center={[p.lat, p.lon]} radius={4} pathOptions={{ color: "#ffffff", weight: 2, fillColor: "#2f8fff", fillOpacity: 1 }} interactive={false} />
+            ))}
+          </>
+        )}
+
+        {flots.map((flot) => (
+          <Flot
+            key={`flot-${flot.id}`}
+            data={flot}
+            onChange={updateFlot}
+            onContextMenu={onFlotContextMenu}
+            passive={isDrawingLine || isDrawingBackstop || isDrawingLZ || isSketchingRoute}
           />
+        ))}
+
+        {isDrawingPhaseLine && phaseLineDraftPoints.length > 0 && (
+          <>
+            <Polyline positions={phaseLineDraftPoints.map((p) => [p.lat, p.lon])} pathOptions={{ color: PHASE_LINE_CASING, weight: 6, opacity: 0.85 }} />
+            <Polyline positions={phaseLineDraftPoints.map((p) => [p.lat, p.lon])} pathOptions={{ color: PHASE_LINE_COLOR, weight: 3, dashArray: "8 6" }} />
+            {phaseLineDraftPoints.map((p, i) => (
+              <CircleMarker key={`phase-line-draft-${i}`} center={[p.lat, p.lon]} radius={4} pathOptions={{ color: PHASE_LINE_CASING, weight: 2, fillColor: PHASE_LINE_COLOR, fillOpacity: 1 }} interactive={false} />
+            ))}
+          </>
+        )}
+
+        {phaseLines.map((line) => (
+          <PhaseLine
+            key={`phase-line-${line.id}`}
+            data={line}
+            onChange={updatePhaseLine}
+            onContextMenu={onPhaseLineContextMenu}
+            passive={isDrawingLine || isDrawingBackstop || isDrawingLZ || isSketchingRoute}
+          />
+        ))}
+
+        {/* Render the Active Drawing Line */}
+        {lzShown && isDrawingLZ && drawingPoints.length > 0 && (
+          <>
+            <Polyline
+              positions={drawingPoints}
+              pathOptions={{ color: "#FFC107", weight: 3, dashArray: "5, 5" }}
+            />
+            <DraftPointMarkers positions={drawingPoints} color="#FFC107" />
+          </>
         )}
 
         {/* Render the Completed Custom Polygon */}
-        {customLZ && (
+        {lzShown && customLZ && (
           <Polygon
             positions={customLZ}
             pathOptions={{
@@ -342,8 +491,10 @@ const MapView = ({
 
       {/* Logic to Zoom when target changes */}
       <MapUpdater center={targetLocation} targetId={activeDiagramId} paused={Boolean(presentation)} />
-      {flyTo && <MapUpdater center={[flyTo.lat, flyTo.lon]} targetId={`fly:${flyTo.key}`} paused={Boolean(presentation)} />}
+      {flyTo && <MapUpdater center={[flyTo.lat, flyTo.lon]} targetId={`fly:${flyTo.key}`} zoom={flyTo.zoom ?? 17} paused={Boolean(presentation)} />}
       <SizeWatcher />
+      {/* The LZ/PZ's doghouses, go-arounds and units shrink as the map zooms out past the LZ's own scale */}
+      <GraphicScale boundary={detectedLZ || customLZ} />
 
       {!presentation && (<>
         {(presence?.length > 0 || onPoint) && <PresenceLayer people={presence} onPoint={onPoint} />}
@@ -353,6 +504,7 @@ const MapView = ({
           onUpdatePosition={onUpdateMsnxPointPosition}
           onInsertPoint={onInsertMsnxPoint}
           snapPoints={localSnapPoints}
+          drawing={isDrawingLZ || isSketchingRoute || isDrawingBackstop || isDrawingLine}
         />
 
         <MsnxRouteLayer
@@ -361,12 +513,17 @@ const MapView = ({
           onInsertPoint={onInsertMsnxPoint}
           onPointContextMenu={onSketchPointContextMenu}
           snapPoints={localSnapPoints}
+          drawing={isDrawingLZ || isSketchingRoute || isDrawingBackstop || isDrawingLine}
         />
+
+        {/* A doghouse on each leg of the routes shown, from the route's plan; in an overlay export as on the screen */}
+        <RouteDoghouseLayer routes={routesForDoghouses} shown={showRouteDoghouses} />
 
         <LocalPointsLayer pointSets={localPointSets} onAddToRoute={onAddLocalPointToRoute} />
 
         <ThreatLayer threats={threats} onMove={onThreatMove} onEdit={onThreatEdit} />
 
+        {lzShown && (<>
         {/* 1. The Grid Location (Green Star) */}
         {targetLocation && (
           <Marker position={targetLocation} icon={starIcon}>
@@ -413,6 +570,17 @@ const MapView = ({
             data={ga}
             updateGoAround={updateGoAround}
             deleteGoAround={deleteGoAround}
+          />
+        ))}
+
+        {targetLocation && backstops.map((backstop) => (
+          <Backstop
+            key={`${activeDiagramId ?? "lz"}-backstop-${backstop.id}`}
+            data={backstop}
+            target={targetLocation}
+            onChange={updateBackstop}
+            onContextMenu={onBackstopContextMenu}
+            passive={isDrawingBackstop || isDrawingLine || isDrawingLZ || isSketchingRoute}
           />
         ))}
 
@@ -473,6 +641,7 @@ const MapView = ({
             }}
           />
         )}
+        </>)}
       </>)}
 
       {/* Export Logic */}

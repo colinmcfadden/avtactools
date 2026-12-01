@@ -35,6 +35,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.ezpztac.data.ThreatMaskApi
 import app.ezpztac.data.ThreatMasks
+import app.ezpztac.data.ThreatDisplay
+import app.ezpztac.data.InMemoryThreatDisplayStore
+import app.ezpztac.data.MaskState
 import app.ezpztac.network.ThreatMaskDto
 import app.ezpztac.network.ThreatMaskRadarDto
 import app.ezpztac.network.ApiException
@@ -74,13 +77,14 @@ class ThreatsViewModelTest {
         }
     }
 
-    private class Rig(scope: TestScope) {
+    private class Rig(scope: TestScope, val pack: FakeOpenPack = FakeOpenPack()) {
         val selection = ThreatSelection()
         val store = ThreatStore(Memory(), scope.backgroundScope, StandardTestDispatcher(scope.testScheduler)) { 1_000L }
         val maskApi = FakeMaskApi()
         val masks = ThreatMasks(maskApi, store, scope.backgroundScope)
         private val template = File("../../backend/threat_template.ths").readBytes()
-        val model = ThreatsViewModel(store, selection, ThreatTransfer(ThsWriter { template }), masks).also {
+        val display = ThreatDisplay(InMemoryThreatDisplayStore())
+        val model = ThreatsViewModel(store, selection, ThreatTransfer(ThsWriter { template }), masks, { _, _, _ -> }, pack, display).also {
             it.worker = StandardTestDispatcher(scope.testScheduler)
         }
         val notices = mutableListOf<String>()
@@ -90,6 +94,67 @@ class ThreatsViewModelTest {
 
     private fun TestScope.rig() = Rig(this).also { advanceUntilIdle() }
     private fun threat(name: String = "SA-8") = Threat(name, "SHGPEWRR------", 34.75, -84.05, "", "SOF", radars = Radars.defaultPair())
+
+    @Test
+    fun `in a pack the panel knows whose the threats are`() = runTest(dispatcher) {
+        val r = rig()
+        val seen = launch(UnconfinedTestDispatcher(testScheduler)) { r.model.state.collect() }
+        assertNull(r.state.pack)
+        r.pack.state.value = FakeOpenPack.open(emptyList())
+        advanceUntilIdle()
+        assertEquals(ThreatsPackUi("OP DK"), r.state.pack)
+        r.pack.state.value = FakeOpenPack.open(emptyList(), session = FakeOpenPack.viewing())
+        advanceUntilIdle()
+        assertEquals("OP DK", r.state.pack?.name)
+        assertNotNull(r.state.pack?.locked)
+        seen.cancel()
+    }
+
+    @Test
+    fun `nothing about a read-only pack's threats can be changed, and hiding one and its mask still can`() = runTest(dispatcher) {
+        val r = rig()
+        val seen = launch(UnconfinedTestDispatcher(testScheduler)) { r.model.state.collect() }
+        val id = r.store.add(threat()); advanceUntilIdle()
+        r.pack.state.value = FakeOpenPack.open(emptyList(), session = FakeOpenPack.finished())
+        advanceUntilIdle()
+
+        r.model.beginAdd(LatLon(34.75, -84.05)); advanceUntilIdle()
+        assertNull("no form to add one", r.state.editing)
+        assertEquals(listOf("This pack is read-only, so nothing new can be added to it."), r.notices)
+        r.notices.clear()
+
+        r.model.beginEdit(id); advanceUntilIdle()
+        assertNull("no form to change one", r.state.editing)
+        assertEquals(1, r.notices.size)
+
+        r.model.remove(id); advanceUntilIdle()
+        r.model.removeAll(); advanceUntilIdle()
+        r.model.moveToCrosshair(id, LatLon(35.0, -85.0)); advanceUntilIdle()
+        assertEquals("not removed, not moved", 34.75, r.store.entries.value.single().threat.lat, 0.0)
+        assertNotNull("said at the panel", r.state.error)
+
+        r.model.toggleVisible(id); advanceUntilIdle()
+        assertFalse("hiding one is this person's own", r.store.entries.value.single().visible)
+        seen.cancel()
+    }
+
+    @Test
+    fun `a form open when the pack turns read-only goes, and says so`() = runTest(dispatcher) {
+        val r = rig()
+        val seen = launch(UnconfinedTestDispatcher(testScheduler)) { r.model.state.collect() }
+        val id = r.store.add(threat()); advanceUntilIdle()
+        r.pack.state.value = FakeOpenPack.open(emptyList())
+        advanceUntilIdle()
+        r.model.beginEdit(id); advanceUntilIdle()
+        assertNotNull(r.state.editing)
+
+        r.pack.state.value = FakeOpenPack.open(emptyList(), session = FakeOpenPack.finished())
+        advanceUntilIdle()
+
+        assertNull(r.state.editing)
+        assertEquals(listOf("OP DK was finished: the threat was not changed."), r.notices)
+        seen.cancel()
+    }
 
     @Test
     fun `a new threat needs a map position and valid form before it is added and held`() = runTest(dispatcher) {
@@ -360,15 +425,48 @@ class ThreatsViewModelTest {
     }
 
     @Test
-    fun `hiding the mask takes it off, and removing the threat takes its mask with it`() = runTest(dispatcher) {
+    fun `hiding the mask takes it off this device's map and keeps it, showing it again asks for nothing, and removing the threat takes its mask with it`() = runTest(dispatcher) {
         val r = rig()
         val id = held(r)
         r.model.showMask(id); advanceUntilIdle()
+        assertEquals(1, r.maskApi.asked.size)
         r.model.hideMask(id); advanceUntilIdle()
-        assertEquals(ThreatMaskUi.Status.OFF, r.state.held!!.mask.status)
+        assertEquals(ThreatMaskUi.Status.HIDDEN, r.state.held!!.mask.status)
+        assertFalse(r.state.held!!.maskOn)
+        assertFalse(r.display.maskOn(id))
+        assertTrue("kept with the threat", r.masks.states.value[id] is MaskState.Ready)
         r.model.showMask(id); advanceUntilIdle()
+        assertEquals(ThreatMaskUi.Status.SHOWING, r.state.held!!.mask.status)
+        assertEquals("the mask in hand is shown again, not asked for", 1, r.maskApi.asked.size)
         r.store.remove(id); advanceUntilIdle()
         assertTrue(r.masks.states.value.isEmpty())
+    }
+
+    @Test
+    fun `the held threat's bar shows and hides its range rings and its mask on this device alone`() = runTest(dispatcher) {
+        val r = rig()
+        val id = held(r)
+        assertTrue(r.state.held!!.ringsOn)
+        assertTrue(r.state.held!!.hasRings)
+        r.model.setRings(id, false); advanceUntilIdle()
+        assertFalse(r.state.held!!.ringsOn)
+        assertEquals(setOf(id), r.display.ringsOff.value)
+        assertEquals("the threat itself is not changed", threat().radars, r.store.entries.value.single().threat.radars)
+        r.model.setRings(id, true); advanceUntilIdle()
+        assertTrue(r.state.held!!.ringsOn)
+
+        r.model.setMask(id, true); advanceUntilIdle()
+        assertEquals(ThreatMaskUi.Status.SHOWING, r.state.held!!.mask.status)
+        r.model.setMask(id, false); advanceUntilIdle()
+        assertEquals(ThreatMaskUi.Status.HIDDEN, r.state.held!!.mask.status)
+    }
+
+    @Test
+    fun `a threat whose radars show no ring and no mask says so, and is offered neither`() = runTest(dispatcher) {
+        val r = rig()
+        held(r, threat().let { t -> t.copy(radars = t.radars.map { it.copy(showRangeRings = false, showMask = false) }) })
+        assertFalse(r.state.held!!.hasRings)
+        assertFalse(r.state.held!!.wantsMask)
     }
 
     // -- The form (S5) -------------------------------------------------------------------------------------------------------------

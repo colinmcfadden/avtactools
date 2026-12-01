@@ -6,7 +6,9 @@ import app.ezpztac.missionpacks.PackApi
 import app.ezpztac.missionpacks.PackEngine
 import app.ezpztac.missionpacks.PackKeeper
 import app.ezpztac.missionpacks.PackStore
+import app.ezpztac.missionpacks.PackThreatSet
 import app.ezpztac.missionpacks.RoutePackKind
+import app.ezpztac.missionpacks.ThreatPackKind
 import app.ezpztac.model.Diagram
 import app.ezpztac.model.RouteSet
 import app.ezpztac.network.ApiClient
@@ -54,6 +56,35 @@ internal object DataModule {
     @Singleton
     fun recordFeed(store: RoomSyncStore): RecordFeed = store
 
+    /** The documents' files, under `noBackupFilesDir` so none reaches a consumer cloud (docs/DOCUMENTS.md §9.2). */
+    @Provides
+    @Singleton
+    fun documentFiles(@ApplicationContext context: Context, api: ApiClient): DocumentFiles =
+        DocumentFiles(java.io.File(context.noBackupFilesDir, "documents"), ApiDocumentFileSource(api))
+
+    @Provides
+    fun documentFilesCleaner(files: DocumentFiles): DocumentFilesCleaner = files
+
+    @Provides
+    fun documentPruner(documents: DocumentRepository): DocumentPruner = documents
+
+    @Provides
+    fun documentUploads(documents: DocumentRepository): DocumentUploads = documents
+
+    @Provides
+    @Singleton
+    fun documents(api: ApiClient, repository: SyncRepository, feed: RecordFeed, scheduler: SyncScheduler, files: DocumentFiles): DocumentRepository =
+        DocumentRepository(ApiDocumentApi(api), repository, feed, scheduler, files)
+
+    /** The document being read, one at a time over the frame, whichever screen opened it. */
+    @Provides
+    @Singleton
+    fun documentViewing(documents: DocumentRepository, pack: OpenPack, files: DocumentFiles): DocumentViewing = DocumentViewing(documents, pack, files)
+
+    @Provides
+    @Singleton
+    fun packDocuments(api: ApiClient, engine: PackEngine, scheduler: SyncScheduler): PackDocuments = ApiPackDocuments(api, engine, scheduler)
+
     @Provides
     @Singleton
     fun accountScope(database: EzpzDatabase): AccountScope = RoomAccountScope(database)
@@ -78,6 +109,19 @@ internal object DataModule {
         RouteSession(repository, CoroutineScope(SupervisorJob() + Dispatchers.Default), packs = routeItems)
 
     /**
+     * The open set of control measures (FLOTs and phase lines, which belong to no route set: the web's `MEASURES` sets), beside the route session's set. It has a
+     * pack store of its own, since a store's baselines are for the documents of one session.
+     */
+    @Provides
+    @Singleton
+    fun measuresSession(repository: RouteRepository, engine: PackEngine, store: PackStore): MeasuresSession =
+        MeasuresSession(
+            repository,
+            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            items = PackItemStore(engine, RoutePackKind, store, { it.id }, Dispatchers.Main.immediate),
+        )
+
+    /**
      * Where the diagram session reads and writes a mission pack's LZ/PZs: a save is sent to the pack as operations, never to the library. Its
      * baselines are kept on the main thread, where edits are made.
      */
@@ -92,11 +136,23 @@ internal object DataModule {
     fun routeItems(engine: PackEngine, store: PackStore): PackItemStore<RouteSet> =
         PackItemStore(engine, RoutePackKind, store, { it.id }, Dispatchers.Main.immediate)
 
+    /** The same for a mission pack's sets of threats, every one of them on the map at once. */
+    @Provides
+    @Singleton
+    fun threatItems(engine: PackEngine, store: PackStore): PackItemStore<PackThreatSet> =
+        PackItemStore(engine, ThreatPackKind, store, { it.id }, Dispatchers.Main.immediate)
+
+    /** Keeps the sets of threats of whichever pack is open on the map and in step with it; an account without Threats is shown none of them. */
+    @Provides
+    @Singleton
+    fun packThreatSync(store: ThreatStore, items: PackItemStore<PackThreatSet>, engine: PackEngine, keeper: PackKeeper, api: ApiClient): PackThreatSync =
+        PackThreatSync(store, items, engine, keeper, threatsOn = { signedInHas(api, "threats") })
+
     /** A threat's mask is asked for by a press and answered later, and is held in memory with the threats: it is not tied to a screen. */
     @Provides
     @Singleton
-    fun threatMasks(api: ThreatMaskApi, store: ThreatStore): ThreatMasks =
-        ThreatMasks(api, store, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun threatMasks(api: ThreatMaskApi, store: ThreatStore, display: ThreatDisplay): ThreatMasks =
+        ThreatMasks(api, store, CoroutineScope(SupervisorJob() + Dispatchers.Default), display)
 
     /** Every mission pack held on the device, with the edits to them not yet taken or kept (docs/MISSION_PACKS.md). */
     @Provides
@@ -107,7 +163,11 @@ internal object DataModule {
     @Provides
     @Singleton
     fun packKeeper(store: SyncStore, api: ApiClient): PackKeeper =
-        LibraryPackKeeper(store, keepsBriefs = { (api.state.value as? AuthState.SignedIn)?.user?.hasFeature("mission_brief") == true })
+        LibraryPackKeeper(
+            store,
+            keepsBriefs = { (api.state.value as? AuthState.SignedIn)?.user?.hasFeature("mission_brief") == true },
+            keepsThreats = { signedInHas(api, "threats") && signedInHas(api, "cloud_save") },
+        )
 
     /**
      * Mission packs outlive any screen (a pack closed with edits still going out sends them), so the engine runs in a scope of its own.
@@ -124,8 +184,15 @@ internal object DataModule {
      */
     @Provides
     @Singleton
-    fun libraryCopier(repository: SyncRepository, diagrams: DiagramSession, routes: RouteSession, upload: LibraryUpload, api: ApiClient): LibraryCopier =
-        LibraryToPack(repository, SessionWrites(diagrams, routes), upload, copyCall(api))
+    fun libraryCopier(
+        repository: SyncRepository,
+        diagrams: DiagramSession,
+        routes: RouteSession,
+        threats: ThreatStore,
+        measures: MeasuresSession,
+        upload: LibraryUpload,
+        api: ApiClient,
+    ): LibraryCopier = LibraryToPack(repository, SessionWrites(diagrams, routes, threats, measures), upload, copyCall(api))
 
     /**
      * The brief being set up (docs/MISSION_BRIEF.md §3) outlives the setup: a change still waiting is written once the person has been still, and a pack's edit is sent,

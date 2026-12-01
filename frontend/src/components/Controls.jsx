@@ -1,12 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import MissionSummary from "./MissionSummary";
 import AircraftPicker from "../feature/aircraft/AircraftPicker";
-import TargetField from "./TargetField";
 import SlopeOpacityControl from "../feature/terrain/SlopeOpacityControl";
 import { SLOPE_OPACITY } from "../feature/terrain/slopeOpacity";
 import "../feature/aircraft/aircraft.css";
 import { UNIT_TYPES } from "../feature/unit/UnitIcons";
 import { symbolDataUri } from "../feature/symbols/milsym";
+import BackstopGlyph from "../feature/backstops/BackstopGlyph";
+import FlotGlyph from "../feature/flot/FlotGlyph";
+import PhaseLineGlyph from "../feature/phaseLines/PhaseLineGlyph";
 import packageJson from "../../package.json";
 
 /**
@@ -22,6 +24,10 @@ export const diagramReadiness = ({ hasTarget, analyzed, editable = true }) =>
       : editable
         ? "Analyzed. Planning graphics, export and save are unlocked."
         : "Analyzed. Read-only here: viewing and export still work.";
+
+// The colour a line tool takes while its line is being drawn, as the Route tool's does.
+const LINE_TOOL_ON = "#64D2FF";
+const LINES_READ_ONLY = "Read-only here: nothing can be drawn.";
 
 const Controls = ({
   aircraftProfiles,
@@ -46,6 +52,15 @@ const Controls = ({
   showLZOutline,
   setShowLZOutline,
   addSector,
+  isDrawingBackstop = false,
+  onToggleBackstop,
+  // The FLOT and the phase line: drawn as a route is, into the set new routes go into, with no LZ/PZ needed.
+  isDrawingFlot = false,
+  onToggleFlot,
+  isDrawingPhaseLine = false,
+  onTogglePhaseLine,
+  // False where nothing may be changed (a finished Mission Pack, or a viewer of one).
+  canDrawLines = true,
   exportBox,
   enableExportMode,
   isExporting,
@@ -53,10 +68,6 @@ const Controls = ({
   exportProgress,
   mapData,
   closeMobileMenu,
-  gridInput,
-  setGridInput,
-  onChooseTarget,
-  targetNear,
   setDetectedLZ,
   setLatLong,
   setGridElevation,
@@ -88,27 +99,6 @@ const Controls = ({
 }) => {
   const can = (key) => features[key] !== false;
   const [showUnitMenu, setShowUnitMenu] = useState(false);
-
-  // Collapsed rail: the MGRS input is too narrow to use inline, so a search
-  // icon pops out a floating (fixed-position, escaping the panel's clip) input.
-  const [showMgrsPopout, setShowMgrsPopout] = useState(false);
-  const [mgrsPopoutPos, setMgrsPopoutPos] = useState({ top: 64, left: 84 });
-  const mgrsBtnRef = useRef(null);
-  const mgrsPopoutRef = useRef(null);
-
-  const toggleMgrsPopout = () => {
-    setShowMgrsPopout((open) => {
-      if (!open) {
-        const r = mgrsBtnRef.current?.getBoundingClientRect();
-        if (r) setMgrsPopoutPos({ top: r.top, left: r.right + 8 });
-      }
-      return !open;
-    });
-  };
-  const chooseFromPopout = (choice) => {
-    onChooseTarget(choice);
-    setShowMgrsPopout(false);
-  };
 
   const hasLifecycleProps =
     canAnalyzeProp !== undefined ||
@@ -144,34 +134,6 @@ const Controls = ({
       setShowUnitMenu(false);
     }
   }, [canUseDiagramTools]);
-
-  // Expanding the panel dismisses the MGRS popout (the inline input returns).
-  useEffect(() => {
-    if (!compact) setShowMgrsPopout(false);
-  }, [compact]);
-
-  // Dismiss the popout on an outside click/tap or Escape.
-  useEffect(() => {
-    if (!showMgrsPopout) return;
-    const onDown = (e) => {
-      if (
-        mgrsPopoutRef.current?.contains(e.target) ||
-        mgrsBtnRef.current?.contains(e.target)
-      ) {
-        return;
-      }
-      setShowMgrsPopout(false);
-    };
-    const onKey = (e) => e.key === "Escape" && setShowMgrsPopout(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("touchstart", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("touchstart", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [showMgrsPopout]);
 
   const pzButtonSvg = (
     <svg
@@ -242,47 +204,6 @@ const Controls = ({
 
   return (
     <div className={`ff-panel ${compact ? "compact" : ""}`}>
-      {/* Search Header. Expanded: inline MGRS input. Collapsed: a search icon
-          that pops the input out over the map so it stays typeable. */}
-      {compact ? (
-        <div className="search-section-rail">
-          <button
-            ref={mgrsBtnRef}
-            type="button"
-            onClick={toggleMgrsPopout}
-            className={`ff-tool-btn mgrs-rail-btn ${showMgrsPopout ? "active" : ""}`}
-            title="MGRS Target"
-            aria-label="Enter MGRS target"
-          >
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="7" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-          </button>
-          {showMgrsPopout && (
-            <div
-              ref={mgrsPopoutRef}
-              className="mgrs-popout"
-              style={{ top: mgrsPopoutPos.top, left: mgrsPopoutPos.left }}
-            >
-              <label className="ff-label">MGRS Target</label>
-              <TargetField
-                value={gridInput}
-                onChange={setGridInput}
-                onChoose={chooseFromPopout}
-                near={targetNear}
-                autoFocus
-              />
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="ff-section search-section">
-          <label className="ff-label">MGRS Target</label>
-          <TargetField value={gridInput} onChange={setGridInput} onChoose={onChooseTarget} near={targetNear} />
-        </div>
-      )}
-
       <div className="ff-scroll-content">
         {/* Mission aircraft — drives icons, separation, capacity, and plan defaults */}
         <div className="ff-card">
@@ -542,6 +463,21 @@ const Controls = ({
               </svg>
               <span className="btn-label">R-GA</span>
             </button>
+
+            <button
+              className={`ff-tool-btn ${isDrawingBackstop ? "active" : ""}`}
+              onClick={() => {
+                if (!canUseDiagramTools) return;
+                onToggleBackstop?.();
+                closeMobileMenu?.();
+              }}
+              disabled={!canUseDiagramTools}
+              aria-pressed={isDrawingBackstop}
+              title={canUseDiagramTools ? "Draw a backstop beyond the LZ/PZ" : readinessMessage}
+            >
+              <BackstopGlyph />
+              <span className="btn-label">Backstop</span>
+            </button>
           </div>
         </div>
         )}
@@ -617,6 +553,37 @@ const Controls = ({
                 {isSketching ? "End Route" : "Route"}
               </span>
             </button>
+            {onToggleFlot && (
+              <button
+                onClick={onToggleFlot}
+                className={`ff-tool-btn ${isDrawingFlot ? "active" : ""}`}
+                disabled={!canDrawLines}
+                aria-pressed={isDrawingFlot}
+                title={canDrawLines ? "Draw the FLOT, the forward line of own troops (click the map along the line)" : LINES_READ_ONLY}
+                style={{ borderColor: isDrawingFlot ? LINE_TOOL_ON : "" }}
+              >
+                <FlotGlyph color={isDrawingFlot ? LINE_TOOL_ON : undefined} />
+                <span className="btn-label" style={{ color: isDrawingFlot ? LINE_TOOL_ON : "" }}>
+                  {isDrawingFlot ? "End FLOT" : "FLOT"}
+                </span>
+              </button>
+            )}
+            {onTogglePhaseLine && (
+              <button
+                onClick={onTogglePhaseLine}
+                className={`ff-tool-btn ${isDrawingPhaseLine ? "active" : ""}`}
+                disabled={!canDrawLines}
+                aria-pressed={isDrawingPhaseLine}
+                aria-label={isDrawingPhaseLine ? "End phase line" : "Phase line"}
+                title={canDrawLines ? "Draw a phase line (click the map along the line)" : LINES_READ_ONLY}
+                style={{ borderColor: isDrawingPhaseLine ? LINE_TOOL_ON : "" }}
+              >
+                <PhaseLineGlyph color={isDrawingPhaseLine ? LINE_TOOL_ON : "currentColor"} />
+                <span className="btn-label" style={{ color: isDrawingPhaseLine ? LINE_TOOL_ON : "" }}>
+                  {isDrawingPhaseLine ? "End PL" : "PL"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
         )}

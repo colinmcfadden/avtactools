@@ -76,4 +76,54 @@ describe("the Library", () => {
     show({});
     expect(screen.queryByText(/Working with a team/)).toBeNull();
   });
+
+  it("has a Threats tab only for an account given its source, and a set can go to a pack", () => {
+    const { unmount } = show({});
+    expect(screen.queryByRole("tab", { name: /Threats/ })).toBeNull();
+    unmount();
+
+    const threats = source({ entries: [{ id: 3, name: "OP DK THREATS", threat_count: 1, updated_at: "2026-11-08T10:00:00" }] });
+    show({ threats }, { initialTab: "threats", onAddToPack: vi.fn() });
+    expect(screen.getByRole("tab", { name: /Threats/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(/^1 threat · Updated/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More actions for OP DK THREATS" }));
+    expect(screen.getByRole("menuitem", { name: /Duplicate/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Add to Mission Pack/ })).toBeInTheDocument();
+  });
+});
+
+describe("the Library's documents", () => {
+  const opord = { id: 4, name: "OPORD 24-03", pages: 14, source_type: "docx", has_text: true, updated_at: "2026-11-20T12:00:00Z" };
+
+  it("lists each with its pages and source, uploads from the tab, and offers a new version and the PDF but no duplicate", () => {
+    const upload = vi.fn();
+    const newVersion = vi.fn();
+    const download = vi.fn();
+    const documents = source({
+      entries: [opord],
+      action: { icon: "upload", label: "Upload document", onClick: upload },
+      menu: (entry) => [
+        { icon: "upload", title: "New version…", onSelect: () => newVersion(entry) },
+        { icon: "download", title: "Download PDF", onSelect: () => download(entry) },
+      ],
+      duplicable: false,
+    });
+    show({ documents }, { initialTab: "documents" });
+    expect(screen.getByText("OPORD 24-03")).toBeInTheDocument();
+    expect(screen.getByText(/14 pages · from Word/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Upload document" }));
+    expect(upload).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /More actions for OPORD 24-03/ }));
+    const titles = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(titles.some((t) => t.includes("Duplicate"))).toBe(false);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New version…" }));
+    expect(newVersion).toHaveBeenCalledWith(opord);
+  });
+
+  it("says what to do when there are none yet", () => {
+    show({ documents: source() }, { initialTab: "documents" });
+    expect(screen.getByText(/No documents yet\. Upload an OPORD or any other paper/)).toBeInTheDocument();
+  });
 });

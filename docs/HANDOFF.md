@@ -5,6 +5,34 @@ rules that bit once, what cannot be verified without a device); this file is the
 Read both, then `docs/NATIVE_APPS_PLAN.md` for the plan and its phases. Refresh this file in the same commit as any change
 that moves the "where things stand" or "next" sections.
 
+**Documents (2026-11-25, `docs/DOCUMENTS.md`, D3, on `feat/documents-android`, on top of D1's server and D2's web).** The Library's *Documents* tab, the Pack panel's *Documents* group, Import's *Document* and a PDF or Office file shared to the app (through the one import review), and the viewer: a page over the frame on the platform's `PdfRenderer`, with *Find* over the server's page text, *Share PDF*, *Save to device* and *Keep on this device* (AGENTS.md §17, *Documents*). Documents are changed online, never queued; their PDFs are kept on the device by hash, checked before they are kept, and cleared at sign-out. Database version 6 forgets the sync cursor once. Every test, lint and the debug build pass; none of it has run on a device. **To try first on a device:** a PDF and a Word file uploaded from the Library and opened (pages, zoom, *Find*, night mode), the same document opened on a second device and on the web, a new version uploaded while it is open on the other device, a document uploaded into a pack and read by a member without the `documents` feature, and a large PDF (a few hundred pages) scrolled end to end to watch memory. **Needs the server of D1 live, Gotenberg ≥ 8.34.0 for Office files, and `documents` ticked for the testers.**
+
+**Backstops, FLOTs and phase lines (2026-11-22, on `claude/android-phase-lines-backstops-5cbf8a`).** The web's three lines drawn across the map are on Android: ported to
+core-planning and held to the web's fixtures, drawn on the 2D map in the web's look, held, dragged (a backstop's arrow whole or by its tip, a line's points), and started from
+the LZ/PZ panel's tools and the tool rail (a backstop), the Routes panel's foot (FLOT, phase line) and the map's long press (*Draw a line here*). FLOTs and phase lines are kept
+as the web keeps them, in control measures of their own beside the route sets, with a card in the Routes panel; in a pack they are its control measures item, and a backstop's
+arrow goes whole (AGENTS.md §17, *Backstops, FLOTs and phase lines*). The port found that Android never sent a change to a route set's own lines into a pack
+(`RoutePackKind.docOf`), fixed with it. Every test and lint pass; none of it has run on a device. **To try first on a device:** a backstop drawn on an analysed LZ/PZ, its arrow
+dragged and aimed back at the target; a FLOT and a phase line drawn, flipped and renamed, the app closed and opened; and the same in a pack on two devices and the web.
+
+**Threats' rings and masks by default, glass, and pages in cards (2026-11-22, the same branch).** The owner's requests: a threat's terrain mask is worked out by itself for
+each threat on the map (one at a time, once the threats are still), its rings and mask are both drawn unless turned off on the device from the threat's bar (*Range rings*,
+*Terrain mask*), the control measures card offers *Add to Mission Pack…*, the LZ/PZ's plan and a threat's form are cards that fold with compact figures, and the panel and the
+bars over the map are slightly see-through glass (AGENTS.md §17, *Threats*, *Glass, and long pages in cards*). **To try first on a device:** a `.ths` of several threats
+brought in (each mask comes, one after another), a threat dragged (asked for once, after), its rings and mask switched off and on from its bar; the panel raised to full height
+over satellite and the VFR chart, read in sunlight; the Import menu opened on an Android 12+ phone, to see whether the map behind it blurs.
+
+**Threats saved (2026-11-08, `docs/ANDROID_SCREENS_PLAN.md`, *T*).** On `feat/android-saved-threats`: threats are named sets in the Library, autosaved and synced, several open at once, their terrain masks with them, there
+again after a sign-out or a restart (AGENTS.md §17, *Threats*; database version 5 forgets the sync cursor once). A picture on the device from before becomes a set at that account's first launch after the update. An account without `threats` or `cloud_save` keeps the
+sealed file as before. **To try first on a device:** a threat added, the app closed and opened, signed out and in; then the same set on a second device and on the web.
+
+**Threats in mission packs (2026-11-09, on `feat/pack-threats`).** A set of threats is a pack item of kind `threatset`, on the server, the web and Android: `PackThreats` and `ThreatPackKind` in core-missionpacks, `PackThreatSync` and `ThreatStore`'s pack mode in core-data, the Pack panel's Threats group, and the Threats panel and the import review while a pack is open (AGENTS.md §17, *Threats*, *In a mission pack*). Every test, lint and the debug build pass; none of it has run on a device. **To try first on a device:** a set copied into a pack, one threat moved on one device and seen on another and on the web; the same pack finished while a threat is being dragged; and leaving the pack to see the person's own sets come back. **The server of PR 163 must be live before an Android build with this reaches anyone.**
+
+**The VFR map from the FAA's own charts (2026-11-08, `docs/VFR_CHARTS.md`, C4).** Android draws the server's chart tiles where `/api/config` names a build, ArcGIS elsewhere, with the charts named above the readout (AGENTS.md §17, *The VFR charts*).
+
+**The VFR map from the FAA's own charts (2026-11-09, `docs/VFR_CHARTS.md`, C4 built, C5 rehearsed; what is left is the owner's run on production, its steps in §9 there).** Android draws the server's chart tiles where `/api/config` names a build, ArcGIS elsewhere, with the charts named above the readout (AGENTS.md §17, *The VFR charts*).
+**To try first on a device:** against a server with a live build, open the VFR map over CONUS and then Hawaii; take the build away (roll back on the Data tab) and see the map follow within a minute of a tile failing. No device has run it.
+
 **3D streamed from USGS (2026-10-26, `docs/DATA_ADMIN_AND_PREBUILT_3D_PLAN.md`).** Phase 0 is built: new tileset keys are an HMAC under
 `LIDAR_KEY_SECRET` (the same value on the API, staging's API and the build service, or they refuse to start), the tileset list is admins' only and a
 tileset's `area.json` is never served. Android's calls are unchanged (one test's recorded key moved). Phase 1 (streaming) is built for the backend and the web
@@ -663,9 +691,8 @@ set it to an Android version.
 Full list in AGENTS.md; the ones that matter most for a fresh agent:
 
 - **Unclassified only.** The mission brief's handbook is CUI-marked: never commit it or send it to a service; the templates carry its item lists
-  and standard values in the app's own words, by the owner's leave (2026-10-16). Threats are never synced or persisted server-side; on the device they
-  live in memory plus a sealed no-backup file, wiped at sign-out. **The only Android threat network call is the terrain mask, made
-  when the person presses its button**: do not add another, or make this one on its own, without the person asking for it.
+  and standard values in the app's own words, by the owner's leave (2026-10-16). Threats are saved and synced as sets in the Library (AGENTS.md §17, *Threats*); an account without
+  `cloud_save` keeps them in memory plus a sealed no-backup file, wiped at sign-out. **The viewshed is asked for only when the person presses its button**: do not make it run on its own.
 - **Agents do not deploy.** Never push `main`, run `fly deploy`, or trigger production. No new major dependency without asking.
 - **The web is the reference; `contracts/` fixtures are the contract.** Never hand-edit a fixture; change the web (or backend)
   first, regenerate, review the diff, then follow in the clients.

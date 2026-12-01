@@ -12,12 +12,15 @@ class LibraryTabsTest {
         assertEquals(LibraryTab.LZ, libraryTabFor(Panel.Lz))
         assertEquals(LibraryTab.ROUTES, libraryTabFor(Panel.Routes))
         assertEquals(LibraryTab.POINTS, libraryTabFor(Panel.Imports))
-        assertEquals(LibraryTab.LZ, libraryTabFor(Panel.Threats))                                  // threats are not saved yet (step T)
+        assertEquals(LibraryTab.THREATS, libraryTabFor(Panel.Threats, threatsSaved = true))
+        assertEquals(LibraryTab.LZ, libraryTabFor(Panel.Threats))                                  // an account that cannot save threats has no tab of them
     }
 
     @Test
     fun `an account has the tabs of the panels it is offered`() {
-        assertEquals(LibraryTab.entries, libraryTabsFor(Panel.entries))
+        assertEquals(LibraryTab.entries, libraryTabsFor(Panel.entries, threatsSaved = true, documents = true))
+        assertEquals(LibraryTab.entries - LibraryTab.THREATS - LibraryTab.DOCUMENTS, libraryTabsFor(Panel.entries))
         assertEquals(listOf(LibraryTab.LZ, LibraryTab.POINTS), libraryTabsFor(listOf(Panel.Lz, Panel.Threats, Panel.Imports)))
+        assertEquals(listOf(LibraryTab.DOCUMENTS), libraryTabsFor(emptyList(), documents = true))       // documents are a feature of their own, not a panel's
     }
 }

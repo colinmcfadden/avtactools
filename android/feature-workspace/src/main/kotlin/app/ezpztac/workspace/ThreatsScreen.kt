@@ -44,8 +44,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +81,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.ezpztac.data.ThreatSetStanding
 import app.ezpztac.designsystem.Banner
 import app.ezpztac.designsystem.BannerKind
 import app.ezpztac.designsystem.EzpzIcons
@@ -86,6 +90,7 @@ import app.ezpztac.designsystem.EzpzTextField
 import app.ezpztac.designsystem.EzpzTheme
 import app.ezpztac.designsystem.PillButton
 import app.ezpztac.designsystem.PillStyle
+import app.ezpztac.designsystem.SectionCard
 import app.ezpztac.designsystem.SectionLabel
 import app.ezpztac.designsystem.StateChip
 import app.ezpztac.designsystem.StatusTone
@@ -124,6 +129,10 @@ class ThreatsActions(
     val showMask: (String) -> Unit = {},
     val hideMask: (String) -> Unit = {},
     val removeAll: () -> Unit = {},
+    val useSet: (String) -> Unit = {},
+    val renameSet: (String, String) -> Unit = { _, _ -> },
+    val closeSet: (String) -> Unit = {},
+    val browseLibrary: () -> Unit = {},
     val dismissError: () -> Unit = {},
     val dismissNote: () -> Unit = {},
 )
@@ -139,6 +148,7 @@ fun ThreatsHost(
     crosshair: LatLon?,
     modifier: Modifier = Modifier,
     crosshairGrid: String? = null,
+    onBrowseLibrary: () -> Unit = {},
     viewModel: ThreatsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -150,42 +160,66 @@ fun ThreatsHost(
         select = viewModel::select, toggleVisible = viewModel::toggleVisible, remove = viewModel::remove, removeEditing = viewModel::removeEditing,
         formNudge = viewModel::formNudge, formToCrosshair = { viewModel.formToCrosshair(crosshair) }, formToText = viewModel::formToText,
         showMask = viewModel::showMask, hideMask = viewModel::hideMask, removeAll = viewModel::removeAll, dismissError = viewModel::dismissError,
-        dismissNote = viewModel::dismissNote,
+        dismissNote = viewModel::dismissNote, useSet = viewModel::useSet, renameSet = viewModel::renameSet, closeSet = viewModel::closeSet, browseLibrary = onBrowseLibrary,
     )
     ThreatsContent(state, actions, modifier, crosshairGrid)
-    state.editing?.let { ThreatFormDialog(it, actions, crosshairGrid) }
+    state.editing?.let { ThreatFormDialog(it, actions, crosshairGrid, saves = state.saves && state.pack == null, packName = state.pack?.name) }
 }
 
 // -- The panel ----------------------------------------------------------------------------------------------------------------------
 
 /**
  * The Threats panel (the design's): where threats are kept, *Add threat* at the crosshair and *Import .ths*, the threats on the map with their reach and terrain
- * mask, each hidden, changed or removed from its row, the `.ths` for AMPS, and *Remove all*, asked about first.
+ * mask, by the saved set each is in, each hidden, changed or removed from its row, the `.ths` for AMPS, and *Remove all*, asked about first.
  */
 @Composable
 fun ThreatsContent(state: ThreatsUiState, actions: ThreatsActions, modifier: Modifier = Modifier, crosshairGrid: String? = null) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by rememberSaveable { mutableStateOf<String?>(null) }
+    var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
-        KeptNotice()
-        Row(Modifier.padding(top = Tokens.Spacing.xs.dp), horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
-            PillButton("Add threat", onClick = actions.beginAdd, icon = EzpzIcons.addLocationAlt, modifier = Modifier.weight(1f))
-            PillButton("Import .ths", onClick = actions.importFile, icon = EzpzIcons.fileOpen, style = PillStyle.Tonal, modifier = Modifier.weight(1f))
+        val pack = state.pack
+        val locked = pack?.locked != null
+        when {
+            pack != null -> PackLine(pack)
+            state.saves -> SavedLine(actions.browseLibrary)
+            else -> KeptNotice()
         }
-        Text(
-            if (crosshairGrid != null) "Add threat puts one at the crosshair, $crosshairGrid." else "Add threat puts one at the crosshair.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (!locked) {
+            Row(Modifier.padding(top = Tokens.Spacing.xs.dp), horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
+                PillButton("Add threat", onClick = actions.beginAdd, icon = EzpzIcons.addLocationAlt, modifier = Modifier.weight(1f))
+                PillButton("Import .ths", onClick = actions.importFile, icon = EzpzIcons.fileOpen, style = PillStyle.Tonal, modifier = Modifier.weight(1f))
+            }
+            Text(
+                if (crosshairGrid != null) "Add threat puts one at the crosshair, $crosshairGrid." else "Add threat puts one at the crosshair.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         state.error?.let { Banner(it, BannerKind.Error, actionLabel = "Dismiss", onAction = actions.dismissError) }
         state.note?.let { Banner(it, BannerKind.Info, actionLabel = "Dismiss", onAction = actions.dismissNote) }
         if (state.threats.isEmpty()) {
             Text(
-                "No threats on the map. Add one at the crosshair, or import an AMPS .ths file.",
+                when {
+                    locked -> "No threats on the map."
+                    pack != null -> "No threats on the map. Add one at the crosshair, or import an AMPS .ths file, and it is added to the pack."
+                    state.saves -> "No threats on the map. Add one at the crosshair, import an AMPS .ths file, or open a set from your Library."
+                    else -> "No threats on the map. Add one at the crosshair, or import an AMPS .ths file."
+                },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Tokens.Spacing.sm.dp),
             )
-        } else {
+        }
+        if (state.sets.isNotEmpty()) {
+            state.sets.forEach { set ->
+                key(set.id) {
+                    ThreatSetHeader(set, offerUse = state.sets.size > 1 && !locked, actions, onRename = { renaming = set.id }, inPack = pack != null, locked = locked)
+                    set.rows.forEach { row -> key(row.id) { ThreatRow(row, actions, onRemove = { confirmRemove = row.id }, locked = locked) } }
+                }
+            }
+        } else if (state.threats.isNotEmpty()) {
             SectionLabel("On the map · ${state.threats.size}", Modifier.padding(top = Tokens.Spacing.sm.dp))
-            state.threats.forEach { row -> ThreatRow(row, actions, onRemove = { confirmRemove = row.id }) }
+            state.threats.forEach { row -> ThreatRow(row, actions, onRemove = { confirmRemove = row.id }, locked = locked) }
+        }
+        if (state.threats.isNotEmpty()) {
             SectionLabel("Export", Modifier.padding(top = Tokens.Spacing.sm.dp))
             PillButton(
                 if (state.exporting) "Building .ths…" else ".ths for AMPS", onClick = actions.export, icon = EzpzIcons.share, style = PillStyle.Tonal,
@@ -194,23 +228,36 @@ fun ThreatsContent(state: ThreatsUiState, actions: ThreatsActions, modifier: Mod
             Row(Modifier.padding(top = Tokens.Spacing.xs.dp), horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
                 Icon(painterResource(EzpzIcons.info), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Text(
-                    "The .ths file is built on this device. Showing a terrain mask sends a threat's position and radars to the server once. Nothing is kept.",
+                    when {
+                        pack != null -> "The .ths file is built on this device. A terrain mask is worked out by the server and stays on this device."
+                        state.saves -> "The .ths file is built on this device. A terrain mask is worked out by the server and saved with its threat."
+                        else -> "The .ths file is built on this device. Showing a terrain mask sends a threat's position and radars to the server once. Nothing is kept."
+                    },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Box(Modifier.fillMaxWidth().padding(top = Tokens.Spacing.sm.dp), contentAlignment = Alignment.Center) {
-                TextButton(onClick = { confirmClear = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                    Icon(painterResource(EzpzIcons.deleteSweep), contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(Tokens.Spacing.sm.dp))
-                    Text("Remove all threats")
+            if (!locked) {
+                Box(Modifier.fillMaxWidth().padding(top = Tokens.Spacing.sm.dp), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = { confirmClear = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Icon(painterResource(EzpzIcons.deleteSweep), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(Tokens.Spacing.sm.dp))
+                        Text("Remove all threats")
+                    }
                 }
             }
         }
     }
+    if (confirmClear && state.pack?.locked != null) confirmClear = false
+    if (confirmRemove != null && state.pack?.locked != null) confirmRemove = null
+    if (renaming != null && state.pack?.locked != null) renaming = null
     if (confirmClear) {
         ConfirmDialog(
             title = "Remove all threats?",
-            text = "${countOf(state.threats.size, "threat")} ${if (state.threats.size == 1) "comes" else "come"} off the map. They are not saved anywhere else, so they cannot be brought back.",
+            text = when {
+                state.pack != null -> "${countOf(state.threats.size, "threat")} ${if (state.threats.size == 1) "comes" else "come"} off the map and out of ${state.pack.name}, for everyone. The sets stay, empty."
+                state.saves -> "${countOf(state.threats.size, "threat")} ${if (state.threats.size == 1) "comes" else "come"} off the map and out of the sets open now, which stay in your Library with nothing in them. This cannot be undone."
+                else -> "${countOf(state.threats.size, "threat")} ${if (state.threats.size == 1) "comes" else "come"} off the map. They are not saved anywhere else, so they cannot be brought back."
+            },
             confirm = "Remove all",
             onConfirm = { confirmClear = false; actions.removeAll() },
             onCancel = { confirmClear = false },
@@ -223,16 +270,108 @@ fun ThreatsContent(state: ThreatsUiState, actions: ThreatsActions, modifier: Mod
         } else {
             ConfirmDialog(
                 title = "Remove ${row.name}?",
-                text = "It comes off the map. It is not saved anywhere else, so it cannot be brought back.",
+                text = when {
+                    state.pack != null -> "It comes off the map and out of ${state.pack.name}, for everyone."
+                    state.saves -> "It comes off the map and out of its set. This cannot be undone."
+                    else -> "It comes off the map. It is not saved anywhere else, so it cannot be brought back."
+                },
                 confirm = "Remove",
                 onConfirm = { confirmRemove = null; actions.remove(id) },
                 onCancel = { confirmRemove = null },
             )
         }
     }
+    renaming?.let { id ->
+        val set = state.sets.firstOrNull { it.id == id }
+        if (set == null) {
+            renaming = null
+        } else {
+            RenameSetDialog(set.name, onRename = { name -> renaming = null; actions.renameSet(id, name) }, onCancel = { renaming = null })
+        }
+    }
 }
 
-/** Where the threats are kept, said first (the design's notice, with the owner's decision of 2026-10-12: no expiry until they are saved with the account, step *T*). */
+/** Where saved threats are kept, said once, with the way to the rest of them. */
+@Composable
+private fun SavedLine(onBrowse: () -> Unit) {
+    SideBySide(
+        minFlexible = 168.dp, gap = Tokens.Spacing.sm.dp, flexibleFirst = true, modifier = Modifier.fillMaxWidth(),
+        fixed = { TextButton(onClick = onBrowse, modifier = Modifier.heightIn(min = 48.dp)) { Text("Browse all") } },
+    ) {
+        Text("Saved to your Library as you work, and here again when you sign back in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Whose these threats are while a Mission Pack is open, the web's words, said once at the top of the panel. */
+@Composable
+private fun PackLine(pack: ThreatsPackUi) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("In ${pack.name}.") }
+            append(if (pack.locked != null) " This pack is read-only, so these threats can be looked at and exported, not changed." else " Everyone in the pack sees these threats and can change them.")
+            append(" Hiding one, and its terrain mask, stay on your device.")
+        },
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** A saved set's line above its threats: its name, how it stands against the Library, and its menu. In a pack it goes nowhere near the Library, so nothing is said of that. */
+@Composable
+private fun ThreatSetHeader(set: ThreatSetUi, offerUse: Boolean, actions: ThreatsActions, onRename: () -> Unit, inPack: Boolean = false, locked: Boolean = false) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = Tokens.Spacing.sm.dp)) {
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${set.name} · ${set.rows.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (!inPack) {
+                when (set.standing) {
+                    ThreatSetStanding.SAVED -> Unit                                              // what is true of nearly every set: said only when it is not
+                    ThreatSetStanding.SAVING -> StateChip("Saving", StatusTone.Neutral, Modifier.padding(start = Tokens.Spacing.sm.dp))
+                    ThreatSetStanding.NOT_SAVED -> StateChip("Not saved", StatusTone.Error, Modifier.padding(start = Tokens.Spacing.sm.dp))
+                }
+            }
+            Box {
+                RowIcon(EzpzIcons.moreVert, "More for ${set.name}") { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (offerUse && !set.active) DropdownMenuItem(text = { Text("Put new threats here") }, onClick = { menu = false; actions.useSet(set.id) })
+                    if (!locked) DropdownMenuItem(text = { Text("Rename…") }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text(if (inPack) "Close here" else "Close") }, onClick = { menu = false; actions.closeSet(set.id) })
+                }
+            }
+        }
+        if (offerUse && set.active) Text("New threats go here", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (set.standing == ThreatSetStanding.NOT_SAVED && !inPack) {
+            Text("This set could not be saved. It stays here and is tried again with your next change.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        if (set.rows.isEmpty()) Text("No threats in this set.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun RenameSetDialog(name: String, onRename: (String) -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Rename this set") },
+        text = { RenameSetContent(name, onRename) },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
+}
+
+/** The dialog's content, on its own: a text field in a dialog window never settles under the test harness. A name with nothing in it cannot be given. */
+@Composable
+internal fun RenameSetContent(name: String, onRename: (String) -> Unit) {
+    var typed by rememberSaveable { mutableStateOf(name) }
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.md.dp)) {
+        EzpzTextField(typed, { typed = it }, "Name", capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done, onImeAction = { if (typed.isNotBlank()) onRename(typed) })
+        PillButton("Rename", onClick = { onRename(typed) }, enabled = typed.isNotBlank(), modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** Where the threats are kept for an account that cannot save them, said first (the design's notice). */
 @Composable
 private fun KeptNotice() {
     val warning = EzpzTheme.status.warning
@@ -271,7 +410,7 @@ internal fun ConfirmDialog(title: String, text: String, confirm: String, onConfi
  * held bar has the rest), if it is shown.
  */
 @Composable
-private fun ThreatRow(row: ThreatRowUi, actions: ThreatsActions, onRemove: () -> Unit) {
+private fun ThreatRow(row: ThreatRowUi, actions: ThreatsActions, onRemove: () -> Unit, locked: Boolean = false) {
     val dim = if (row.visible) Modifier else Modifier.alpha(0.6f)
     Column(
         Modifier.fillMaxWidth().heightIn(min = 72.dp)
@@ -290,11 +429,24 @@ private fun ThreatRow(row: ThreatRowUi, actions: ThreatsActions, onRemove: () ->
             }
             // The buttons side by side, as the design draws them: 48 dp each, no gap between.
             RowIcon(if (row.visible) EzpzIcons.visibility else EzpzIcons.visibilityOff, if (row.visible) "Hide ${row.name}" else "Show ${row.name}") { actions.toggleVisible(row.id) }
-            RowIcon(EzpzIcons.edit, "Edit ${row.name}") { actions.beginEdit(row.id) }
-            RowIcon(EzpzIcons.delete, "Remove ${row.name}", onClick = onRemove)
+            if (!locked) {
+                RowIcon(EzpzIcons.edit, "Edit ${row.name}") { actions.beginEdit(row.id) }
+                RowIcon(EzpzIcons.delete, "Remove ${row.name}", onClick = onRemove)
+            }
         }
         // Under the name, with the row's width to itself: beside three buttons on a 360 dp phone with large text it would lose its words.
         MaskChip(row.mask, dim.padding(start = 52.dp, top = 6.dp))
+        // A read-only pack's threat has no form to ask for its mask in; the mask is this person's own, so it is asked for here.
+        if (locked && row.visible) MaskAction(row, actions, Modifier.padding(start = 52.dp))
+    }
+}
+
+@Composable
+private fun MaskAction(row: ThreatRowUi, actions: ThreatsActions, modifier: Modifier = Modifier) {
+    when (row.mask) {
+        ThreatMaskUi.Status.WORKING -> Unit
+        ThreatMaskUi.Status.OFF, ThreatMaskUi.Status.FAILED, ThreatMaskUi.Status.HIDDEN -> TextAction("Show terrain mask", onClick = { actions.showMask(row.id) }, modifier = modifier)
+        else -> TextAction("Hide mask", onClick = { actions.hideMask(row.id) }, modifier = modifier)
     }
 }
 
@@ -308,6 +460,7 @@ private fun MaskChip(status: ThreatMaskUi.Status, modifier: Modifier = Modifier)
         ThreatMaskUi.Status.OUT_OF_DATE -> StateChip("Mask out of date", StatusTone.Warning, modifier)
         ThreatMaskUi.Status.NOTHING_VISIBLE -> StateChip("Mask: nothing in sight", StatusTone.Neutral, modifier)
         ThreatMaskUi.Status.OFF -> StateChip("Rings only", StatusTone.Neutral, modifier)
+        ThreatMaskUi.Status.HIDDEN -> StateChip("Mask off", StatusTone.Neutral, modifier)
     }
 }
 
@@ -341,11 +494,11 @@ private fun ThreatSymbol(sidc: String) {
  * moved, since Save is the only way it is kept.
  */
 @Composable
-fun ThreatFormDialog(editing: ThreatEditUi, actions: ThreatsActions, crosshairGrid: String?) {
+fun ThreatFormDialog(editing: ThreatEditUi, actions: ThreatsActions, crosshairGrid: String?, saves: Boolean = false, packName: String? = null) {
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
     val leave: () -> Unit = { if (editing.changed) confirmLeave = true else actions.cancelEdit() }
     Dialog(onDismissRequest = leave, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        ThreatFormContent(editing, actions, crosshairGrid, onClose = leave)
+        ThreatFormContent(editing, actions, crosshairGrid, onClose = leave, saves = saves, packName = packName)
     }
     if (confirmLeave) {
         AlertDialog(
@@ -365,7 +518,7 @@ fun ThreatFormDialog(editing: ThreatEditUi, actions: ThreatsActions, crosshairGr
  * scrolled.
  */
 @Composable
-fun ThreatFormContent(editing: ThreatEditUi, actions: ThreatsActions, crosshairGrid: String?, modifier: Modifier = Modifier, onClose: () -> Unit = actions.cancelEdit) {
+fun ThreatFormContent(editing: ThreatEditUi, actions: ThreatsActions, crosshairGrid: String?, modifier: Modifier = Modifier, onClose: () -> Unit = actions.cancelEdit, saves: Boolean = false, packName: String? = null) {
     val draft = editing.draft
     val title = if (editing.isNew) "Add threat" else "Edit threat"
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
@@ -383,39 +536,44 @@ fun ThreatFormContent(editing: ThreatEditUi, actions: ThreatsActions, crosshairG
                     .padding(start = Tokens.Spacing.lg.dp, end = Tokens.Spacing.lg.dp, bottom = Tokens.Spacing.xl.dp),
                 verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.md.dp),
             ) {
-                FormSection("What it is")
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.md.dp)) {
-                    ThreatSymbol(draft.milstdId)
-                    Column(Modifier.weight(1f)) {
-                        Text(SymbolPresets.threats.firstOrNull { it.sidc == draft.milstdId }?.label ?: "Custom symbol", style = MaterialTheme.typography.bodyLarge)
-                        PresetChooser { actions.updateDraft(draft.copy(milstdId = it)) }
+                // Each part a card of its own that folds (the owner's request of 2026-11-22: a long form where it was hard to see where one was), all open to start.
+                val fold = "threat-form:${editing.id ?: "new"}"
+                SectionCard("What it is", icon = EzpzIcons.crisisAlert, summary = draft.name.ifBlank { null }, foldKey = "$fold:what") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.md.dp)) {
+                        ThreatSymbol(draft.milstdId)
+                        Column(Modifier.weight(1f)) {
+                            Text(SymbolPresets.threats.firstOrNull { it.sidc == draft.milstdId }?.label ?: "Custom symbol", style = MaterialTheme.typography.bodyLarge)
+                            PresetChooser { actions.updateDraft(draft.copy(milstdId = it)) }
+                        }
                     }
+                    EzpzTextField(draft.name, { actions.updateDraft(draft.copy(name = it)) }, "Name")
+                    EzpzTextField(draft.milstdId, { actions.updateDraft(draft.copy(milstdId = it.uppercase())) }, "MIL-STD symbol ID", capitalization = KeyboardCapitalization.Characters)
+                    EzpzTextField(draft.source, { actions.updateDraft(draft.copy(source = it)) }, "Source")
+                    EzpzTextField(draft.information, { actions.updateDraft(draft.copy(information = it)) }, "Information", singleLine = false)
                 }
-                EzpzTextField(draft.name, { actions.updateDraft(draft.copy(name = it)) }, "Name")
-                EzpzTextField(draft.milstdId, { actions.updateDraft(draft.copy(milstdId = it.uppercase())) }, "MIL-STD symbol ID", capitalization = KeyboardCapitalization.Characters)
-                EzpzTextField(draft.source, { actions.updateDraft(draft.copy(source = it)) }, "Source")
-                EzpzTextField(draft.information, { actions.updateDraft(draft.copy(information = it)) }, "Information", singleLine = false)
 
-                FormSection("Where it is")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        editing.grid, style = EzpzText.grid.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize), modifier = Modifier.weight(1f)
-                            .semantics { contentDescription = "Threat position ${editing.grid}" },
-                    )
-                    TextButton(
-                        onClick = { moving = !moving },
-                        modifier = Modifier.semantics { contentDescription = if (moving) "Hide the controls to move this threat" else "Show controls to move this threat" },
-                    ) { Text(if (moving) "Done moving" else "Move") }
+                SectionCard("Where it is", icon = EzpzIcons.pinDrop, summary = editing.grid, foldKey = "$fold:where") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            editing.grid, style = EzpzText.grid.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize), modifier = Modifier.weight(1f)
+                                .semantics { contentDescription = "Threat position ${editing.grid}" },
+                        )
+                        TextButton(
+                            onClick = { moving = !moving },
+                            modifier = Modifier.semantics { contentDescription = if (moving) "Hide the controls to move this threat" else "Show controls to move this threat" },
+                        ) { Text(if (moving) "Done moving" else "Move") }
+                    }
+                    if (moving) FormPosition(actions, crosshairGrid)
                 }
-                if (moving) FormPosition(actions, crosshairGrid)
 
                 draft.radars.forEachIndexed { index, radar ->
-                    RadarEditor(radar) { changed -> actions.updateDraft(draft.copy(radars = draft.radars.mapIndexed { i, old -> if (i == index) changed else old })) }
+                    RadarEditor(radar, "$fold:radar$index") { changed -> actions.updateDraft(draft.copy(radars = draft.radars.mapIndexed { i, old -> if (i == index) changed else old })) }
                 }
 
                 editing.mask?.let { mask ->
-                    FormSection("Terrain mask")
-                    TerrainMask(editing.id.orEmpty(), mask, actions)
+                    SectionCard("Terrain mask", icon = EzpzIcons.landscape, summary = maskSummary(mask), foldKey = "$fold:mask") {
+                        TerrainMask(editing.id.orEmpty(), mask, actions, saves)
+                    }
                 }
                 if (!editing.isNew) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -431,7 +589,11 @@ fun ThreatFormContent(editing: ThreatEditUi, actions: ThreatsActions, crosshairG
     if (confirmRemove) {
         ConfirmDialog(
             title = "Remove ${editing.startedDraft.name.ifBlank { "this threat" }}?",
-            text = "It comes off the map. It is not saved anywhere else, so it cannot be brought back.",
+            text = when {
+                packName != null -> "It comes off the map and out of $packName, for everyone."
+                saves -> "It comes off the map and out of its set. This cannot be undone."
+                else -> "It comes off the map. It cannot be brought back."
+            },
             confirm = "Remove",
             onConfirm = { confirmRemove = false; actions.removeEditing() },
             onCancel = { confirmRemove = false },
@@ -439,9 +601,15 @@ fun ThreatFormContent(editing: ThreatEditUi, actions: ThreatsActions, crosshairG
     }
 }
 
-@Composable
-private fun FormSection(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = EzpzTheme.status.accent, modifier = Modifier.padding(top = Tokens.Spacing.sm.dp).semantics { heading() })
+/** What the terrain mask's card says while folded. */
+internal fun maskSummary(mask: ThreatMaskUi): String = when (mask.status) {
+    ThreatMaskUi.Status.OFF -> "Not worked out"
+    ThreatMaskUi.Status.WORKING -> "Working out the mask…"
+    ThreatMaskUi.Status.SHOWING -> "Shown on the map"
+    ThreatMaskUi.Status.OUT_OF_DATE -> "Out of date"
+    ThreatMaskUi.Status.NOTHING_VISIBLE -> "Sees nothing over the terrain"
+    ThreatMaskUi.Status.FAILED -> "Could not be worked out"
+    ThreatMaskUi.Status.HIDDEN -> "Mask off"
 }
 
 /**
@@ -483,18 +651,18 @@ private fun PresetChooser(onChoose: (String) -> Unit) {
 }
 
 @Composable
-private fun RadarEditor(radar: RadarDraft, onChange: (RadarDraft) -> Unit) {
+private fun RadarEditor(radar: RadarDraft, foldKey: String, onChange: (RadarDraft) -> Unit) {
     val label = radar.label
-    Surface(shape = RoundedCornerShape(Tokens.Radius.lg.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(Tokens.Spacing.lg.dp), verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
-            Text("$label radar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    val summary = "${radar.rangeNmi.ifBlank { "--" }} nmi · antenna ${radar.antennaHeightFt.ifBlank { "--" }} ft ${if (radar.aglNotMsl) "AGL" else "MSL"}"
+    SectionCard("$label radar", icon = EzpzIcons.adjust, summary = summary, foldKey = foldKey) {
+        Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
                 EzpzTextField(radar.rangeNmi, { onChange(radar.copy(rangeNmi = it)) }, "Range (nmi)", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
                 EzpzTextField(radar.antennaHeightFt, { onChange(radar.copy(antennaHeightFt = it)) }, "Antenna (ft)", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
             }
             ToggleRow("Antenna height is AGL", radar.aglNotMsl) { onChange(radar.copy(aglNotMsl = it)) }
             ToggleRow("Show the range ring", radar.showRangeRings) { onChange(radar.copy(showRangeRings = it)) }
-            ToggleRow("Show the terrain mask when it is worked out", radar.showMask) { onChange(radar.copy(showMask = it)) }
+            ToggleRow("Show the terrain mask", radar.showMask) { onChange(radar.copy(showMask = it)) }
             Text("Aircraft altitude bands", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             radar.bandAltitudesFt.forEachIndexed { index, altitude ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
@@ -526,15 +694,16 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 /**
- * The terrain mask of a threat on the map: where its radars can see over the terrain, as the web draws it. It is worked out by the server, so it is asked for with
- * a button and the form says what is sent. It is worked out for the threat as it is on the map (what Save has kept), not as it is being typed.
+ * The terrain mask of a threat on the map: where its radars can see over the terrain, as the web draws it. It is worked out by the server, by itself for each threat
+ * on the map ([app.ezpztac.data.ThreatMasks]), and the form says what is sent; shown and hidden here on this device. It is worked out for the threat as it is on the
+ * map (what Save has kept), not as it is being typed.
  */
 @Composable
-private fun TerrainMask(id: String, mask: ThreatMaskUi, actions: ThreatsActions) {
+private fun TerrainMask(id: String, mask: ThreatMaskUi, actions: ThreatsActions, saves: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
         when (mask.status) {
-            ThreatMaskUi.Status.OFF, ThreatMaskUi.Status.FAILED -> {
-                mask.message?.let { Banner(it, BannerKind.Warning) }
+            ThreatMaskUi.Status.OFF, ThreatMaskUi.Status.FAILED, ThreatMaskUi.Status.HIDDEN -> {
+                mask.message?.let { Banner(it, if (mask.status == ThreatMaskUi.Status.HIDDEN) BannerKind.Info else BannerKind.Warning) }
                 PillButton(
                     if (mask.status == ThreatMaskUi.Status.FAILED) "Try the terrain mask again" else "Show terrain mask", onClick = { actions.showMask(id) },
                     icon = EzpzIcons.landscape, style = PillStyle.Tonal,
@@ -557,8 +726,9 @@ private fun TerrainMask(id: String, mask: ThreatMaskUi, actions: ThreatsActions)
             }
         }
         Text(
-            "It is worked out for the threat as it is on the map: save first to include what you changed here. Showing it sends this threat's position and radar settings to the " +
-                "server once. The server keeps nothing.",
+            "It is worked out by itself for each threat on the map, as the threat is there: save to include what you changed here. Working it out sends this threat's position " +
+                "and radar settings to the " +
+                if (saves) "server, and the mask is then saved with the threat in your Library." else "server, which keeps none of it.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

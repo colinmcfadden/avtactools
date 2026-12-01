@@ -5,7 +5,13 @@ import androidx.lifecycle.viewModelScope
 import app.ezpztac.data.ExportResult
 import app.ezpztac.data.ThreatSelection
 import app.ezpztac.data.MaskState
+import app.ezpztac.data.OpenPack
+import app.ezpztac.data.PackFacts
 import app.ezpztac.data.ThreatMasks
+import app.ezpztac.data.ThreatDisplay
+import app.ezpztac.data.InMemoryThreatDisplayStore
+import app.ezpztac.data.ThreatSetStanding
+import app.ezpztac.data.ThreatSetView
 import app.ezpztac.data.ThreatStore
 import app.ezpztac.data.ThreatTransfer
 import app.ezpztac.geo.MgrsConverter
@@ -21,6 +27,9 @@ import app.ezpztac.model.ThreatDraft
 import app.ezpztac.model.ThreatEntry
 import app.ezpztac.model.Units
 import app.ezpztac.planning.GraphicEdits
+import app.ezpztac.sync.ConflictResolver
+import app.ezpztac.sync.RecordKind
+import app.ezpztac.sync.SyncEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -33,7 +42,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,6 +86,9 @@ data class ThreatMaskUi(val status: Status = Status.OFF, val message: String? = 
 
         /** It could not be had. */
         FAILED,
+
+        /** Turned off on this device ([ThreatDisplay]): neither drawn nor asked for. */
+        HIDDEN,
     }
 }
 
@@ -90,6 +104,12 @@ data class HeldThreatUi(
     /** One line for each radar: `Detection · 25 nm · antenna 20 ft AGL · rings on`. */
     val radars: List<String>,
     val mask: ThreatMaskUi = ThreatMaskUi(),
+    /** Whether this device draws its range rings and its terrain mask ([ThreatDisplay]): both, unless the person turned them off. */
+    val ringsOn: Boolean = true,
+    val maskOn: Boolean = true,
+    /** Whether any of its radars has a ring to draw, or a mask to work out: its own settings, which the person's switches cannot add to. */
+    val hasRings: Boolean = true,
+    val wantsMask: Boolean = true,
 )
 
 /**
@@ -114,8 +134,27 @@ data class ThreatEditUi(
     val changed: Boolean get() = at != startedAt || draft != startedDraft
 }
 
+/** A saved set open on the map, and its threats. */
+data class ThreatSetUi(
+    val id: String,
+    val name: String,
+    val standing: ThreatSetStanding,
+    val rows: List<ThreatRowUi>,
+    /** New threats go here. */
+    val active: Boolean,
+)
+
+/** The open Mission Pack, whose sets are the ones on the map. [locked] is why nothing in it can be changed, while it is read-only. */
+data class ThreatsPackUi(val name: String, val locked: String? = null)
+
 data class ThreatsUiState(
     val threats: List<ThreatRowUi> = emptyList(),
+    /** The sets open now, for an account that can save threats. */
+    val sets: List<ThreatSetUi> = emptyList(),
+    /** The threats are saved sets in the person's Library, rather than this device's own picture. */
+    val saves: Boolean = false,
+    /** Set while a Mission Pack is open: the sets here are its, and every member's. */
+    val pack: ThreatsPackUi? = null,
     val held: HeldThreatUi? = null,
     val editing: ThreatEditUi? = null,
     val exporting: Boolean = false,
@@ -124,8 +163,8 @@ data class ThreatsUiState(
 )
 
 /**
- * The Threats panel (docs/native-design: Threats) and its form. The picture is the device's own until threats are saved and shared (`AGENTS.md` §2, step *T*):
- * importing and exporting are explicit file operations, never sync.
+ * The Threats panel (docs/native-design: Threats) and its form, over [ThreatStore]: named sets saved to the person's Library as they work, or, for an account that cannot save
+ * them, the device's own picture. Importing and exporting a `.ths` are explicit file operations.
  */
 @HiltViewModel
 class ThreatsViewModel @Inject constructor(
@@ -133,6 +172,10 @@ class ThreatsViewModel @Inject constructor(
     private val selection: ThreatSelection,
     private val transfer: ThreatTransfer,
     private val masks: ThreatMasks,
+    private val conflicts: ConflictResolver,
+    private val pack: OpenPack = OpenPack.None,
+    /** Which threats' rings and masks this device leaves off. */
+    private val display: ThreatDisplay = ThreatDisplay(InMemoryThreatDisplayStore()),
 ) : ViewModel() {
     private data class Local(
         val editing: ThreatEditUi? = null,
@@ -163,24 +206,58 @@ class ThreatsViewModel @Inject constructor(
                 selection.clear()
             }
         }
+        // The pack turned read-only with a threat's form open: what was typed cannot go anywhere, and a reopen must not bring the form back by itself.
+        viewModelScope.launch {
+            pack.lock.collect { lock ->
+                if (lock != null && local.value.editing != null) {
+                    local.update { it.copy(editing = null) }
+                    _notices.tryEmit("${lock.stopped}: the threat was not changed.")
+                }
+            }
+        }
     }
 
-    val state: StateFlow<ThreatsUiState> = combine(store.entries, selection.held, local, masks.states) { entries, held, local, maskStates ->
+    private class SetsNow(val sets: List<ThreatSetView>, val active: String?, val saves: Boolean, val pack: ThreatsPackUi?)
+
+    private val packNow = pack.glance.map { glance -> glance?.let { ThreatsPackUi(it.name, it.lock?.reason) } }.distinctUntilChanged()
+
+    private val setsNow = combine(store.sets, store.activeSet, store.saves, packNow) { sets, active, saves, inPack -> SetsNow(sets, active, saves, inPack) }
+
+    // Each threat's mask, and what this device leaves off.
+    private class Shown(val masks: Map<String, MaskState>, val ringsOff: Set<String>, val masksOff: Set<String>) {
+        fun mask(id: String): MaskState? = masks[id]
+
+        fun maskOff(id: String) = id in masksOff
+    }
+
+    private val shown = combine(masks.states, display.ringsOff, display.masksOff, ::Shown)
+
+    val state: StateFlow<ThreatsUiState> = combine(store.entries, selection.held, local, shown, setsNow) { entries, held, local, shown, now ->
+        val (sets, active, saves) = Triple(now.sets, now.active, now.saves)
         ThreatsUiState(
-            threats = entries.map { it.toRow(held, maskStates[it.id]) }, held = entries.firstOrNull { it.id == held && it.visible }?.let { heldOf(it, maskStates[it.id]) },
+            threats = entries.map { it.toRow(held, shown) },
+            sets = sets.map { set -> ThreatSetUi(set.id, set.name, set.standing, set.entries.map { it.toRow(held, shown) }, set.id == active) },
+            saves = saves,
+            pack = now.pack,
+            held = entries.firstOrNull { it.id == held && it.visible }?.let { heldOf(it, shown) },
             editing = local.editing?.let { e ->
-                e.copy(grid = gridOf(e.at), mask = e.id?.let { id -> entries.firstOrNull { it.id == id } }?.let { maskOf(it, maskStates[it.id]) })
+                e.copy(grid = gridOf(e.at), mask = e.id?.let { id -> entries.firstOrNull { it.id == id } }?.let { maskOf(it, shown) })
             },
             exporting = local.exporting, error = local.error, note = local.note,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThreatsUiState())
 
+    // Why the threats on the map cannot be changed now: they are a read-only pack's. Read as the person acts, never a step behind.
+    private fun locked(): String? = pack.lockNow()?.reason
+
     fun beginAdd(at: LatLon?) {
+        if (pack.lockNow() != null) return say(PackFacts.NOTHING_NEW)
         if (at == null) return fail("Move the map to where the threat should go first.")
         local.update { it.copy(editing = ThreatEditUi(null, at, ThreatDraft.forNew(store.entries.value.size)), error = null, note = null) }
     }
 
     fun beginEdit(id: String) {
+        locked()?.let { return say(it) }
         val entry = store.entries.value.firstOrNull { it.id == id } ?: return
         if (entry.visible) selection.select(id)                                                   // a hidden threat is never held: the map does not draw it
         local.update { it.copy(editing = ThreatEditUi(id, LatLon(entry.threat.lat, entry.threat.lon), ThreatDraft.of(entry.threat)), error = null, note = null) }
@@ -214,6 +291,7 @@ class ThreatsViewModel @Inject constructor(
     /** Removes the threat the form is for, and closes the form (asked about first, by the screen). */
     fun removeEditing() {
         val id = local.value.editing?.id ?: return
+        if (locked() != null) return cancelEdit()
         remove(id)
         cancelEdit()
     }
@@ -224,6 +302,10 @@ class ThreatsViewModel @Inject constructor(
 
     fun saveEdit() {
         val editing = local.value.editing ?: return
+        locked()?.let {
+            cancelEdit()
+            return say(it)
+        }
         when (val checked = editing.draft.check(editing.at, editing.id?.let { id -> store.entries.value.firstOrNull { it.id == id }?.threat })) {
             is ThreatDraft.Checked.Refused -> local.update { it.copy(editing = it.editing?.copy(error = checked.message)) }       // said in the form, where the person is looking
             is ThreatDraft.Checked.Valid -> {
@@ -258,6 +340,7 @@ class ThreatsViewModel @Inject constructor(
     }
 
     fun moveToCrosshair(id: String, at: LatLon?) {
+        locked()?.let { return fail(it) }
         if (at == null) return fail("Move the map to the new position first.")
         if (store.move(id, at.lat, at.lon)) local.update { it.copy(error = null, note = "Threat moved to the map centre.") }
     }
@@ -266,25 +349,113 @@ class ThreatsViewModel @Inject constructor(
     fun nudge(id: String, northFt: Double, eastFt: Double) = move(id) { at -> GraphicEdits.offset(at, northFt / Units.METERS_TO_FEET, eastFt / Units.METERS_TO_FEET) }
 
     /** Puts a threat at a grid or coordinate the person typed. Null when it is moved, else the words for the field. */
-    fun moveToText(id: String, text: String): String? = when (val place = PlaceSearch.resolve(text)) {
+    fun moveToText(id: String, text: String): String? = locked() ?: when (val place = PlaceSearch.resolve(text)) {
         is PlaceResult.Found -> { move(id) { place.at }; null }
         is PlaceResult.NotUnderstood -> place.message
     }
 
     private fun move(id: String, to: (LatLon) -> LatLon) {
+        if (locked() != null) return
         val entry = store.entries.value.firstOrNull { it.id == id } ?: return
         val moved = to(LatLon(entry.threat.lat, entry.threat.lon))
         store.move(id, moved.lat, moved.lon)
     }
 
-    /** Forgets every threat now, here and in the file (what signing out does too). */
+    /** Takes every threat off the map. Saved sets stay, with nothing in them; a device's own picture goes, here and in its file. */
     fun removeAll() {
+        locked()?.let { return fail(it) }
         selection.clear()
         cancelEdit()
-        store.wipe()
+        store.removeAll()
+    }
+
+    // -- The sets --------------------------------------------------------------------------------------------------------------
+
+    /** New threats go into this set. */
+    fun useSet(id: String) = store.setActive(id)
+
+    /** Names an open set. The screen refuses a blank name. */
+    fun renameSet(id: String, name: String) {
+        locked()?.let { return fail(it) }
+        store.rename(id, name)
+    }
+
+    /** Takes a set off the map, once what was changed is saved. It stays in the Library. */
+    fun closeSet(id: String) {
+        val set = store.sets.value.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            val closed = try {
+                store.close(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (closed) letGoOf(set.entries.map { it.id }) else _notices.tryEmit("\u201c${set.name}\u201d could not be saved, so it stays open.")
+        }
+    }
+
+    /** The Library's *Open*: a saved set joins those on the map. */
+    fun openSaved(uuid: String) {
+        viewModelScope.launch {
+            val opened = try {
+                store.open(uuid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!opened) _notices.tryEmit("That set could not be opened.")
+        }
+    }
+
+    /** The Library's *Rename*, in place of the set called [replacing] when the person chose to replace it. Null when it goes ahead, else the words for the field. */
+    fun renameSaved(uuid: String, name: String, replacing: String? = null): String? {
+        if (name.isBlank()) return "A set needs a name."
+        if (replacing == uuid) return null
+        viewModelScope.launch {
+            quietly("The set could not be renamed.") {
+                replacing?.let { removeSaved(it) }
+                store.renameSaved(uuid, name)
+            }
+        }
+        return null
+    }
+
+    /** The Library's *Delete* (asked about first, on the screen): one open comes off the map. */
+    fun deleteSaved(uuid: String) {
+        viewModelScope.launch { quietly("The set could not be deleted.") { removeSaved(uuid) } }
+    }
+
+    private suspend fun removeSaved(uuid: String) {
+        val threats = store.sets.value.firstOrNull { it.id == uuid }?.entries.orEmpty().map { it.id }
+        store.delete(uuid)
+        letGoOf(threats)
+    }
+
+    /** What was being done to threats that have left the map: held on it, or open in the form. */
+    private fun letGoOf(threats: List<String>) {
+        if (selection.held.value in threats) selection.clear()
+        if (local.value.editing?.id in threats) cancelEdit()
+    }
+
+    fun resolve(copyUuid: String, how: SyncEngine.Resolution) {
+        viewModelScope.launch { quietly("That could not be settled.") { conflicts.resolve(RecordKind.THREAT_SET, copyUuid, how) } }
+    }
+
+    /** Runs [block], saying [failed] in a toast when it fails: a failure in the database is the app's to word, and never ends the app. */
+    private suspend fun quietly(failed: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _notices.tryEmit(failed)
+        }
     }
 
     fun remove(id: String) {
+        locked()?.let { return fail(it) }
         if (store.remove(id)) {
             if (selection.held.value == id) selection.clear()
             if (local.value.editing?.id == id) cancelEdit()
@@ -340,18 +511,29 @@ class ThreatsViewModel @Inject constructor(
 
     private fun fail(message: String) = local.update { it.copy(error = message) }
 
-    private fun ThreatEntry.toRow(heldId: String?, mask: MaskState?) = ThreatRowUi(
+    // Said in the frame's toasts: what is asked from the map, or the held bar, is asked over another panel.
+    private fun say(message: String) {
+        _notices.tryEmit(message)
+    }
+
+    private fun ThreatEntry.toRow(heldId: String?, shown: Shown) = ThreatRowUi(
         id = id, name = threat.name, sidc = threat.milstdId, symbol = symbolName(threat.milstdId), grid = gridOf(threat), ranges = reachOf(threat.radars),
-        visible = visible, held = id == heldId, mask = maskOf(this, mask).status,
+        visible = visible, held = id == heldId, mask = maskOf(this, shown).status,
     )
 
-    private fun heldOf(entry: ThreatEntry, mask: MaskState?): HeldThreatUi {
+    private fun heldOf(entry: ThreatEntry, shown: Shown): HeldThreatUi {
         val t = entry.threat
         return HeldThreatUi(
             id = entry.id, name = t.name, symbol = symbolName(t.milstdId), grid = gridOf(t), latLon = "%.5f, %.5f".format(java.util.Locale.ROOT, t.lat, t.lon),
-            source = t.source, information = t.information, radars = t.radars.map(::radarLine), mask = maskOf(entry, mask),
+            source = t.source, information = t.information, radars = t.radars.map(::radarLine), mask = maskOf(entry, shown),
+            ringsOn = entry.id !in shown.ringsOff, maskOn = !shown.maskOff(entry.id),
+            hasRings = t.radars.any { it.showRangeRings && it.rangeNmi.isFinite() && it.rangeNmi > 0 },
+            wantsMask = t.radars.any { it.showMask && it.bands.any { band -> band.viewable } },
         )
     }
+
+    private fun maskOf(entry: ThreatEntry, shown: Shown): ThreatMaskUi =
+        if (shown.maskOff(entry.id)) ThreatMaskUi(ThreatMaskUi.Status.HIDDEN, "Turned off on this device.") else maskOf(entry, shown.mask(entry.id))
 
     private fun maskOf(entry: ThreatEntry, state: MaskState?): ThreatMaskUi = when (state) {
         null -> ThreatMaskUi()
@@ -366,15 +548,26 @@ class ThreatsViewModel @Inject constructor(
     }
 
     /**
-     * Asks the server what the held threat's radars can see over the terrain. **This is the one thing that sends a threat anywhere**, and it is the person pressing a button: the
-     * threat's place and radar settings go up once for this answer (the server keeps nothing), and nothing else about it does.
+     * Shows a threat's terrain mask on this device ([ThreatDisplay]), and asks the server for it when there is none that is still the threat's (it is otherwise asked
+     * for by itself: [ThreatMasks]). What goes up is the threat's place and radar settings, nothing else about it.
      */
     fun showMask(id: String) {
-        viewModelScope.launch { masks.request(id) }
+        val wasOff = !display.maskOn(id)
+        display.setMask(id, true)
+        val entry = store.entries.value.firstOrNull { it.id == id } ?: return
+        // Shown again after being hidden: the mask in hand, if it is still this threat's, is drawn without asking. Otherwise a press asks (again, after a failure).
+        val current = (masks.states.value[id] as? MaskState.Ready)?.mask?.isFor(entry.threat) == true
+        if (!(wasOff && current)) viewModelScope.launch { masks.request(id) }
     }
 
-    /** Takes a threat's mask off the map. */
-    fun hideMask(id: String) = masks.hide(id)
+    /** Takes a threat's mask off the map on this device, and asks for none; it is kept with the threat. */
+    fun hideMask(id: String) = display.setMask(id, false)
+
+    /** Shows or hides a threat's range rings on this device. */
+    fun setRings(id: String, on: Boolean) = display.setRings(id, on)
+
+    /** The held threat's bar's switch for its terrain mask. */
+    fun setMask(id: String, on: Boolean) = if (on) showMask(id) else hideMask(id)
 
     private fun gridOf(t: Threat) = gridOf(LatLon(t.lat, t.lon))
 

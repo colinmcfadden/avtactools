@@ -79,15 +79,6 @@ body, html, .App {
   border-radius: 8px;
 }
 
-/* Search Header Styling */
-.search-section {
-  background-color: var(--ff-panel-bg);
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
-  z-index: 10;
-  margin: 0 5px;
-  margin-top: 1em;
-}
-
 .ff-label {
   display: block;
   font-size: 0.75rem;
@@ -798,37 +789,8 @@ body.export-mode-active .leaflet-control-container {
 }
 
 /* =========================================================
-   MOBILE RESPONSIVENESS (Hamburger Menu)
+   MOBILE RESPONSIVENESS (the planning tools' full-screen menu)
    ========================================================= */
-
-/* Hamburger Button Settings */
-.mobile-hamburger-btn {
-    display: none; /* Hidden by default on desktop */
-}
-
-@media (max-width: 850px) {
-    .mobile-hamburger-btn {
-        display: flex; /* Show the hamburger */
-        align-items: center;
-        justify-content: center;
-        position: absolute;
-        top: 15px;
-        right: 15px; /* MOVED TO THE RIGHT */
-        width: 50px;
-        height: 50px;
-        z-index: 1000;
-        background: rgba(30, 30, 35, 0.95);
-        backdrop-filter: blur(5px);
-        color: white;
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 8px; /* Matches QA buttons */
-        font-weight: bold;
-        font-size: 1.5rem;
-        cursor: pointer;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-        padding: 0;
-    }
-} 
 
 .close-menu-btn.mobile-only {
     display: none;
@@ -840,72 +802,8 @@ body.export-mode-active .leaflet-control-container {
     align-items: center;
 }
 
-/* Unit badge next to the map zoom controls */
-.unit-badge {
-    position: absolute;
-    top: 12px;
-    left: 56px;
-    z-index: 1100;
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    border: none;
-    background: none;
-    cursor: pointer;
-    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
-    transition: transform 0.15s ease, filter 0.15s ease;
-}
-
-.unit-badge img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-}
-
-.unit-badge:hover {
-    transform: scale(1.15);
-    filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.75));
-}
-
-.unit-badge.spinning {
-    animation: unit-badge-spin 0.9s ease-in-out;
-}
-
-@keyframes unit-badge-spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-}
-
-/* Falcon flyby easter egg */
-.falcon-flyby {
-    position: fixed;
-    top: 16vh;
-    left: 0;
-    z-index: 99999;
-    pointer-events: none;
-    font-size: 30vh;
-    line-height: 1;
-    animation: falcon-fly 2.6s cubic-bezier(0.3, 0, 0.7, 1) forwards;
-}
-
-@keyframes falcon-fly {
-    0% {
-        transform: translateX(-45vw) translateY(6vh) scaleX(-1) rotate(5deg);
-    }
-    45% {
-        transform: translateX(30vw) translateY(16vh) scaleX(-1) rotate(-8deg);
-    }
-    100% {
-        transform: translateX(115vw) translateY(-4vh) scaleX(-1) rotate(4deg);
-    }
-}
-
 /* Tablet / Phone Layout */
 @media (max-width: 850px) {
-    .mobile-hamburger-btn {
-        display: block; /* Show the hamburger */
-    }
-
     /* Target the parent sidebar to slide in and out */
     .sidebar {
         position: fixed;
@@ -914,6 +812,7 @@ body.export-mode-active .leaflet-control-container {
         width: 100vw !important; /* Force full width on mobile */
         max-width: none !important;
         height: 100vh;
+        height: 100dvh; /* a phone's browser bars: 100vh reaches under them (index.css) */
         z-index: 2000; /* Float high above Leaflet */
         background: #1e1e23; /* Dark background so map doesn't peek through */
         transition: left 0.3s ease-in-out;
@@ -1238,15 +1137,6 @@ html,
   letter-spacing: 0.11em;
 }
 
-.search-section {
-  margin: 8px 12px 0;
-  padding: 10px;
-  border-color: var(--hairline);
-  border-radius: 9px;
-  background: var(--surface-1);
-  box-shadow: none;
-}
-
 .ff-label,
 .ff-card-header,
 .ms-label {
@@ -1560,13 +1450,6 @@ input:checked + .slider:before {
   color: var(--ff-accent-hover);
 }
 
-.unit-badge {
-  top: 13px;
-  left: 62px;
-  width: 44px;
-  height: 44px;
-}
-
 .export-modal-container.glass-panel {
   border-color: var(--hairline-strong);
   border-radius: 10px;
@@ -1603,14 +1486,13 @@ input:checked + .slider:before {
   font-size: 9px;
 }
 
-.leaflet-control-zoom a,
+/* Any Leaflet bar: the zoom buttons are the app's own now (feature/mapZoom). */
 .leaflet-bar a {
   border-bottom-color: var(--hairline-strong) !important;
   background: var(--glass) !important;
   color: var(--ff-text-main) !important;
 }
 
-.leaflet-control-zoom a:hover,
 .leaflet-bar a:hover {
   background: var(--surface-3) !important;
   color: #ffffff !important;
@@ -1923,6 +1805,44 @@ input:checked + .slider:before {
   color: var(--ff-accent-hover);
 }
 
+/* The grid and, beside it, its share button (docs/GRID_SHARING.md). */
+.ctx-title-row {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  margin: 0 0 2px;
+}
+
+.ctx-title-row .ctx-title--copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  /* A grid is never split between its easting and northing. */
+  white-space: nowrap;
+}
+
+.ctx-title-share {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ff-text-muted);
+  cursor: pointer;
+}
+
+.ctx-title-share:hover,
+.ctx-title-share:focus-visible {
+  border-color: var(--hairline-strong);
+  background: var(--surface-3);
+  color: var(--ff-accent-hover);
+  outline: none;
+}
+
 .ctx-label {
   padding: 2px 6px;
   font-size: 9px;
@@ -2029,6 +1949,23 @@ input:checked + .slider:before {
   padding: 2px 6px !important;
 }
 
+.route-line-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.route-line-tip span {
+  font-weight: 500;
+  color: var(--ff-text-muted);
+}
+
+/* A route's point under the mouse. `scale` and not `transform`: a diamond is already turned by one. */
+.msnx-point-icon:hover > div {
+  scale: 1.35;
+  filter: drop-shadow(0 0 4px #ffffff) !important;
+}
+
 .leaflet-tooltip-top:before,
 .leaflet-tooltip-bottom:before,
 .leaflet-tooltip-left:before,
@@ -2079,8 +2016,8 @@ select:focus-visible {
 /* =========================================================
    COLLAPSIBLE CONTROL PANEL (desktop)
    A chevron on the sidebar seam toggles between the full panel and a narrow
-   icon rail. In the rail, the MGRS Target input pops out over the map so it
-   stays typeable. Mobile keeps its full-screen overlay (toggle hidden).
+   icon rail. The search is the top bar's. Mobile keeps its full-screen overlay
+   (toggle hidden).
    ========================================================= */
 .sidebar-collapse-toggle {
   position: absolute;
@@ -2121,44 +2058,11 @@ select:focus-visible {
   }
 }
 
-/* MGRS popout: floats over the map (fixed, so the panel's clip can't hide it). */
-.mgrs-popout {
-  position: fixed;
-  z-index: 3000;
-  width: 232px;
-  padding: 10px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 9px;
-  background: var(--glass);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--deck-shadow);
-}
-
-.mgrs-popout .ff-label {
-  display: block;
-  margin-bottom: 5px;
-}
-
-.mgrs-rail-btn.active {
-  border-color: var(--ff-accent) !important;
-  background: var(--surface-3);
-}
-
 /* ---- Compact icon-rail mode ---- */
 .ff-panel.compact .ff-scroll-content {
   padding: 8px 6px 10px;
 }
 
-/* The collapsed MGRS trigger sits at the top of the rail. */
-.search-section-rail {
-  margin: 8px 6px 0;
-}
-.ff-panel.compact .search-section-rail .ff-tool-btn {
-  width: 100%;
-  min-height: 0;
-  aspect-ratio: 1 / 1;
-  padding: 8px;
-}
 
 /* Detail cards collapse away; the tool + route icon rails remain. */
 .ff-panel.compact .ff-card-analysis,

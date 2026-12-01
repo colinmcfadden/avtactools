@@ -97,11 +97,40 @@ public data class AppConfig(
     val apiVersion: String? = null,
     /** Every API major the server still answers; absent from a server older than the field. */
     val apiMajors: List<Int>? = null,
+    /**
+     * The server's own VFR chart tiles (docs/VFR_CHARTS.md §4.5), sent only while a build is live. Absent: the ArcGIS
+     * service is drawn everywhere, as before (§4.6).
+     */
+    val charts: Charts? = null,
 ) {
     @Serializable public data class MinAppVersion(val android: String? = null, val ios: String? = null)
     @Serializable public data class Maintenance(val active: Boolean, val message: String? = null)
-    @Serializable public data class Services(val lidarBuilds: Boolean, val packs: Boolean)
+    /**
+     * [documentConversion]: Word, Excel and PowerPoint files can be uploaded as documents (the server has Gotenberg); without it
+     * only a PDF is taken. False from a server from before documents (docs/DOCUMENTS.md §4.4).
+     */
+    @Serializable public data class Services(val lidarBuilds: Boolean, val packs: Boolean, val documentConversion: Boolean = false)
     @Serializable public data class MapboxConfig(val publicToken: String? = null)
+    @Serializable public data class Charts(val vfr: Vfr) {
+        /**
+         * The live build: [tiles] and [coverage] are relative to the API's root (no `/api`), [tileSize] 512 with [minZoom] and
+         * [maxZoom] in MapLibre's levels, [effective] and [expires] instants in UTC, [bounds] `[west, south, east, north]` outside
+         * which no chart tile is asked for, and [fallback] the rectangles where the ArcGIS service is drawn instead (§4.6).
+         */
+        @Serializable public data class Vfr(
+            val build: String,
+            val cycle: String,
+            val tiles: String,
+            val tileSize: Int,
+            val minZoom: Int,
+            val maxZoom: Int,
+            val effective: String,
+            val expires: String,
+            val coverage: String,
+            val bounds: List<Double>,
+            val fallback: List<List<Double>>,
+        )
+    }
 }
 
 /** A saved LZ without its diagram. */
@@ -228,6 +257,85 @@ public data class BriefFull(
     /** The brief document (docs/MISSION_BRIEF.md §2.2). Opaque here; `core-brief` reads it. */
     val data: JsonObject,
 )
+
+/** A saved set of threats without its document: the Library's record of a named set (`/api/threatsets`). */
+@Serializable
+public data class ThreatSetSummary(
+    val id: Int,
+    val name: String,
+    @SerialName("threat_count") val threatCount: Int,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+    @SerialName("client_uuid") val clientUuid: String,
+    val revision: Int,
+)
+
+@Serializable
+public data class ThreatSetFull(
+    val id: Int,
+    val name: String,
+    @SerialName("threat_count") val threatCount: Int,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+    @SerialName("client_uuid") val clientUuid: String,
+    val revision: Int,
+    /** The set's document, `{version, threats}`, as the web saves it. Opaque here. */
+    val data: JsonObject,
+)
+
+/**
+ * A document in the Library (`/api/documents`, docs/DOCUMENTS.md §6): a PDF the server made or kept, and its page text. [bytes] is the
+ * PDF's size, [sourceType] what was uploaded (`pdf`, `docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`), [hasText] false for a scan.
+ */
+@Serializable
+public data class DocumentSummary(
+    val id: Int,
+    val name: String,
+    val pages: Int,
+    val bytes: Long,
+    @SerialName("source_type") val sourceType: String,
+    @SerialName("has_text") val hasText: Boolean,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+    @SerialName("client_uuid") val clientUuid: String,
+    val revision: Int,
+)
+
+@Serializable
+public data class DocumentFull(
+    val id: Int,
+    val name: String,
+    val pages: Int,
+    val bytes: Long,
+    @SerialName("source_type") val sourceType: String,
+    @SerialName("has_text") val hasText: Boolean,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+    @SerialName("client_uuid") val clientUuid: String,
+    val revision: Int,
+    val data: DocumentData,
+)
+
+/**
+ * What a Library record and a pack's document item hold (docs/DOCUMENTS.md §2), written by the server only: the files by their
+ * hashes, never their bytes. A client fetches the files from the record's or the item's own routes; [text] is null for a scan.
+ */
+@Serializable
+public data class DocumentData(
+    val version: Int,
+    val pdf: Pdf,
+    val text: Text? = null,
+    val source: Source,
+    @SerialName("added_at") val addedAt: String,
+) {
+    @Serializable public data class Pdf(val sha256: String, val bytes: Long, val pages: Int)
+    @Serializable public data class Text(val sha256: String, val chars: Int)
+    @Serializable public data class Source(val type: String, val name: String? = null, val bytes: Long)
+}
+
+/** Each page's text as the server read it, for search; [truncated] when reading stopped short and later pages have none. */
+@Serializable
+public data class DocumentText(val version: Int, val pages: List<String>, val truncated: Boolean)
 
 /** An airframe profile: the admin's master list, or one of the caller's own. */
 @Serializable

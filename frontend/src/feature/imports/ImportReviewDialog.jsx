@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import Chip from "../ui/Chip";
 import Dialog from "../ui/Dialog";
 import Icon from "../ui/Icon";
+import { BusyButton } from "../ui/Spinner";
 import { KIND_LABELS } from "./detectImport";
 import "./imports.css";
 
@@ -9,11 +10,18 @@ import "./imports.css";
  * The one review every import goes through (docs/MENU_REDESIGN.md §6, screen ImportReview): what each
  * file is, what is in it, and where it should live. Local points can go to the open pack, the Library
  * or just this session; a mission file to the Library or this session (not a pack: v1 packs hold
- * sketched routes only); threats only ever to this session. A file that is not one of these says so
- * and is left out.
+ * sketched routes only); a flight plan or GPX, which opens as sketched routes, to any of the three; threats
+ * to the open pack, or the Library as a set named for the file, or this tab where the account has no cloud
+ * save; a map overlay to the Library or this session; a document (docs/DOCUMENTS.md §9.1) to the open pack or the Library (it is kept
+ * on the server, so never just this session). A file that is not one of these says so and is left out.
  */
 
-const ICONS = { lps: "mapPin", msnx: "route", ths: "diamond" };
+const ICONS = { lps: "mapPin", msnx: "route", ths: "diamond", routefile: "route", overlay: "image", document: "file" };
+
+// What the name typed in the review names, for the files that are named there.
+const NAME_WORDS = { lps: "points", ths: "threats", routefile: "routes", overlay: "overlay", document: "document" };
+// A document keeps its name as typed (an OPORD's title); the planning items are named in capitals, as everywhere else.
+const keepsCase = (kind) => kind === "document";
 
 const Segmented = ({ options, value, onChange, label }) => (
   <div className="imports__seg" role="radiogroup" aria-label={label}>
@@ -38,42 +46,90 @@ const Segmented = ({ options, value, onChange, label }) => (
 // only view, refuses every change: offering it would only lose the points.
 const packRefusal = (kind, pack) => {
   if (kind === "msnx") return "Mission files cannot go into a pack yet.";
+  if (kind === "overlay") return "Overlays cannot go into a pack yet.";
   if (pack.finished) return "This pack is finished.";
   if (pack.role === "viewer") return "You can only view this pack.";
   return null;
 };
 
-const destinationsFor = (kind, pack) => {
-  if (kind === "ths") return null;
+const destinationsFor = (kind, pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false) => {
+  // An account that cannot save has one place for an overlay, which is said rather than offered.
+  if (kind === "overlay" && !overlaysSaved && !pack) return null;
+  if (kind === "document") {
+    if (!pack || !documentsSaved) return null;
+    const refusal = packRefusal(kind, pack);
+    return [{ value: "pack", label: pack.name, disabled: Boolean(refusal), title: refusal ?? undefined }, { value: "library", label: "Library" }];
+  }
+  if (kind === "ths" && !pack) return null;
   const options = [];
   if (pack) {
     const refusal = packRefusal(kind, pack);
     options.push({ value: "pack", label: pack.name, disabled: Boolean(refusal), title: refusal ?? undefined });
   }
-  options.push({ value: "library", label: "Library" }, { value: "session", label: "Session" });
+  // A set of threats kept by this account is in the Library; one that cannot be is in this tab.
+  if (kind === "ths") options.push(threatsSaved ? { value: "library", label: "Library" } : { value: "session", label: "Session" });
+  else if (kind === "overlay" && !overlaysSaved) options.push({ value: "session", label: "Session" });
+  else options.push({ value: "library", label: "Library" }, { value: "session", label: "Session" });
   return options;
 };
 
 // While a pack is open only its own things are shown (docs/MISSION_PACKS.md §5a): what goes to the
 // Library or stays in this session appears once the person switches back to the Library.
-const noteFor = (item, pack) => {
-  if (item.kind === "ths") return { tone: "warn", text: "Threats are never saved or shared with a pack." };
+const noteFor = (item, pack, threatsSaved, overlaysSaved) => {
+  if (item.kind === "document") {
+    const converted = item.docType !== "pdf" ? " The server turns it into a PDF, which is what is kept and read; the original is not kept." : "";
+    if (item.destination === "pack" && pack) return { tone: "pack", text: `Everyone in ${pack.name} (${pack.memberCount} ${pack.memberCount === 1 ? "member" : "members"}) can read it.${converted}` };
+    return { tone: "", text: `Kept in your Library, to read on any device you use.${converted}` };
+  }
+  if (item.kind === "ths") {
+    if (item.destination === "pack") return { tone: "pack", text: `Everyone in ${pack.name} (${pack.memberCount} ${pack.memberCount === 1 ? "member" : "members"}) will see these threats and can change them.` };
+    if (!threatsSaved) return { tone: "warn", text: "Cloud save is off for this account, so these stay in this tab." };
+    return { tone: "", text: pack ? "Saved to your Library. Shown when you switch back to Library." : "Saved to your Library and shown on the map." };
+  }
+  // An overlay is this person's own map layer: drawn in a pack as out of one, and never sent to it.
+  if (item.kind === "overlay") {
+    if (item.destination === "library") return { tone: "", text: "Saved to your Library and drawn on the map, with a switch in Layers." };
+    return { tone: overlaysSaved ? "" : "warn", text: `${overlaysSaved ? "" : "Cloud save is off for this account. "}Drawn on the map until you close this tab, with a switch in Layers.` };
+  }
   if (item.kind === "msnx" && pack) return { tone: "warn", text: "Mission files cannot go into a pack yet (sketched routes only). Shown when you switch back to Library." };
-  if (item.destination === "pack") return { tone: "pack", text: `Everyone in ${pack.name} (${pack.memberCount} ${pack.memberCount === 1 ? "member" : "members"}) will see these points.` };
+  if (item.destination === "pack") return { tone: "pack", text: `Everyone in ${pack.name} (${pack.memberCount} ${pack.memberCount === 1 ? "member" : "members"}) will see these ${item.kind === "routefile" ? "routes" : "points"}.` };
   if (item.destination === "library") {
     return { tone: "", text: pack ? "Saved to your Library. Shown when you switch back to Library." : "Saved to your Library and shown on the map." };
   }
   return { tone: "", text: pack ? "Kept until you close this tab. Shown when you switch back to Library." : "Shown on the map until you close this tab." };
 };
 
-export const defaultDestination = (kind, pack) => {
+export const defaultDestination = (kind, pack, threatsSaved = false, overlaysSaved = false) => {
   if (kind === "lps") return pack && !packRefusal(kind, pack) ? "pack" : "library";
+  // A document goes where it can (documentRules has already left out one that can go nowhere): the open pack, else the Library.
+  if (kind === "document") return pack && !packRefusal(kind, pack) ? "pack" : "library";
+  if (kind === "overlay") return overlaysSaved ? "library" : "session";
+  if (kind === "routefile") return pack && !packRefusal(kind, pack) ? "pack" : "session";
+  if (kind === "ths") {
+    if (pack && !packRefusal(kind, pack)) return "pack";
+    return threatsSaved ? "library" : "session";
+  }
   return "session";
 };
 
-const ImportReviewDialog = ({ items: initial, pack, onCancel, onImport }) => {
-  const [items, setItems] = useState(initial);
+/**
+ * An item as it can go now: one meant for a pack that is no longer open, or no longer takes it (finished, or made view-only while the
+ * review was open, as a review kept for a retry can be), goes where it would by default, and a document that then has nowhere to go
+ * says so rather than be sent to be refused.
+ */
+export const settleDestination = (item, { pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false }) => {
+  if (!item.kind || item.destination !== "pack" || (pack && !packRefusal(item.kind, pack))) return item;
+  if (item.kind === "document" && !documentsSaved) {
+    const why = pack ? packRefusal(item.kind, pack) : "The pack is no longer open.";
+    return { ...item, kind: null, error: `${why} Cloud save is off for this account, so this document has nowhere to go.` };
+  }
+  return { ...item, destination: defaultDestination(item.kind, pack, threatsSaved, overlaysSaved) };
+};
+
+const ImportReviewDialog = ({ items: chosen, pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false, onCancel, onImport }) => {
+  const [state, setItems] = useState(chosen);
   const [busy, setBusy] = useState(false);
+  const items = state.map((item) => settleDestination(item, { pack, threatsSaved, overlaysSaved, documentsSaved }));
   const usable = items.filter((item) => item.kind);
   const update = (index, patch) => setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
 
@@ -98,14 +154,20 @@ const ImportReviewDialog = ({ items: initial, pack, onCancel, onImport }) => {
       className="imports__review"
       onClose={busy ? undefined : onCancel}
       dismissible={!busy}
-      note={summary || "Nothing here can be imported."}
+      note={
+        busy && usable.some((item) => item.kind === "document" && item.docType !== "pdf")
+          ? "Uploading. Turning an Office file into a PDF can take a minute."
+          : summary || "Nothing here can be imported."
+      }
       footer={
         <>
           <button type="button" className="ui-btn ui-btn--ghost ui-btn--38" onClick={onCancel} disabled={busy}>Cancel</button>
-          <button
-            type="button"
+          <BusyButton
+            busy={busy}
+            icon="download"
+            iconSize={15}
             className="ui-btn ui-btn--primary ui-btn--38"
-            disabled={busy || usable.length === 0}
+            disabled={usable.length === 0}
             onClick={async () => {
               setBusy(true);
               try {
@@ -115,9 +177,8 @@ const ImportReviewDialog = ({ items: initial, pack, onCancel, onImport }) => {
               }
             }}
           >
-            <Icon name="download" size={15} />
             {busy ? "Importing" : label}
-          </button>
+          </BusyButton>
         </>
       }
     >
@@ -132,32 +193,34 @@ const ImportReviewDialog = ({ items: initial, pack, onCancel, onImport }) => {
                   <Chip dot={false}>{KIND_LABELS[item.kind]}</Chip>
                 </div>
                 <div className="imports__row-meta">{[item.summary, item.size].filter(Boolean).join(" · ")}</div>
-                {item.kind === "lps" && (
+                {item.notes?.length > 0 && <div className="imports__note imports__note--warn">Left out: {item.notes.join(", ")}</div>}
+                {item.failure && <div className="imports__note imports__note--warn" role="alert">Not uploaded: {item.failure}</div>}
+                {NAME_WORDS[item.kind] && (
                   <input
                     className="ui-input imports__row-input"
-                    aria-label={`Name for the points in ${item.file.name}`}
+                    aria-label={`Name for the ${NAME_WORDS[item.kind]} in ${item.file.name}`}
                     value={item.name}
                     maxLength={100}
-                    onChange={(event) => update(index, { name: event.target.value.toUpperCase() })}
+                    onChange={(event) => update(index, { name: keepsCase(item.kind) ? event.target.value : event.target.value.toUpperCase() })}
                   />
                 )}
               </div>
               <div>
-                {destinationsFor(item.kind, pack) ? (
+                {destinationsFor(item.kind, pack, threatsSaved, overlaysSaved, documentsSaved) ? (
                   <Segmented
                     label={`Where ${item.file.name} goes`}
-                    options={destinationsFor(item.kind, pack)}
+                    options={destinationsFor(item.kind, pack, threatsSaved, overlaysSaved, documentsSaved)}
                     value={item.destination}
                     onChange={(destination) => update(index, { destination })}
                   />
                 ) : (
-                  <div className="imports__fixed imports__fixed--warn">
-                    <Icon name="lock" size={13} />
-                    Session only
+                  <div className={`imports__fixed${item.destination === "session" ? " imports__fixed--warn" : ""}`}>
+                    <Icon name={item.destination === "library" ? "folder" : item.destination === "pack" ? "layers" : "lock"} size={13} />
+                    {item.destination === "library" ? "Library" : item.destination === "pack" ? pack?.name : "Session only"}
                   </div>
                 )}
                 {(() => {
-                  const note = noteFor(item, pack);
+                  const note = noteFor(item, pack, threatsSaved, overlaysSaved);
                   return <div className={`imports__note${note.tone ? ` imports__note--${note.tone}` : ""}`}>{note.text}</div>;
                 })()}
               </div>

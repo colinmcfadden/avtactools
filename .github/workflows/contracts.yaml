@@ -18,6 +18,8 @@ on:
       - "frontend/src/setupTests.js"
       - "frontend/src/utils/**"
       - "frontend/src/feature/aircraft/**"
+      - "frontend/src/feature/vfrCharts/**"
+      - "android/feature-map/src/main/assets/aircraft/**"
       # Every web file a fixture pins, and what it imports: the mission packs' rules, sentences and session
       # (packs/*.json), the LZ normaliser and the sketch's routes they read through, the doghouses and the
       # flight data they give (workspace/doghouses.json, packs/settings.json, packs/history.json), and the route code.
@@ -30,6 +32,8 @@ on:
       # The mission brief: its compiler and light data (brief/*.json) and the template copies held to contracts/briefs.
       - "frontend/src/feature/brief/**"
       - "frontend/src/feature/terrain/**"
+      # Find in a document (documentSearch.js, held to documents/search.json).
+      - "frontend/src/feature/documents/**"
       # The MGRS grid (mgrs/grid.json), which the brief's strip charts are gridded with too (brief/strip-grid.json).
       - "frontend/src/feature/mgrsGrid/**"
       - "backend/requirements.txt"
@@ -47,6 +51,8 @@ on:
       - "frontend/src/setupTests.js"
       - "frontend/src/utils/**"
       - "frontend/src/feature/aircraft/**"
+      - "frontend/src/feature/vfrCharts/**"
+      - "android/feature-map/src/main/assets/aircraft/**"
       # Every web file a fixture pins, and what it imports: the mission packs' rules, sentences and session
       # (packs/*.json), the LZ normaliser and the sketch's routes they read through, the doghouses and the
       # flight data they give (workspace/doghouses.json, packs/settings.json, packs/history.json), and the route code.
@@ -59,6 +65,8 @@ on:
       # The mission brief: its compiler and light data (brief/*.json) and the template copies held to contracts/briefs.
       - "frontend/src/feature/brief/**"
       - "frontend/src/feature/terrain/**"
+      # Find in a document (documentSearch.js, held to documents/search.json).
+      - "frontend/src/feature/documents/**"
       # The MGRS grid (mgrs/grid.json), which the brief's strip charts are gridded with too (brief/strip-grid.json).
       - "frontend/src/feature/mgrsGrid/**"
       - "backend/requirements.txt"

@@ -2,11 +2,26 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import React, { useRef } from "react";
 import { ToastProvider } from "../../ui/Toast";
 import { AddToPackDialog } from "./PackDialogs";
-import PackPanel, { whenText } from "./PackPanel";
+import PackPanel, { itemDetail, whenText } from "./PackPanel";
 import WorkspaceSwitcher from "./WorkspaceSwitcher";
 
 const now = new Date();
 const minutesAgo = (n) => new Date(now.getTime() - n * 60000).toISOString();
+
+describe("what the Pack panel says an item holds", () => {
+  const line = { id: "l", points: [] };
+
+  it("says a route set by its routes", () => {
+    expect(itemDetail({ kind: "route", data: { version: 1, routes: [{}, {}] } })).toBe("2 routes");
+    expect(itemDetail({ kind: "route", data: { version: 1, routes: [{}], flots: [line] } })).toBe("1 route");
+    expect(itemDetail({ kind: "route", data: { version: 1, routes: [] } })).toBe("0 routes");
+  });
+
+  it("says the pack's control measures by their lines, never as no routes", () => {
+    expect(itemDetail({ kind: "route", data: { version: 1, flots: [line], phaseLines: [line, line], routes: [] } })).toBe("1 FLOT · 2 phase lines");
+    expect(itemDetail({ kind: "route", data: { version: 1, phaseLines: [line], routes: [] } })).toBe("1 phase line");
+  });
+});
 
 describe("when something changed", () => {
   it("says minutes within the hour, the clock today, else the date", () => {
@@ -235,5 +250,66 @@ describe("adding a Library item to a pack", () => {
     expect(screen.getByText("12 members · you can view only")).toBeInTheDocument();
     expect(screen.getByText("1 member · you can edit")).toBeInTheDocument();
     expect(screen.getByText("Finished Sep 22. Reopen it to add items.")).toBeInTheDocument();
+  });
+});
+
+describe("a pack's documents (docs/DOCUMENTS.md §7)", () => {
+  const pack = { uuid: "p", name: "OP DK", role: "editor", status: "active", head_seq: 4 };
+  const opord = {
+    uuid: "doc-1",
+    kind: "document",
+    name: "OPORD 24-03",
+    seq: 4,
+    data: { version: 1, pdf: { sha256: "a", bytes: 1, pages: 14 }, source: { type: "docx", name: "OPORD.docx", bytes: 2 } },
+    updated_by: { id: 2, name: "Sam Bell" },
+    updated_at: minutesAgo(5),
+  };
+  const actionsWith = (extra = {}) => ({
+    ...Object.fromEntries(["open", "close", "rename", "saveCopy", "updateFromOriginal", "remove", "addFromLibrary", "newVersion", "download"].map((k) => [k, vi.fn()])),
+    ...extra,
+  });
+  const renderDocs = ({ role = "editor", readOnly = false, actions = actionsWith(), items = [opord] } = {}) =>
+    render(
+      <ToastProvider>
+        <PackPanel pack={{ ...pack, role }} members={[]} items={items} openIds={new Set()} me={1} readOnly={readOnly} actions={actions} tab="items" setTab={() => {}} />
+      </ToastProvider>,
+    );
+
+  it("says a document by its pages and what it was made from", () => {
+    expect(itemDetail(opord)).toBe("14 pages · from Word");
+    expect(itemDetail({ kind: "document", data: {} })).toBeNull();
+  });
+
+  it("lists them under Documents, read from the row, with a new version and the PDF in its menu", () => {
+    const actions = actionsWith({ uploadDocument: vi.fn() });
+    renderDocs({ actions });
+    expect(screen.getByText("Documents")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Read OPORD 24-03" }));
+    expect(actions.open).toHaveBeenCalledWith(expect.objectContaining({ uuid: "doc-1" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for OPORD 24-03" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New version…" }));
+    expect(actions.newVersion).toHaveBeenCalledWith(expect.objectContaining({ uuid: "doc-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions for OPORD 24-03" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Download PDF" }));
+    expect(actions.download).toHaveBeenCalledWith(expect.objectContaining({ uuid: "doc-1" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Upload a document" }));
+    expect(actions.uploadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives a viewer the PDF to read and download, but no new version and no upload", () => {
+    renderDocs({ role: "viewer", readOnly: true, actions: actionsWith({ uploadDocument: vi.fn() }) });
+    fireEvent.click(screen.getByRole("button", { name: "More actions for OPORD 24-03" }));
+    const titles = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(titles.some((t) => t.includes("Download PDF"))).toBe(true);
+    expect(titles.some((t) => t.includes("New version"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Upload a document" })).toBeNull();
+  });
+
+  it("offers no upload where the account has no documents", () => {
+    renderDocs({ items: [] });
+    expect(screen.queryByRole("button", { name: "Upload a document" })).toBeNull();
+    expect(screen.getByText(/sketch a route, add a threat or import local points/)).toBeInTheDocument();
   });
 });

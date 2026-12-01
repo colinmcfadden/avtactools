@@ -6,7 +6,15 @@ import { convertToLatLongString } from "./utils/Helpers";
 import { toMgrs } from "./utils/mgrs";
 import ExportModal from "./feature/export/ExportModal";
 import MobileQuickAccess from "./components/MobileQuickAccess";
-import MobileGridInput from "./components/MobileGridInput";
+import PhoneBar from "./feature/phoneFrame/PhoneBar";
+import { railStage } from "./feature/phoneFrame/phoneFrame";
+import usePhoneFrame from "./feature/phoneFrame/usePhoneFrame";
+import useElementHeight from "./feature/phoneFrame/useElementHeight";
+import MapZoom from "./feature/mapZoom/MapZoom";
+import TopBarSearch from "./feature/shell/TopBarSearch";
+import { searchPlaces } from "./feature/places/usePlaceSearch";
+import { searchablePoints } from "./feature/localPoints/localPointSearch";
+import { placeZoom } from "./feature/places/placeWords";
 import SidebarCollapseToggle from "./components/SidebarCollapseToggle";
 import { useIsMobile } from "./feature/auth/useIsMobile";
 import api from "./feature/auth/api";
@@ -17,6 +25,13 @@ import {
 import { useHelicopters } from "./feature/helicopters/useHelicopters";
 import { useSectorsOfFire } from "./feature/sectorsOfFire/useSectorsOfFire";
 import { useGoAround } from "./feature/goAround/useGoAround";
+import { useBackstops } from "./feature/backstops/useBackstops";
+import BackstopDrawBar from "./feature/backstops/BackstopDrawBar";
+import { useFlots } from "./feature/flot/useFlots";
+import { flotsFromData } from "./feature/flot/flots";
+import { usePhaseLines } from "./feature/phaseLines/usePhaseLines";
+import { PHASE_LINE_NAME_MAX, cleanPhaseLineName, nextPhaseLineName, phaseLinesFromData } from "./feature/phaseLines/phaseLines";
+import { MEASURES, MEASURES_NAME, isMeasuresSet, isMeasuresSetId, lineCount, newMeasuresSetId, sessionSets } from "./feature/setLines/setLines";
 import { useWeather } from "./feature/weather/useWeather";
 import { useUnit } from "./feature/unit/useUnit";
 import { usePzMarker } from "./feature/pzMarker/usePzMarker";
@@ -29,22 +44,33 @@ import { useMsnxImport } from "./feature/msnxImport/useMsnxImport";
 import { useAircraftProfiles } from "./feature/aircraft/useAircraftProfiles";
 import AircraftProfileModal from "./feature/aircraft/AircraftProfileModal";
 import { matchProfileToAircraft } from "./feature/aircraft/aircraftProfiles";
-import { useRouteSketch } from "./feature/msnxImport/useRouteSketch";
+import { isOpenedSetId, useRouteSketch } from "./feature/msnxImport/useRouteSketch";
+import { defaultRoutePlan } from "./feature/msnxImport/routeCalc";
+import { useOverlays } from "./feature/overlays/useOverlays";
+import PointDialog from "./feature/localPoints/PointDialog";
+import { exportPointsGpx, exportPointsLps } from "./feature/localPoints/exportPoints";
+import { newPointId } from "./feature/localPoints/customPoints";
 import ForeFlightModal from "./feature/msnxImport/ForeFlightModal";
 import { useSavedRoutes } from "./feature/msnxImport/useSavedRoutes";
 import { exportRouteSetFiles } from "./feature/msnxImport/exportRouteSet";
 import MapStyleSwitcher from "./feature/mapStyles/MapStyleSwitcher";
+import useVfrCharts from "./feature/vfrCharts/useVfrCharts";
+import { VFR_STYLE_ID } from "./feature/vfrCharts/vfrCharts";
 import useMgrsGrid from "./feature/mgrsGrid/useMgrsGrid";
+import useRouteDoghouses from "./feature/routeDoghouses/useRouteDoghouses";
 import useSlopeOpacity from "./feature/terrain/slopeOpacity";
-import UnitBadge from "./components/UnitBadge";
 import { useLocalPoints } from "./feature/localPoints/useLocalPoints";
 import { useThreats } from "./feature/threats/useThreats";
+import { parseThsFile } from "./feature/threats/parseThs";
+import { setNameFromFile } from "./feature/threats/threatSets";
 import ThreatDialog from "./feature/threats/ThreatDialog";
 import ThreatExportModal from "./feature/threats/ThreatExportModal";
+import MissionOverlayDialog from "./feature/missionOverlay/MissionOverlayDialog";
 import UnitBuilder from "./feature/unit/UnitBuilder";
 import { useLzWorkspace } from "./feature/lzWorkspace/useLzWorkspace";
 import { withLzMeasure } from "./feature/lzMeasure/lzMeasure";
 import CopyGridTitle from "./components/CopyGridTitle";
+import Icon from "./feature/ui/Icon";
 import ShareGridDialog from "./feature/gridShare/ShareGridDialog";
 import { captureGridLink, takeGridLink } from "./feature/gridShare/gridLinkCapture";
 import Lz3DWindow from "./feature/viewer3d/Lz3DWindow";
@@ -60,9 +86,15 @@ import useLzSaves from "./feature/saveDialog/useLzSaves";
 import useRouteSaves, { SKETCHES } from "./feature/saveDialog/useRouteSaves";
 import NameDialog from "./feature/ui/NameDialog";
 import { useToast } from "./feature/ui/Toast";
+import { nextStepSeq } from "./feature/undo/history";
+import { useUndo } from "./feature/undo/useUndo";
+import { whyPointStays } from "./feature/msnxImport/sketchOps";
 import useApiCompat from "./feature/apiCompat/useApiCompat";
 import useFilePicker from "./feature/imports/useFilePicker";
 import useImports, { movePointsToPack } from "./feature/imports/useImports";
+import useDocuments from "./feature/documents/useDocuments";
+import { acceptFor } from "./feature/documents/documentWords";
+import { getDocumentPdf } from "./feature/documents/documentsApi";
 import ImportsPanel from "./feature/imports/ImportsPanel";
 import { setSummary } from "./feature/saveDialog/useRouteSaves";
 import { ConfirmDialog } from "./feature/ui/Dialog";
@@ -84,8 +116,7 @@ const resolveStateUpdate = (nextValue, currentValue) =>
   typeof nextValue === "function" ? nextValue(currentValue) : nextValue;
 
 // The desktop control panel toggles between its full width and a narrow icon
-// rail. The rail is wide enough for the tool icons; the MGRS Target input pops
-// out on demand while collapsed so it's still typeable.
+// rail, wide enough for the tool icons. The search is the top bar's.
 const SIDEBAR_RAIL = 76;
 const SIDEBAR_DEFAULT = 320;
 const SIDEBAR_COLLAPSED_KEY = "avtac.sidebarCollapsed";
@@ -103,6 +134,8 @@ const IGNORE_DROPS = {
   onDrop: (event) => event.preventDefault(),
 };
 
+const DRAWING_ALREADY = "Finish or cancel what you are drawing on the map first.";
+
 const EMPTY_LZ_GRAPHICS = Object.freeze({
   doghouses: Object.freeze([]),
   helicopters: Object.freeze([]),
@@ -118,13 +151,18 @@ function App() {
   const [contextMenu, setContextMenu] = useState(null);
   const [loading, setLoading] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [gridInput, setGridInput] = useState("16S GC 28864 55349");
+  // Empty until a target is set, so the search says what it takes.
+  const [gridInput, setGridInput] = useState("");
   const [isDrawingLZ, setIsDrawingLZ] = useState(false);
   const [drawingPoints, setDrawingPoints] = useState([]);
+  const boundaryVisit = useRef(null);
   const [clickedGrid, setClickedGrid] = useState("Loading...");
   const [mapStyle, setMapStyle] = useState("satellite");
+  const vfrCharts = useVfrCharts(mapStyle === VFR_STYLE_ID);
   // The MGRS grid over the map: this browser's preference, not the diagram's (unlike mapStyle).
   const { showMgrsGrid, setShowMgrsGrid } = useMgrsGrid();
+  // A doghouse on each leg of the routes shown: this browser's preference too, on until turned off.
+  const { showRouteDoghouses, setShowRouteDoghouses } = useRouteDoghouses();
   // How opaque the slope map is drawn: this browser's too.
   const { slopeOpacity, setSlopeOpacity } = useSlopeOpacity();
 
@@ -167,7 +205,8 @@ function App() {
   } = lzWorkspace;
   const workspaceRef = useRef(lzWorkspace.workspace);
   const { show: toast } = useToast();
-  useApiCompat();
+  // Which of the server's optional services are up (/api/config): Office files are offered only where it converts them.
+  const { services } = useApiCompat();
   const dock = useDock("lz");
 
   useEffect(() => {
@@ -189,7 +228,7 @@ function App() {
   const diagramStatus = activeDiagram?.status ?? "no_target";
 
   const updateActiveAnalysis = useCallback(
-    (key, nextValue) => {
+    (key, nextValue, step = null) => {
       const diagram = workspaceRef.current?.diagramsById?.[
         workspaceRef.current?.activeDiagramId
       ];
@@ -199,6 +238,7 @@ function App() {
           [key]: resolveStateUpdate(nextValue, diagram.analysis?.[key]),
         },
         diagram.id,
+        step,
       );
     },
     [setAnalysisDraft],
@@ -206,6 +246,11 @@ function App() {
 
   const setCustomLZ = useCallback(
     (nextValue) => updateActiveAnalysis("customLZ", nextValue),
+    [updateActiveAnalysis],
+  );
+  // The boundary a person draws or deletes, which undo can take back (setCustomLZ is the analysis's own).
+  const setDrawnLZ = useCallback(
+    (nextValue, step) => updateActiveAnalysis("customLZ", nextValue, step ?? {}),
     [updateActiveAnalysis],
   );
   const setDetectedLZ = useCallback(
@@ -271,6 +316,10 @@ function App() {
   );
   const setUnits = useCallback(
     (nextValue) => setActiveGraphicCollection("units", nextValue),
+    [setActiveGraphicCollection],
+  );
+  const setBackstops = useCallback(
+    (nextValue) => setActiveGraphicCollection("backstops", nextValue),
     [setActiveGraphicCollection],
   );
   const setExportBox = useCallback(
@@ -339,6 +388,7 @@ function App() {
       goAround: activeGraphics.goArounds ?? [],
       setGoAround,
     });
+  const backstopTools = useBackstops({ backstops: activeGraphics.backstops, setBackstops });
   const {
     sectorsOfFire,
     addSectorOfFire,
@@ -438,6 +488,7 @@ function App() {
             diagramId,
           ),
           diagramId,
+          { quiet: true },
         );
       }
     },
@@ -482,19 +533,39 @@ function App() {
     mission_brief: Boolean(uf && uf.mission_brief === true),
     // The LZ survey books' key: readers and the team editors (site admins always have it).
     lz_surveys: Boolean(uf && uf.lz_surveys === true),
+    // Airports, heliports, navaids and fixes in the map's search (docs/PLACE_SEARCH.md).
+    place_search: Boolean(uf && uf.place_search === true),
+    // Documents (docs/DOCUMENTS.md): the papers of a mission, read as PDFs in the Library and in packs.
+    documents: Boolean(uf && uf.documents === true),
   };
   const { history, isLoadingHistory, historyError, fetchHistory, saveMap, loadMap, updateMap, deleteMap } =
     useSavedMaps();
   // The Library dialog: null when closed, else the tab it opens on.
   const [libraryTab, setLibraryTab] = useState(null);
   const openLibrary = useCallback((tab = "lz") => setLibraryTab(tab), []);
+  // The Library's documents, and the viewer and new-version dialog a pack's documents share (feature/documents). Office files are
+  // offered until the server is known not to convert them; it says so in words if it does not.
+  const documents = useDocuments({
+    enabled: feat.documents && user != null,
+    // A pack's documents are read by every member, the feature or not (docs/DOCUMENTS.md §9.3).
+    signedIn: user != null,
+    conversion: services ? Boolean(services.documentConversion) : true,
+    toast,
+  });
+  const documentsInLibrary = feat.documents && feat.cloud_save;
   // The top bar's workspace switcher, held here so the Library's footer can open it.
   const workspaceSwitcher = useMenu();
   const openWorkspaceSwitcher = () => {
+    // On a phone its button is in the menu under the search bar, which opens first.
+    phoneFrameRef.current?.openMenu();
     if (!workspaceSwitcher.open) workspaceSwitcher.toggle();
   };
+  const phoneFrameRef = useRef(null);
   // One name asked for at a time (a route being finished, a route point being named).
   const [nameAsk, setNameAsk] = useState(null);
+  // The point being made or changed ({ setId, group, point, at }), and the one being asked about deleting.
+  const [pointAsk, setPointAsk] = useState(null);
+  const [pointRemoval, setPointRemoval] = useState(null);
 
   const lzSaves = useLzSaves({
     getDiagram: (id) => workspaceRef.current?.diagramsById?.[id],
@@ -509,10 +580,15 @@ function App() {
 
   const {
     importedRoutes,
+    missionHistory,
+    undoMission,
+    redoMission,
+    closeMission,
     importMsnxFile,
     updatePointPosition,
     insertPoint,
     removeRoute,
+    setRouteColor,
     exportFile,
     serializeFile,
     toggleRouteVisibility,
@@ -536,20 +612,27 @@ function App() {
     return result;
   };
 
-  const [foreFlightRoute, setForeFlightRoute] = useState(null);
+  // What the export screen is showing: `{ route }`, or `{ set: { name, routes } }` for a whole route set.
+  const [foreFlightShare, setForeFlightShare] = useState(null);
 
   const {
     isSketching,
     draftPoints,
     sketchedRoutes,
     sketchSets,
+    sketchHistory,
+    undoSketch,
+    redoSketch,
     startSketch,
     cancelSketch,
     addDraftPoint,
+    removeLastDraftPoint,
     finishSketch,
     designateSketchPoint,
     updateSketchPointPosition,
     insertSketchPoint,
+    removeSketchPoint,
+    addRoutePoint,
     appendSketchPoint,
     loadSketchRoutes,
     openSavedRoutes,
@@ -557,6 +640,10 @@ function App() {
     removeRouteSet,
     removeSketchRoute,
     toggleSketchVisibility,
+    setSketchRouteColor,
+    combineSketchRoutes,
+    moveSketchRoute,
+    newRouteSet,
     exportSketches,
     updateRoutePlan,
     updatePointPlanOverride,
@@ -565,8 +652,14 @@ function App() {
     refreshRouteElevations,
     applyForecastWinds,
   } = useRouteSketch({ aircraftProfile: activeProfile });
+  const flotTools = useFlots();
+  const phaseLineTools = usePhaseLines();
+  // A FLOT or a phase line being drawn: a line of clicks on the map, as a route, a boundary and a backstop are.
+  const drawingLine = flotTools.isDrawing || phaseLineTools.isDrawing;
 
   const localPoints = useLocalPoints();
+  const overlayTools = useOverlays();
+  const threatSets = useThreats({ userId: user?.id ?? null, canSave: feat.threats && feat.cloud_save, notify: toast });
   const {
     threats,
     editingThreat,
@@ -580,9 +673,39 @@ function App() {
     importThsFile,
     exportThsFile,
     exportKmzFile,
-  } = useThreats();
+  } = threatSets;
+  // The last change to a set is written before the session ends, but a server that does not answer keeps nobody here.
+  const signOut = async () => {
+    await Promise.race([threatSets.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    logout();
+  };
   const [mapCenter, setMapCenter] = useState([34.0522, -118.2437]);
-  const [showThreatExport, setShowThreatExport] = useState(false);
+  // The threat export dialog: null, or { setId } (null for every open set).
+  const [showThreatExport, setShowThreatExport] = useState(null);
+  // The mission overlay dialog (feature/missionOverlay).
+  const [showOverlay, setShowOverlay] = useState(false);
+  // The top bar's Export menu: the whole mission as one image, and every open threat in one file.
+  const exportKinds = [
+    feat.exports && {
+      kind: "overlay",
+      icon: "image",
+      title: "Mission overlay",
+      text: "Routes, control measures and threats as one layer · .mbtiles, .tif for ForeFlight",
+    },
+    feat.threats && {
+      kind: "threats",
+      icon: "diamond",
+      title: "All threats",
+      text: threats.length ? `${threats.length} in one file · .kmz, .kml for ForeFlight, ATAK` : "No threats are open",
+      disabled: threats.length === 0,
+    },
+  ].filter(Boolean);
+  // A threats file is named for its set; every open set's for the only one with threats, else plainly.
+  const threatFileName = (setId) => {
+    const withThreats = threatSets.sets.filter((set) => set.threats.length > 0);
+    const named = setId ? withThreats.find((set) => set.id === setId) : withThreats.length === 1 ? withThreats[0] : null;
+    return named?.name || "threats";
+  };
   const [showUnitBuilder, setShowUnitBuilder] = useState(false);
 
   const {
@@ -601,8 +724,23 @@ function App() {
 
   // The route sets in this session: the sketched routes, each saved set opened beside them, then each
   // imported mission file.
+  // The set this session's new sketches go into (null: its own sketches), once there is more than one to choose from.
+  const [sketchTarget, setSketchTarget] = useState(null);
+  const sketchTargetId = sketchSets.some((set) => set.setId === sketchTarget) ? sketchTarget : null;
   const routeSets = useMemo(() => {
-    const sets = sketchSets.map(({ setId, routes }) => ({ key: setId ?? SKETCHES, kind: "sketch", routes }));
+    // Control measures (FLOTs, phase lines) are sets of their own, with no routes: `measures`. A line saved in a route set
+    // before they were is still that set's, until it is moved out (keepLinesOnTheirOwn).
+    const sketched = sessionSets(sketchSets, { flots: flotTools.flots, phaseLines: phaseLineTools.phaseLines }, isOpenedSetId);
+    const routeSetCount = sketched.filter((set) => !set.measures).length;
+    const sets = sketched.map(({ setId, routes, flots, phaseLines, measures }) => ({
+      key: setId ?? SKETCHES,
+      kind: "sketch",
+      routes,
+      flots,
+      phaseLines,
+      ...(measures ? { measures } : {}),
+      target: !measures && routeSetCount > 1 && (setId ?? null) === sketchTargetId,
+    }));
     const byFile = new Map();
     importedRoutes.forEach((route) => {
       if (!byFile.has(route.fileId)) {
@@ -613,7 +751,7 @@ function App() {
       byFile.get(route.fileId).routes.push(route);
     });
     return sets;
-  }, [importedRoutes, sketchSets]);
+  }, [importedRoutes, sketchSets, flotTools.flots, phaseLineTools.phaseLines, sketchTargetId]);
 
   const routeSaves = useRouteSaves({
     sets: routeSets,
@@ -645,21 +783,43 @@ function App() {
       setActiveDiagram,
       hydrateWorkspace: lzWorkspace.hydrateWorkspace,
     },
-    sketch: { sketchedRoutes, loadSketchRoutes, replaceRouteSet, removeRouteSet },
+    sketch: {
+      sketchedRoutes,
+      flots: flotTools.flots,
+      setFlotsOf: flotTools.setFlotsOf,
+      phaseLines: phaseLineTools.phaseLines,
+      setPhaseLinesOf: phaseLineTools.setPhaseLinesOf,
+      loadSketchRoutes,
+      replaceRouteSet,
+      removeRouteSet,
+    },
     points: { pointSets: localPoints.pointSets, setPointSets: localPoints.setPointSets },
+    threats: {
+      on: feat.threats,
+      packSets: threatSets.packSets,
+      setPackSets: threatSets.setPackSets,
+      fetchMasks: threatSets.fetchMissingPackMasks,
+    },
     library: {
       history,
       savedRoutes,
       savedPointSets: localPoints.savedPointSets,
+      // No tab for an account that cannot keep threats in a Library, or copy them into a pack.
+      savedThreatSets: threatSets.canSave ? threatSets.savedSets : undefined,
+      savedDocuments: documentsInLibrary ? documents.entries : undefined,
       refreshAll: () => {
         fetchHistory();
         fetchSavedRoutes();
         localPoints.fetchSavedPointSets();
+        if (threatSets.canSave) threatSets.fetchSavedSets();
+        if (documentsInLibrary) documents.refresh();
       },
     },
+    documents,
     onOpenLibrary: () => openLibrary("lz"),
   });
   const inPack = Boolean(packs.open);
+  const packItemsByUuid = new Map(packs.items.map((item) => [item.uuid, item]));
 
   // --- The LZ survey book (docs/LZ_SURVEYS.md): admins only, a window of its own over the planning frame -------------
   const [surveysOpen, setSurveysOpen] = useState(false);
@@ -702,6 +862,21 @@ function App() {
   const packReadOnly = inPack && packs.readOnly;
   const editable = !packReadOnly;
   const diagramReadinessText = diagramReadiness({ hasTarget: hasActiveTarget, analyzed: canEditGraphics, editable });
+
+  // --- The phone's frame (feature/phoneFrame; 850 px and below): the search is the top of the screen, the tools over
+  // the map come in the order the app is used, and a tap on the map puts everything but the search away. -------------
+  // The Leaflet map once it is made: the zoom buttons work it, and Set Target reads its middle, where the crosshair is.
+  const [map, setMap] = useState(null);
+  const shellMapRef = useRef(null);
+  const mapHeight = useElementHeight(shellMapRef, isMobile);
+  const drawingOnMap = isDrawingLZ || isSketching || backstopTools.isDrawing || drawingLine;
+  const phoneFrame = usePhoneFrame({
+    phone: isMobile,
+    drawing: drawingOnMap,
+    presenting,
+    step: `${activeDiagramId ?? ""}:${railStage({ hasTarget: hasActiveTarget, analyzed: canEditGraphics, drawingBoundary: isDrawingLZ })}`,
+  });
+  phoneFrameRef.current = phoneFrame;
   // Set up here, once it is known whether this person may change the pack: where they may not, an LZ
   // card's capture area is theirs alone (useCaptureArea).
   const captureArea = useCaptureArea({
@@ -728,8 +903,20 @@ function App() {
   } = useExport(targetLocation, captureArea);
   // The pack's route set new routes go into (the last one chosen, else the first).
   const [packRouteTarget, setPackRouteTarget] = useState(null);
-  const packRouteSetFor = () =>
-    packs.packRoutes.open.includes(packRouteTarget) ? packRouteTarget : packs.packRoutes.open[0] ?? null;
+  // A pack's control measures are an item with no routes, holding lines or named for them (its last line may have gone).
+  const packSetOf = (uuid) => {
+    const setId = packs.packRoutes.setIdOf(uuid);
+    return {
+      routes: sketchedRoutes.filter((route) => route.setId === setId),
+      flots: flotTools.flots.filter((flot) => flot.setId === setId),
+      phaseLines: phaseLineTools.phaseLines.filter((line) => line.setId === setId),
+    };
+  };
+  const isPackMeasures = (uuid) => isMeasuresSet(packSetOf(uuid), packItemsByUuid.get(uuid)?.name === MEASURES_NAME);
+  const packRouteSetFor = () => {
+    const takesRoutes = packs.packRoutes.open.filter((uuid) => !isPackMeasures(uuid));
+    return takesRoutes.includes(packRouteTarget) ? packRouteTarget : takesRoutes[0] ?? null;
+  };
 
   const handleLoadSavedRoute = async (entry) => {
     if (entry.kind === "mission") {
@@ -738,9 +925,17 @@ function App() {
       routeSaves.adopt(fileId, entry);
     } else {
       const record = await loadSavedRoute(entry.id);
-      const routes = record.route_data?.routes;
-      if (!routes?.length) throw new Error("This save contains no routes.");
-      routeSaves.adopt(openSavedRoutes(routes) ?? SKETCHES, entry);
+      const routes = record.route_data?.routes ?? [];
+      const lines = flotsFromData(record.route_data).length + phaseLinesFromData(record.route_data).length;
+      if (routes.length === 0 && lines === 0) throw new Error("This save contains no routes.");
+      // A save with no routes is control measures, a set of its own: it is never this session's routes, nor joins them.
+      const setId =
+        routes.length === 0
+          ? newMeasuresSetId()
+          : openSavedRoutes(routes, { beside: flotTools.hasSessionFlots() || phaseLineTools.hasSessionPhaseLines() });
+      flotTools.openSavedFlots(setId, record.route_data);
+      phaseLineTools.openSavedPhaseLines(setId, record.route_data);
+      routeSaves.adopt(setId ?? SKETCHES, entry);
     }
   };
 
@@ -749,9 +944,17 @@ function App() {
     routeSaves.recordChanged(id, { deleted: true });
   };
 
+  const beginRouteSketch = () => {
+    if (backstopTools.isDrawing || drawingLine) {
+      toast({ tone: "warn", message: DRAWING_ALREADY });
+      return;
+    }
+    startSketch();
+  };
+
   const toggleRouteSketch = () => {
     if (!isSketching) {
-      startSketch();
+      beginRouteSketch();
       return;
     }
     if (draftPoints.length < 2) {
@@ -776,7 +979,7 @@ function App() {
             finishSketch(label, packs.packRoutes.setIdOf(target));
           }
         } else {
-          finishSketch(label);
+          finishSketch(label, sketchTargetId);
         }
         setNameAsk(null);
       },
@@ -803,17 +1006,90 @@ function App() {
   // A route set being closed with unsaved changes asks first.
   const [closingSet, setClosingSet] = useState(null);
   const dropRouteSet = (set) => {
-    if (set.kind === "mission") set.routes.forEach((route) => removeRoute(route.id));
-    else set.routes.forEach((route) => removeSketchRoute(route.id));
+    if (set.kind === "mission") closeMission(set.routes[0]?.fileId);
+    else removeRouteSet(set.key === SKETCHES ? null : set.key);
+    flotTools.setFlotsOf(set.key === SKETCHES ? null : set.key, []);
+    phaseLineTools.setPhaseLinesOf(set.key === SKETCHES ? null : set.key, []);
   };
   const closeRouteSet = (set) => {
-    if (routeSaves.stateOf(set.key).dirty) setClosingSet(set);
+    // A set with nothing in it has nothing to lose.
+    const holdsSomething = set.routes.length > 0 || lineCount(set) > 0;
+    if (holdsSomething && routeSaves.stateOf(set.key).dirty) setClosingSet(set);
     else dropRouteSet(set);
   };
 
+  // -- Arranging routes: a new set, a route moved to another set, two routes made one, a route's colour --
+  /** The id the sketch files a set's routes under (useRouteSketch's `setId`). */
+  const setIdOfRouteSet = (set) => (set.pack ? packs.packRoutes.setIdOf(set.key) : set.key === SKETCHES ? null : set.key);
+  const PACK_REFUSED = "The pack did not take the new set.";
+
+  /** A new, empty route set, which new sketches then go into. Asks its name first. */
+  const askNewRouteSet = (suggested) => {
+    setNameAsk({
+      title: "New route set",
+      subtitle: "Routes you sketch next go into it. You can also move routes here from another set.",
+      icon: "route",
+      initialName: suggested,
+      confirmLabel: "Make the set",
+      upperCase: true,
+      onConfirm: (name) => {
+        if (inPack) {
+          const uuid = packs.packRoutes.createItem(name);
+          if (!uuid) throw new Error(PACK_REFUSED);
+          setPackRouteTarget(uuid);
+        } else {
+          const setId = newRouteSet();
+          routeSaves.rename(setId, name);
+          setSketchTarget(setId);
+        }
+        setNameAsk(null);
+      },
+    });
+  };
+
+  /** `destination`: `{ key }` for a set that is here, `{ newName }` for one made now. */
+  const moveRouteToSet = (from, routeId, destination) => {
+    const route = from.routes.find((r) => r.id === routeId);
+    if (!route) return;
+    let toSetId;
+    let toName;
+    if (destination.newName) {
+      toName = destination.newName;
+      if (inPack) {
+        const uuid = packs.packRoutes.createItem(toName);
+        if (!uuid) {
+          toast({ tone: "error", message: PACK_REFUSED });
+          return;
+        }
+        toSetId = packs.packRoutes.setIdOf(uuid);
+      } else {
+        toSetId = newRouteSet();
+        routeSaves.rename(toSetId, toName);
+      }
+    } else {
+      const to = routePanelSets.find((set) => set.key === destination.key);
+      if (!to || to.kind === "mission" || to.measures) return;
+      toSetId = setIdOfRouteSet(to);
+      toName = routePanelState(to.key).name;
+    }
+    moveSketchRoute(routeId, toSetId, setIdOfRouteSet(from));
+    toast({ message: `Moved ${route.name} to ${toName}.` });
+  };
+
+  const combineRoutesOfSet = (set, firstId, secondId) => {
+    const first = set.routes.find((r) => r.id === firstId);
+    const second = set.routes.find((r) => r.id === secondId);
+    if (!first || !second) return;
+    if (combineSketchRoutes(firstId, secondId)) toast({ message: `Added ${second.name} to the end of ${first.name}.` });
+  };
+
   const handleAddThreatHere = () => {
-    beginAddThreat(contextMenu.lat, contextMenu.lon);
     setContextMenu(null);
+    if (packs.open && packs.readOnly) {
+      toast({ tone: "warn", message: "This pack is read-only, so nothing new can be added to it." });
+      return;
+    }
+    beginAddThreat(contextMenu.lat, contextMenu.lon);
   };
 
   const handleSketchPointContextMenu = useCallback((routeId, pointId, x, y) => {
@@ -904,9 +1180,27 @@ function App() {
     );
   };
 
+  const handleDeleteSketchPoint = () => {
+    removeSketchPoint(contextMenu.routeId, contextMenu.pointId);
+    setContextMenu(null);
+  };
+
+  // A named point on the line, in one step, rather than adding one and then designating it.
+  const handleInsertCheckpoint = () => {
+    const { routeId, lat, lon } = contextMenu;
+    askPointName("turn", POINT_NAMES.turn, (name) => insertSketchPoint(routeId, lat, lon, { ptType: "turn", name }));
+  };
+
+  const isSketchRoute = (routeId) => sketchedRoutes.some((route) => route.id === routeId);
+  const pointStays =
+    contextMenu?.type === "sketch-point"
+      ? whyPointStays(sketchedRoutes.find((route) => route.id === contextMenu.routeId), contextMenu.pointId)
+      : null;
+
   const handleInsertPointConfirm = () => {
     try {
-      if (contextMenu.routeId.startsWith("sketch-")) {
+      // Found by where it is, not by its id: a Mission Pack's routes keep whatever ids they came with.
+      if (isSketchRoute(contextMenu.routeId)) {
         insertSketchPoint(contextMenu.routeId, contextMenu.lat, contextMenu.lon);
       } else {
         insertPoint(contextMenu.routeId, contextMenu.lat, contextMenu.lon);
@@ -997,6 +1291,22 @@ function App() {
     startDiagramAtTarget([contextMenu.lat, contextMenu.lon], clickedGrid);
   };
 
+  // The phone's Set Target: the target goes where the crosshair is, the middle of the map that shows (read from the
+  // map as it is now, not from its last settled move).
+  const setTargetAtCrosshair = () => {
+    const middle = map?.getCenter?.().wrap();
+    const [lat, lon] = middle ? [middle.lat, middle.lng] : mapCenter;
+    gridLinkShown.current = false;
+    startDiagramAtTarget([lat, lon], gridAt(lat, lon));
+  };
+
+  // A phone has no room for a line of instructions beside the tool: starting to draw says how, once.
+  const togglePhoneDrawing = () => {
+    const starting = !isDrawingLZ && hasActiveTarget && !backstopTools.isDrawing && !drawingLine;
+    toggleDrawingMode();
+    if (starting) toast({ tone: "info", message: "Tap the map at each corner of the LZ/PZ, then Finish LZ." });
+  };
+
   // 2. LZ Right-Click Handler
   const handleLZRightClick = (lat, lon, x, y) => {
     setContextMenu({ x, y, type: "lz", lat, lon });
@@ -1009,11 +1319,15 @@ function App() {
       toast({ tone: "warn", message: "Set a target on the map before drawing an LZ/PZ boundary." });
       return;
     }
+    if (backstopTools.isDrawing || drawingLine) {
+      toast({ tone: "warn", message: DRAWING_ALREADY });
+      return;
+    }
 
     if (isDrawingLZ) {
       // Finish drawing
       if (drawingPoints.length > 2) {
-        setCustomLZ(drawingPoints);
+        setDrawnLZ(drawingPoints, { key: boundaryVisit.current, label: "Draw boundary" });
       }
       setIsDrawingLZ(false);
       setDrawingPoints([]);
@@ -1021,19 +1335,143 @@ function App() {
       // Start drawing
       // Changing an already analyzed boundary makes the existing analysis
       // stale. Keep its graphics, but require analysis again before edits.
+      // Starting and finishing are one thing done: undoing it brings the analysis back.
+      boundaryVisit.current = `boundary-${nextStepSeq()}`;
       if (activeDiagram?.status === "analyzed") {
-        resetAnalysis(activeDiagram.id);
+        resetAnalysis(activeDiagram.id, { key: boundaryVisit.current, label: "Draw boundary" });
       }
-      setCustomLZ(null);
+      setDrawnLZ(null, { key: boundaryVisit.current, label: "Draw boundary" });
       setDrawingPoints([]);
       setIsDrawingLZ(true);
     }
   };
 
+  // A backstop is drawn with clicks on the map, as a boundary and a route are, so only one of them is under way at a time.
+  const toggleBackstopDrawing = () => {
+    if (backstopTools.isDrawing) {
+      if (backstopTools.draftPoints.length >= 2) backstopTools.finishDrawing();
+      else backstopTools.cancelDrawing();
+      return;
+    }
+    if (isDrawingLZ || isSketching || drawingLine) {
+      toast({ tone: "warn", message: DRAWING_ALREADY });
+      return;
+    }
+    if (canEditGraphics && editable) backstopTools.startDrawing();
+  };
+  // A draft belongs to the LZ/PZ it was begun on, and one that can no longer be edited (a pack finished meanwhile) has none.
+  const canDrawBackstop = canEditGraphics && editable && !presented;
+  useEffect(() => {
+    backstopTools.cancelDrawing();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDiagramId, canDrawBackstop]);
+
+  // A FLOT and a phase line are graphics of their own, in no route set (the owner, 2026-11-15): `finish(setId)` puts one in
+  // this session's control measures, or in a pack in the pack's, an item of its own made when the first line is drawn.
+  const packMeasuresFor = () => packs.packRoutes.open.find(isPackMeasures) ?? packs.packRoutes.createItem(MEASURES_NAME, { measures: true });
+  // In a session: its own control measures, or with none of its own yet the set of them that is open (one opened from the
+  // Library goes on being added to, and is saved where it came from).
+  const sessionMeasuresFor = () => {
+    const open = routeSets.filter((set) => set.measures && isMeasuresSetId(set.key)).map((set) => set.key);
+    return open.includes(MEASURES) ? MEASURES : open[0] ?? MEASURES;
+  };
+  const finishIntoMeasures = (finish) => {
+    if (!inPack) {
+      finish(sessionMeasuresFor());
+      return;
+    }
+    const target = packMeasuresFor();
+    if (target) finish(packs.packRoutes.setIdOf(target));
+  };
+  // The lines saved with a route set (before control measures were sets of their own) are moved out of it, to stand alone.
+  const keepLinesOnTheirOwn = (set) => {
+    const from = setIdOfRouteSet(set);
+    const holder = inPack ? packMeasuresFor() : null;
+    if (inPack && !holder) return;
+    const to = inPack ? packs.packRoutes.setIdOf(holder) : sessionMeasuresFor();
+    flotTools.moveFlotsOf(from, to);
+    phaseLineTools.movePhaseLinesOf(from, to);
+    toast({ message: `Moved out of ${routePanelState(set.key).name}. They are on their own now, under Control measures.` });
+  };
+  const startFlotDrawing = () => {
+    if (isDrawingLZ || isSketching || backstopTools.isDrawing || phaseLineTools.isDrawing) {
+      toast({ tone: "warn", message: DRAWING_ALREADY });
+      return;
+    }
+    if (editable) flotTools.startDrawing();
+  };
+  const finishFlotDrawing = () => finishIntoMeasures((setId) => flotTools.finishDrawing(setId));
+  // The sidebar's FLOT button, as its Route button is: on again it finishes the line, or drops one too short to be a line.
+  const toggleFlotDrawing = () => {
+    if (!flotTools.isDrawing) startFlotDrawing();
+    else if (flotTools.draftPoints.length >= 2) finishFlotDrawing();
+    else flotTools.cancelDrawing();
+  };
+
+  const startPhaseLineDrawing = () => {
+    if (isDrawingLZ || isSketching || backstopTools.isDrawing || flotTools.isDrawing) {
+      toast({ tone: "warn", message: DRAWING_ALREADY });
+      return;
+    }
+    if (editable) phaseLineTools.startDrawing();
+  };
+  // A phase line is finished under a name, as a route is. Cancelling the name keeps the line going.
+  const finishPhaseLineDrawing = () => {
+    if (phaseLineTools.draftPoints.length < 2) return;
+    const suggested = nextPhaseLineName(shownPhaseLines);
+    setNameAsk({
+      title: "Name the phase line",
+      subtitle: "It is drawn with PL and this name at each end. You can rename it later.",
+      icon: "pencil",
+      initialName: suggested,
+      confirmLabel: "Finish phase line",
+      upperCase: true,
+      maxLength: PHASE_LINE_NAME_MAX,
+      onConfirm: (name) => {
+        finishIntoMeasures((setId) => phaseLineTools.finishDrawing(cleanPhaseLineName(name) || suggested, setId));
+        setNameAsk(null);
+      },
+    });
+  };
+  const togglePhaseLineDrawing = () => {
+    if (!phaseLineTools.isDrawing) startPhaseLineDrawing();
+    else if (phaseLineTools.draftPoints.length >= 2) finishPhaseLineDrawing();
+    else phaseLineTools.cancelDrawing();
+  };
+  const askPhaseLineName = (id) => {
+    const line = phaseLineTools.phaseLines.find((candidate) => candidate.id === id);
+    if (!line) return;
+    setContextMenu(null);
+    setNameAsk({
+      title: "Rename the phase line",
+      subtitle: "It is drawn with PL and this name at each end.",
+      icon: "pencil",
+      initialName: line.name ?? "",
+      confirmLabel: "Rename",
+      upperCase: true,
+      maxLength: PHASE_LINE_NAME_MAX,
+      onConfirm: (name) => {
+        phaseLineTools.renamePhaseLine(id, name);
+        setNameAsk(null);
+      },
+    });
+  };
+  // A draft belongs to the workspace it was begun in, and a pack that can no longer be edited, or a brief being presented, has none.
+  useEffect(() => {
+    flotTools.cancelDrawing();
+    phaseLineTools.cancelDrawing();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packs.open, editable, Boolean(presented)]);
+
   // A place chosen in the target field (TargetField: a grid or a lat/long in any notation, read in the
   // browser with no call to the API) starts a new LZ/PZ there; startDiagramAtTarget writes its grid into
   // the field, so a pasted coordinate is seen to become the MGRS the rest of the app uses.
   const chooseTarget = (choice) => {
+    // A place from the search is flown to, with Set as target one tap away, as a grid link is: nothing is made yet.
+    if (choice.place) {
+      choosePlaceRef.current(choice);
+      return;
+    }
     gridLinkShown.current = false;
     startDiagramAtTarget([choice.lat, choice.lon], choice.mgrs);
     setIsMobileMenuOpen(false); // Closes the menu if they chose from the sidebar
@@ -1080,6 +1518,22 @@ function App() {
       action: { label: "Set as target", onClick: () => chooseTargetRef.current(choice) },
     });
   }, [toast]);
+  // A place chosen in the search (docs/PLACE_SEARCH.md §6): the map goes there and the field holds its grid.
+  const choosePlace = useCallback((choice) => {
+    const { place, label, ...grid } = choice;
+    gridLinkShown.current = true;
+    setGridInput(grid.mgrs);
+    flights.current += 1;
+    setFlyTo({ lat: grid.lat, lon: grid.lon, zoom: placeZoom(place), key: String(flights.current) });
+    setIsMobileMenuOpen(false);
+    toast({
+      tone: "info",
+      message: `${label ? `${label}, ` : ""}${grid.mgrs}.`,
+      action: { label: "Set as target", onClick: () => chooseTargetRef.current(grid) },
+    });
+  }, [toast]);
+  const choosePlaceRef = useRef(choosePlace);
+  choosePlaceRef.current = choosePlace;
   useEffect(() => {
     showGridLink();
     const onHash = () => {
@@ -1097,38 +1551,116 @@ function App() {
 
   // --- The redesign's frame: top bar, dock, Library and imports (docs/MENU_REDESIGN.md) --------
 
+  // A flight plan or GPX says where a route goes and nothing of how it is flown: it starts from the
+  // mission aircraft's defaults, as a route sketched by hand does.
+  const plannedRoutes = (parsed) => parsed.routes.map((route) => ({ ...route, plan: defaultRoutePlan(activeProfile) }));
+
+  // Always a set of its own, named for the file: joined to this session's sketches it would be saved with them.
+  const openRouteFile = (parsed, { name } = {}) => {
+    if (!feat.routes) throw new Error("Routes are off for this account.");
+    const key = openSavedRoutes(plannedRoutes(parsed), { beside: true });
+    const label = name || parsed.name;
+    routeSaves.rename(key, label);
+    return { key, name: label };
+  };
+
+  const exportPoints = (format, name, points) => {
+    if (format === "gpx") {
+      exportPointsGpx(name, points);
+      return;
+    }
+    exportPointsLps(name, points).catch(() => toast({ tone: "error", message: `“${name}” could not be exported. Check the connection and try again.` }));
+  };
+
+  const savePointFromDialog = ({ setId, newSetName, point, pointId }) => {
+    setPointAsk(null);
+    if (setId && pointId) localPoints.updatePoint(setId, pointId, point);
+    else if (setId) localPoints.addPoint(setId, point);
+    else if (inPack) {
+      if (!packs.packPoints.createItem(newSetName, [{ id: newPointId(), ...point }])) toast({ tone: "error", message: "The pack did not take the point." });
+    } else localPoints.createPointSet(newSetName, [point]);
+    dock.show("imports");
+  };
+
+  const saveOverlay = (overlay) =>
+    overlayTools
+      .save(overlay)
+      .then(() => toast({ message: `Saved “${overlay.name}” to your Library`, action: { label: "Open Library", onClick: () => openLibrary("overlays") } }))
+      .catch((err) => toast({ tone: "error", message: `“${overlay.name}” could not be saved: ${err.response?.data?.error ?? err.message}` }));
+
   const imports = useImports({
     pack: packs.packForPanels,
+    threatsSaved: threatSets.canSave,
+    overlaysSaved: Boolean(feat.cloud_save),
+    documents: { on: feat.documents, saved: Boolean(feat.cloud_save), conversion: documents.conversion },
     importers: {
       msnx: importMission,
       lps: (file, options) => localPoints.importLpsFile(file, options),
-      ths: async (file) => {
-        const count = await importThsFile(file);
+      ths: async (file, options) => {
+        const count = await importThsFile(file, options);
         if (!count) throw new Error("No threats found in this file.");
         return count;
       },
+      routefile: openRouteFile,
+      overlay: (file, options) => overlayTools.importFile(file, options),
+      document: (file, options) => documents.upload(file, options),
     },
     destinations: {
       library: {
         msnx: (result, item) => routeSaves.queueSave(result.fileId, item.name),
         lps: (set) => localPoints.savePointSet(set),
+        routefile: (result) => routeSaves.queueSave(result.key, result.name),
+        overlay: async (overlay) => {
+          await saveOverlay(overlay);
+        },
       },
       pack: {
+        routefile: (parsed, { name } = {}) => {
+          const target = packs.packRoutes.createItem(name || parsed.name);
+          if (!target) throw new Error("The pack did not take them.");
+          setPackRouteTarget(target);
+          loadSketchRoutes(plannedRoutes(parsed), { setId: packs.packRoutes.setIdOf(target) });
+        },
         lps: async (set) => movePointsToPack(set, { createItem: packs.packPoints.createItem, removePointSet: localPoints.removePointSet }),
+        ths: async (file, { name } = {}) => {
+          const parsed = await parseThsFile(file);
+          if (!parsed.length) throw new Error("No threats found in this file.");
+          if (!packs.packThreats.createItem(name || setNameFromFile(file.name), parsed)) throw new Error("The pack did not take them.");
+          return parsed.length;
+        },
+        document: (file, options) => packs.uploadDocument(file, options),
       },
     },
-    onDone: (kinds, imported = []) => {
+    onDone: (allKinds, allImported = []) => {
+      // A document is read, not put on the map: one that went into the pack shows the Pack panel, and one kept in the Library says
+      // where it is (docs/DOCUMENTS.md §9.1). The rest go as they always have.
+      const docs = allImported.filter((item) => item.kind === "document");
+      if (docs.some((item) => item.destination === "library")) {
+        toast({ message: "Kept in your Library under Documents.", action: { label: "Open Library", onClick: () => openLibrary("documents") } });
+      }
+      const kinds = allKinds.filter((kind) => kind !== "document");
+      const imported = allImported.filter((item) => item.kind !== "document");
+      if (imported.length === 0) {
+        if (docs.some((item) => item.destination === "pack")) dock.show("pack");
+        return;
+      }
       // In a pack only the pack's own things are shown (docs/MISSION_PACKS.md §5a): say where a file that
       // went to the Library or stayed in this session is, and do not open an Imports panel that hides it.
-      const elsewhere = inPack ? imported.filter((item) => item.kind === "msnx" || (item.kind === "lps" && item.destination !== "pack")) : [];
+      const elsewhere = inPack ? imported.filter((item) => item.kind === "msnx" || (["lps", "ths", "routefile"].includes(item.kind) && item.destination !== "pack")) : [];
       if (elsewhere.some((item) => item.kind === "msnx")) {
         toast({ tone: "info", message: "The mission file is in your Library session; packs hold sketched routes only. Switch to Library to see it." });
       }
       if (elsewhere.some((item) => item.kind === "lps")) {
         toast({ tone: "info", message: "The local points are in your Library session, not the pack. Switch to Library to see them." });
       }
-      if (kinds.length === 1 && kinds[0] === "ths") dock.show("threats");
-      else if (kinds.includes("msnx")) dock.show("routes");
+      if (elsewhere.some((item) => item.kind === "routefile")) {
+        toast({ tone: "info", message: "The routes are in your Library session, not the pack. Switch to Library to see them." });
+      }
+      if (elsewhere.some((item) => item.kind === "ths")) {
+        toast({ tone: "info", message: "The threats are in your Library, not the pack. Switch to Library to see them." });
+      }
+      if (kinds.length === 1 && kinds[0] === "ths" && elsewhere.length === 0) dock.show("threats");
+      else if (kinds.includes("msnx") || kinds.includes("routefile")) dock.show("routes");
       else if (imported.some((item) => !elsewhere.includes(item))) dock.show("imports");
     },
   });
@@ -1136,7 +1668,16 @@ function App() {
     msnx: useFilePicker({ accept: ".msnx", onFiles: imports.begin }),
     lps: useFilePicker({ accept: ".lps,.LPS", multiple: true, onFiles: imports.begin }),
     ths: useFilePicker({ accept: ".ths,.THS", multiple: true, onFiles: imports.begin }),
-    any: useFilePicker({ accept: ".msnx,.lps,.LPS,.ths,.THS", multiple: true, onFiles: imports.begin }),
+    routefile: useFilePicker({ accept: ".fpl,.FPL,.gpx,.GPX", multiple: true, onFiles: imports.begin }),
+    overlay: useFilePicker({ accept: ".kmz,.KMZ,.kml,.KML", multiple: true, onFiles: imports.begin }),
+    document: useFilePicker({ accept: acceptFor(documents.conversion), multiple: true, onFiles: imports.begin }),
+    // The Library's own Upload: to the Library unless the person chooses the pack in the review.
+    documentToLibrary: useFilePicker({ accept: acceptFor(documents.conversion), multiple: true, onFiles: (files) => imports.begin(files, { prefer: "library" }) }),
+    any: useFilePicker({
+      accept: `.msnx,.lps,.LPS,.ths,.THS,.fpl,.FPL,.gpx,.GPX,.kmz,.KMZ,.kml,.KML${feat.documents ? `,${acceptFor(documents.conversion)}` : ""}`,
+      multiple: true,
+      onFiles: imports.begin,
+    }),
   };
 
   // The Library's lists, loaded once signed in: the LZ/PZ panel offers the recent LZ/PZs, and the
@@ -1147,6 +1688,7 @@ function App() {
     fetchHistory();
     fetchSavedRoutes();
     localPoints.fetchSavedPointSets();
+    overlayTools.fetchSaved();
     // Once per sign-in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedInId]);
@@ -1208,28 +1750,132 @@ function App() {
       onRenamed: (entry, name) =>
         localPoints.setPointSets((prev) => prev.map((set) => (set.savedId === entry.id ? { ...set, name } : set))),
     },
+    ...(feat.cloud_save
+      ? {
+          overlays: {
+            entries: overlayTools.savedOverlays,
+            loading: overlayTools.isLoadingSaved,
+            error: overlayTools.savedError,
+            openIds: new Set(overlayTools.overlays.map((overlay) => overlay.savedId).filter(Boolean)),
+            refresh: overlayTools.fetchSaved,
+            onOpen: async (entry) => {
+              await overlayTools.openSaved(entry);
+              dock.show("imports");
+            },
+            onDelete: (entry) => overlayTools.deleteSaved(entry.id),
+            onRenamed: (entry, name) => overlayTools.renamedInLibrary(entry.id, name),
+          },
+        }
+      : {}),
+    ...(documentsInLibrary
+      ? {
+          documents: {
+            entries: documents.entries,
+            loading: documents.loading,
+            error: documents.error,
+            openIds: documents.openIds,
+            refresh: documents.refresh,
+            onOpen: async (entry) => documents.openLibrary(entry),
+            onDelete: (entry) => documents.remove(entry),
+            onRenamed: () => documents.refresh(),
+            // Upload goes through the import review, as every file does (where it goes, its name).
+            action: { icon: "upload", label: "Upload document", onClick: () => pickers.documentToLibrary.open() },
+            menu: (entry) => [
+              { icon: "upload", title: "New version…", onSelect: () => documents.newLibraryVersion(entry) },
+              { icon: "download", title: "Download PDF", onSelect: () => documents.download(() => getDocumentPdf(entry.id), entry.name) },
+            ],
+            duplicable: false,
+          },
+        }
+      : {}),
+    ...(threatSets.canSave
+      ? {
+          threats: {
+            entries: threatSets.savedSets,
+            loading: threatSets.isLoadingSaved,
+            error: threatSets.savedError,
+            openIds: threatSets.openSavedIds,
+            refresh: threatSets.fetchSavedSets,
+            onOpen: async (entry) => {
+              await threatSets.openSavedSet(entry);
+              dock.show("threats");
+            },
+            onDelete: (entry) => threatSets.deleteSavedSet(entry),
+            onRenamed: () => threatSets.pull(),
+          },
+        }
+      : {}),
   };
   const recentLz = history.filter((entry) => !sessionLzIds.has(entry.id)).slice(0, 3);
   // In a pack, opening something from the Library adds a copy of it to the pack.
-  const PACK_KIND = { lz: "lz", routes: "route", points: "pointset" };
+  const PACK_KIND = { lz: "lz", routes: "route", points: "pointset", threats: "threatset", documents: "document" };
   const libraryView = inPack
     ? Object.fromEntries(
         Object.entries(librarySources).map(([tab, source]) => [
           tab,
-          { ...source, openIds: new Set(), onOpen: (entry) => packs.copyIn(PACK_KIND[tab], entry) },
+          // An overlay never goes in a pack: it is this person's own, opened as it is anywhere else. A document is read wherever it is,
+          // and offered to the pack from its menu.
+          tab === "documents"
+            ? {
+                ...source,
+                openLabel: "Open",
+                openingLabel: "Opening",
+                menu: (entry) => [
+                  ...source.menu(entry),
+                  { icon: "layers", title: `Add to ${packs.meta?.name ?? "the pack"}`, onSelect: () => packs.copyIn("document", entry).catch((err) => toast({ tone: "error", message: err.message })), hidden: packs.readOnly },
+                ],
+              }
+            : PACK_KIND[tab]
+              ? { ...source, openIds: new Set(), onOpen: (entry) => packs.copyIn(PACK_KIND[tab], entry) }
+              : { ...source, openLabel: "Open", openingLabel: "Opening" },
         ]),
       )
     : librarySources;
 
   // What is shown while a pack is open: its own route sets and point sets; the Library's stay loaded.
   const ofOpenPack = (localId) => Boolean(localId) && packLocalRef(localId)?.pack === packs.open;
+  const shownFlots = inPack ? flotTools.flots.filter((f) => ofOpenPack(f.setId)) : flotTools.flots.filter((f) => !f.setId || !packLocalRef(f.setId));
+  const shownPhaseLines = inPack
+    ? phaseLineTools.phaseLines.filter((line) => ofOpenPack(line.setId))
+    : phaseLineTools.phaseLines.filter((line) => !line.setId || !packLocalRef(line.setId));
   const shownSketches = inPack ? sketchedRoutes.filter((r) => ofOpenPack(r.setId)) : sketchedRoutes.filter((r) => !r.setId || !packLocalRef(r.setId));
   const shownImported = inPack ? [] : importedRoutes;
+
+  // Undo and redo (feature/undo): the LZ/PZ showing and the route sets on the map, in this workspace.
+  const undoControls = useUndo({
+    sources: [
+      activeDiagramId && {
+        history: lzWorkspace.workspace.history?.[activeDiagramId],
+        undo: () => lzWorkspace.undoDiagram(activeDiagramId),
+        redo: () => lzWorkspace.redoDiagram(activeDiagramId),
+      },
+      ...Object.entries(sketchHistory)
+        .filter(([key]) => (inPack ? ofOpenPack(key) : !packLocalRef(key)))
+        .map(([key, history]) => ({ history, undo: () => undoSketch(key), redo: () => redoSketch(key) })),
+      ...(inPack
+        ? []
+        : Object.entries(missionHistory).map(([fileId, history]) => ({
+            history,
+            undo: () => undoMission(fileId),
+            redo: () => redoMission(fileId),
+          }))),
+    ],
+    draft: isSketching
+      ? { points: draftPoints.length, removeLast: removeLastDraftPoint }
+      : isDrawingLZ
+        ? { points: drawingPoints.length, removeLast: () => setDrawingPoints((prev) => prev.slice(0, -1)) }
+        : null,
+    lockedReason: packReadOnly ? "This Mission Pack is read-only." : null,
+    keysOff: presenting || is3DOpen || surveysOpen,
+    toast,
+  });
   const shownPointSets = (inPack ? localPoints.pointSets.filter((set) => ofOpenPack(set.id)) : localPoints.pointSets.filter((set) => !packLocalRef(set.id)))
     .map((set) => (packLocalRef(set.id) ? { ...set, packItemId: packLocalRef(set.id).item } : set));
+  // What the search fields can find by name: the sets here now and the person's Library (useLocalPoints fetches it once they go to search).
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- shownPointSets is made anew each render from these.
+  const searchPoints = useMemo(() => searchablePoints(shownPointSets, localPoints.libraryPointSets), [localPoints.pointSets, localPoints.libraryPointSets, inPack, packs.open]);
 
   // The LZ/PZ panel in a pack lists every LZ/PZ in it; one not open here is drawn from the pack's copy.
-  const packItemsByUuid = new Map(packs.items.map((item) => [item.uuid, item]));
   const lzCards = inPack
     ? packs.items
         .filter((item) => item.kind === "lz")
@@ -1275,15 +1921,16 @@ function App() {
   const packRouteSets = inPack
     ? packs.packRoutes.open.map((uuid) => {
         const item = packItemsByUuid.get(uuid);
-        const setId = packs.packRoutes.setIdOf(uuid);
+        const measures = isPackMeasures(uuid);
         return {
           key: uuid,
           kind: "sketch",
           item,
-          routes: sketchedRoutes.filter((r) => r.setId === setId),
+          ...packSetOf(uuid),
+          ...(measures ? { measures } : {}),
           pack: {
             finished: packs.readOnly,
-            target: packRouteSetFor() === uuid,
+            target: !measures && packRouteSetFor() === uuid,
             editedBy: item?.updated_by ?? null,
             editedAt: item?.updated_at ?? null,
           },
@@ -1303,7 +1950,7 @@ function App() {
 
   const lzUnsaved = diagrams.some((d) => d.status === "analyzed" && (d.savedId == null || d.dirty));
   const routesUnsaved = routeSets.some((set) => routeSaves.stateOf(set.key).dirty);
-  const importCount = shownPointSets.length + (inPack ? 0 : routeSets.filter((set) => set.kind === "mission").length) + imports.threatFiles.length;
+  const importCount = shownPointSets.length + (inPack ? 0 : routeSets.filter((set) => set.kind === "mission").length) + imports.threatFiles.length + overlayTools.overlays.length;
   const railItems = [
     ...(inPack
       ? [{ key: "pack", label: "Pack", icon: "layers", iconColor: "var(--pack)", dot: packs.newCount > 0 ? "pack" : null, dotLabel: "Changed since you looked" }]
@@ -1321,6 +1968,8 @@ function App() {
     updatePointName: updateSketchPointName,
     refreshRouteElevations,
     applyForecastWinds,
+    addPoint: addRoutePoint,
+    removePoint: removeSketchPoint,
   };
   const importedPlan = {
     updateRoutePlan: updateImportedRoutePlan,
@@ -1329,6 +1978,9 @@ function App() {
     updatePointName: updateImportedPointName,
     refreshRouteElevations: refreshImportedElevations,
     applyForecastWinds: applyImportedForecastWinds,
+    // A mission's point splits the leg nearest it, in its file; AMPS's legs leave no way to take one out here.
+    addPoint: (routeId, _after, { lat, lon, ...named }) => insertPoint(routeId, lat, lon, named),
+    addsOnNearestLeg: true,
   };
   const localPointNames = shownPointSets.flatMap((set) =>
     set.points.map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, elevationFt: p.elevationFt })),
@@ -1366,18 +2018,110 @@ function App() {
     if (!inPack && dock.panel === "pack") dock.show("lz");
   }, [inPack, dock]);
 
+  // The search: in the top bar on a wide window, the top of the screen on a phone (PhoneBar).
+  const search = (
+    <TopBarSearch
+      value={gridInput}
+      onChange={setGridInput}
+      onChoose={chooseTarget}
+      onShare={(choice) => setShareGrid({ mgrs: choice.mgrs, lat: choice.lat, lon: choice.lon, label: choice.label })}
+      near={targetNear}
+      searchPlaces={feat.place_search ? searchPlaces : null}
+      localPoints={searchPoints}
+      onSearchStart={localPoints.askForLibraryPoints}
+      phone={isMobile}
+    />
+  );
+
   return (
-    <div className={`app-container${presenting ? " app-container--presenting" : ""}`} {...(presenting ? IGNORE_DROPS : {})}>
-      <button
-        className="mobile-hamburger-btn"
-        onClick={() => setIsMobileMenuOpen(true)}
-      >
-        ☰
-      </button>
+    // Files dropped anywhere in the window are imported (the bar and its open search lie over the map), but not while a brief is presented.
+    <div className={`app-container${presenting ? " app-container--presenting" : ""}`} {...(presenting ? IGNORE_DROPS : imports.dragProps)}>
+      {/* A phone's top: the search across the screen, and the button for the menu the top bar is put away in. */}
+      {isMobile && !presenting && (
+        <PhoneBar
+          search={search}
+          menuOpen={phoneFrame.menuOpen}
+          onToggleMenu={phoneFrame.toggleMenu}
+          onSearchStart={phoneFrame.closeMenu}
+          pack={packs.topPack}
+          packStatus={packs.topStatus ?? "live"}
+        />
+      )}
+      <div className="phone-frame__status" aria-live="polite">{isMobile ? phoneFrame.status : ""}</div>
+      {/* Across the whole window, over the control panel and the map alike (the dock and the panel sit under it). */}
+      <TopBar
+        undo={undoControls}
+        user={user}
+        isAdmin={Boolean(user?.is_admin)}
+        onOpenSurveys={user?.is_admin || feat.lz_surveys ? () => setSurveysOpen(true) : undefined}
+        onSignOut={signOut}
+        onOpenLibrary={() => openLibrary("lz")}
+        searchSlot={isMobile ? null : search}
+        phone={isMobile ? { open: phoneFrame.menuOpen, onDone: phoneFrame.closeMenu } : null}
+        briefSlot={feat.mission_brief ? (
+          <BriefMenu packName={inPack ? packs.meta?.name ?? "the pack" : null} summary={brief.summary} onGenerate={() => setBriefOpen(true)} onPresent={presentBrief} />
+        ) : null}
+        onImport={(kind) => pickers[kind]?.open()}
+        canImport={{
+          msnx: feat.msnx_import && !inPack,
+          ths: feat.threats,
+          routefile: feat.routes,
+          // Into the Library, or the open pack for an editor (documentRules says the same of a file dropped on the map); not offered
+          // at all to an account without documents.
+          document: feat.documents ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
+        }}
+        exportKinds={exportKinds}
+        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : setShowThreatExport({ setId: null }))}
+        pack={packs.topPack}
+        packStatus={packs.topStatus ?? "live"}
+        people={packPeople}
+        switcher={workspaceSwitcher}
+        renderSwitcher={
+          feat.mission_packs
+            ? ({ open, close, anchorRef }) => (
+                <WorkspaceSwitcher
+                  open={open}
+                  onClose={close}
+                  anchorRef={anchorRef}
+                  onOpen={packs.home.refresh}
+                  current={packs.open}
+                  here={packPeople.length}
+                  packs={packs.home.packs}
+                  invites={packs.home.invites}
+                  teams={packs.home.teams}
+                  library={{
+                    lz: history.length,
+                    routes: savedRoutes.length,
+                    points: localPoints.savedPointSets.length,
+                    threats: threatSets.canSave ? threatSets.savedSets.length : undefined,
+                    unsaved: inPack ? packs.parkedUnsaved : diagrams.filter((d) => d.status === "analyzed" && (d.savedId == null || d.dirty)).length,
+                  }}
+                  onPick={(...args) => {
+                    phoneFrame.closeMenu();
+                    return packs.openPack(...args);
+                  }}
+                  onNewPack={(...args) => {
+                    phoneFrame.closeMenu();
+                    return packs.newPack(...args);
+                  }}
+                  onManageTeams={(...args) => {
+                    phoneFrame.closeMenu();
+                    return packs.manageTeams(...args);
+                  }}
+                  onAccept={(invite) => packs.answerInvite(invite, true)}
+                  onDecline={(invite) => packs.answerInvite(invite, false)}
+                />
+              )
+            : undefined
+        }
+        onOpenMenu={isMobile ? () => setIsMobileMenuOpen(true) : undefined}
+      />
       <div
         className={`sidebar ${isMobileMenuOpen ? "mobile-open" : ""} ${
           sidebarCompact ? "sidebar-compact" : ""
         }`}
+        // On a phone it is a full-screen menu, off the screen until opened: out of the keyboard's and a screen reader's reach too.
+        inert={isMobile && !isMobileMenuOpen}
       >
         <div className="sidebar-header">
           <button
@@ -1411,6 +2155,13 @@ function App() {
           showLZOutline={showLZOutline}
           setShowLZOutline={setShowLZOutline}
           addSector={addSectorOfFire}
+          isDrawingBackstop={backstopTools.isDrawing}
+          onToggleBackstop={toggleBackstopDrawing}
+          isDrawingFlot={flotTools.isDrawing}
+          onToggleFlot={toggleFlotDrawing}
+          isDrawingPhaseLine={phaseLineTools.isDrawing}
+          onTogglePhaseLine={togglePhaseLineDrawing}
+          canDrawLines={editable}
           exportBox={exportBox}
           enableExportMode={enableExportMode}
           setIsExporting={setIsExporting}
@@ -1425,10 +2176,6 @@ function App() {
           }}
           isMobileMenuOpen={isMobileMenuOpen}
           closeMobileMenu={() => setIsMobileMenuOpen(false)}
-          gridInput={gridInput}
-          setGridInput={setGridInput}
-          onChooseTarget={chooseTarget}
-          targetNear={targetNear}
           isDrawingLZ={isDrawingLZ}
           toggleDrawingMode={toggleDrawingMode}
           performTerrainAnalysis={performTerrainAnalysis}
@@ -1459,56 +2206,19 @@ function App() {
           <SandtableSteps sandtable={sandtable} />
         </>
       )}
-      <div className="map-area" {...(presenting ? {} : imports.dragProps)}>
-        <TopBar
-          user={user}
-          isAdmin={Boolean(user?.is_admin)}
-          onOpenSurveys={user?.is_admin || feat.lz_surveys ? () => setSurveysOpen(true) : undefined}
-          onSignOut={logout}
-          onOpenLibrary={() => openLibrary("lz")}
-          briefSlot={feat.mission_brief ? (
-            <BriefMenu packName={inPack ? packs.meta?.name ?? "the pack" : null} summary={brief.summary} onGenerate={() => setBriefOpen(true)} onPresent={presentBrief} />
-          ) : null}
-          onImport={(kind) => pickers[kind]?.open()}
-          canImport={{ msnx: feat.msnx_import && !inPack, ths: feat.threats }}
-          pack={packs.topPack}
-          packStatus={packs.topStatus ?? "live"}
-          people={packPeople}
-          switcher={workspaceSwitcher}
-          renderSwitcher={
-            feat.mission_packs
-              ? ({ open, close, anchorRef }) => (
-                  <WorkspaceSwitcher
-                    open={open}
-                    onClose={close}
-                    anchorRef={anchorRef}
-                    onOpen={packs.home.refresh}
-                    current={packs.open}
-                    here={packPeople.length}
-                    packs={packs.home.packs}
-                    invites={packs.home.invites}
-                    teams={packs.home.teams}
-                    library={{
-                      lz: history.length,
-                      routes: savedRoutes.length,
-                      points: localPoints.savedPointSets.length,
-                      unsaved: inPack ? packs.parkedUnsaved : diagrams.filter((d) => d.status === "analyzed" && (d.savedId == null || d.dirty)).length,
-                    }}
-                    onPick={packs.openPack}
-                    onNewPack={packs.newPack}
-                    onManageTeams={packs.manageTeams}
-                    onAccept={(invite) => packs.answerInvite(invite, true)}
-                    onDecline={(invite) => packs.answerInvite(invite, false)}
-                  />
-                )
-              : undefined
-          }
-          onOpenMenu={isMobile ? () => setIsMobileMenuOpen(true) : undefined}
-        />
+      <div className="map-area">
         <div
-          className={`shell-map${dock.collapsed ? " shell-map--dock-collapsed" : ""}${inPack && packs.meta?.status === "finished" ? " shell-map--banner" : ""}`}
+          ref={shellMapRef}
+          className={`shell-map${dock.collapsed ? " shell-map--dock-collapsed" : ""}${inPack && packs.meta?.status === "finished" ? " shell-map--banner" : ""}${phoneFrame.hidden ? " shell-map--bare" : ""}`}
         >
-        <UnitBadge />
+        <MapZoom map={map} />
+        {/* A phone's crosshair: the middle of the map that shows, where Set Target puts the target (phoneFrame.css). */}
+        <div className="map-crosshair" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round">
+            <path d="M22 3v13M22 28v13M3 22h13M28 22h13" />
+            <circle cx="22" cy="22" r="1.2" fill="#ffffff" stroke="none" />
+          </svg>
+        </div>
         {inPack && packs.meta?.status === "finished" && (
           <FinishedBanner
             pack={packs.meta}
@@ -1523,40 +2233,96 @@ function App() {
           setMapStyle={setMapStyle}
           showMgrsGrid={showMgrsGrid}
           setShowMgrsGrid={setShowMgrsGrid}
+          showRouteDoghouses={showRouteDoghouses}
+          setShowRouteDoghouses={feat.routes ? setShowRouteDoghouses : undefined}
+          vfrCharts={vfrCharts}
+          overlays={overlayTools.overlays}
+          onToggleOverlay={overlayTools.toggle}
         />
-        <MobileGridInput
-          gridInput={gridInput}
-          setGridInput={setGridInput}
-          onChooseTarget={chooseTarget}
-          targetNear={targetNear}
-        />
-        <MobileQuickAccess
-          features={feat}
-          addHelo={addHelo}
-          addPZMarker={addPZMarker}
-          addSector={addSectorOfFire}
-          addUnit={addUnit}
-          onOpenUnitBuilder={() => setShowUnitBuilder(true)}
-          addGoAround={addGoAround}
-          enableExportMode={enableExportMode}
-          onDownloadClick={() => setIsExporting(true)}
-          exportBox={exportBox}
-          isExporting={isExporting}
-          exportProgress={exportProgress}
-          isSketching={isSketching}
-          toggleRouteSketch={toggleRouteSketch}
-          onAnalyze={performTerrainAnalysis}
-          onToggleDrawing={toggleDrawingMode}
-          isDrawingLZ={isDrawingLZ}
-          canAnalyze={canAnalyze && editable}
-          canDrawBoundary={hasActiveTarget && editable}
-          canUseDiagramTools={canEditGraphics && editable}
-          canSaveDiagram={canEditGraphics && editable}
-          canExport={canEditGraphics}
-          diagramStatus={diagramStatus}
-          diagramReadinessText={diagramReadinessText}
-        />
+        {isMobile && (
+          <MobileQuickAccess
+            undo={undoControls}
+            features={feat}
+            hasTarget={hasActiveTarget}
+            analyzed={canEditGraphics}
+            editable={editable}
+            isDrawingLZ={isDrawingLZ}
+            isSketching={isSketching}
+            isDrawingBackstop={backstopTools.isDrawing}
+            isDrawingFlot={flotTools.isDrawing}
+            isDrawingPhaseLine={phaseLineTools.isDrawing}
+            onStartFlot={startFlotDrawing}
+            onStartPhaseLine={startPhaseLineDrawing}
+            mapHeight={mapHeight}
+            folded={phoneFrame.toolsFolded}
+            onToggleFolded={phoneFrame.toggleTools}
+            hidden={phoneFrame.hidden}
+            onSetTarget={setTargetAtCrosshair}
+            toggleRouteSketch={toggleRouteSketch}
+            onAnalyze={performTerrainAnalysis}
+            onToggleDrawing={togglePhoneDrawing}
+            addHelo={addHelo}
+            addPZMarker={addPZMarker}
+            addSector={addSectorOfFire}
+            onToggleBackstop={toggleBackstopDrawing}
+            addUnit={addUnit}
+            onOpenUnitBuilder={() => setShowUnitBuilder(true)}
+            addGoAround={addGoAround}
+            canExport={canEditGraphics}
+            enableExportMode={enableExportMode}
+            onDownloadClick={() => setIsExporting(true)}
+            exportBox={exportBox}
+            isExporting={isExporting}
+            exportProgress={exportProgress}
+          />
+        )}
+        {flotTools.isDrawing && (
+          <BackstopDrawBar
+            title="Drawing the FLOT."
+            hint="Click the map along the line, in order."
+            points={flotTools.draftPoints.length}
+            onUndo={flotTools.undoDraftPoint}
+            onCancel={flotTools.cancelDrawing}
+            onFinish={finishFlotDrawing}
+          />
+        )}
+        {phaseLineTools.isDrawing && (
+          <BackstopDrawBar
+            title="Drawing a phase line."
+            hint="Click the map along the line, in order."
+            points={phaseLineTools.draftPoints.length}
+            onUndo={phaseLineTools.undoDraftPoint}
+            onCancel={phaseLineTools.cancelDrawing}
+            onFinish={finishPhaseLineDrawing}
+          />
+        )}
+        {backstopTools.isDrawing && (
+          <BackstopDrawBar
+            points={backstopTools.draftPoints.length}
+            onUndo={backstopTools.undoDraftPoint}
+            onCancel={backstopTools.cancelDrawing}
+            onFinish={backstopTools.finishDrawing}
+          />
+        )}
         <MapView
+          backstops={backstopTools.backstops}
+          updateBackstop={mapEdit(backstopTools.updateBackstop)}
+          onBackstopContextMenu={(id, x, y) => setContextMenu({ type: "backstop", id, x, y })}
+          isDrawingBackstop={backstopTools.isDrawing}
+          backstopDraftPoints={backstopTools.draftPoints}
+          addBackstopDraftPoint={backstopTools.addDraftPoint}
+          flots={shownFlots}
+          updateFlot={mapEdit(flotTools.updateFlot)}
+          onFlotContextMenu={(id, x, y) => setContextMenu({ type: "flot", id, x, y })}
+          isDrawingFlot={flotTools.isDrawing}
+          flotDraftPoints={flotTools.draftPoints}
+          addFlotDraftPoint={flotTools.addDraftPoint}
+          phaseLines={shownPhaseLines}
+          updatePhaseLine={mapEdit(phaseLineTools.updatePhaseLine)}
+          onPhaseLineContextMenu={(id, x, y) => setContextMenu({ type: "phaseLine", id, x, y })}
+          isDrawingPhaseLine={phaseLineTools.isDrawing}
+          phaseLineDraftPoints={phaseLineTools.draftPoints}
+          addPhaseLineDraftPoint={phaseLineTools.addDraftPoint}
           flyTo={flyTo}
           importedRoutes={shownImported}
           onUpdateMsnxPointPosition={mapEdit(updatePointPosition)}
@@ -1616,16 +2382,23 @@ function App() {
           handleLZRightClick={editable ? handleLZRightClick : handleMapRightClick}
           setContextMenu={setContextMenu}
           mapStyle={mapStyle}
+          vfrCharts={vfrCharts}
           showMgrsGrid={showMgrsGrid}
+          showRouteDoghouses={showRouteDoghouses}
+          mapOverlays={overlayTools.overlays}
+          overlayFit={overlayTools.fit}
           localPointSets={shownPointSets}
           onAddLocalPointToRoute={mapEdit(handleAddLocalPointToRoute)}
           threats={threats}
-          onThreatMove={moveThreat}
-          onThreatEdit={beginEditThreat}
+          onThreatMove={packReadOnly ? undefined : moveThreat}
+          onThreatEdit={packReadOnly ? undefined : beginEditThreat}
           onMapMove={setMapCenter}
+          onMap={setMap}
+          frameTap={isMobile ? phoneFrame : null}
           presence={inPack ? packs.others : undefined}
           onPoint={inPack ? packs.pointAt : undefined}
           presentation={presenting ? sandtable.presentation : null}
+          lzShown={!showOverlay}
         />
         {presenting && <SandtableStage sandtable={sandtable} />}
 
@@ -1639,19 +2412,20 @@ function App() {
         {imports.overlay}
         </div>
 
-        <Dock items={railItems} dock={dock}>
+        <Dock items={railItems} dock={dock} away={phoneFrame.hidden}>
           {dock.panel === "pack" && inPack && packs.meta && (
             <PackPanel
               pack={packs.meta}
               members={packs.session?.members ?? []}
               audience={packs.packForPanels?.memberCount}
-              items={packs.items}
+              items={feat.threats ? packs.items : packs.items.filter((item) => item.kind !== "threatset")}
               openIds={packs.openIds}
               people={packs.others}
               me={user?.id}
               newSince={packs.seen.newSince}
               readOnly={packs.readOnly}
-              actions={packs.actions}
+              // Every member reads a pack's documents; uploading one, or a new version, needs the feature (§9.3).
+              actions={feat.documents ? { ...packs.actions, uploadDocument: pickers.document.open } : { ...packs.actions, newVersion: undefined }}
               tab={packs.panelTab}
               setTab={packs.setPanelTab}
               dropped={packs.dropped}
@@ -1719,27 +2493,48 @@ function App() {
                 saveAs: (set) => (set.pack ? set.item && packs.actions.saveCopy(set.item) : routeSaves.saveAs(set.key)),
                 rename: (set, name) => (set.pack ? packs.packRoutes.renameSet(set.key, name) : routeSaves.rename(set.key, name)),
                 close: (set) => (set.pack ? set.item && packs.actions.close(set.item) : closeRouteSet(set)),
-                sketchInto: inPack
-                  ? (set) => {
-                      setPackRouteTarget(set.key);
-                      if (!isSketching) startSketch();
+                sketchInto: (set) => {
+                  if (set.pack) setPackRouteTarget(set.key);
+                  else setSketchTarget(set.key === SKETCHES ? null : set.key);
+                  if (!isSketching) beginRouteSketch();
+                },
+                // Arranging routes is editing them: none of it in a read-only pack, or without the routes feature.
+                ...(feat.routes && editable
+                  ? {
+                      newSet: askNewRouteSet,
+                      moveRoute: moveRouteToSet,
+                      combineRoutes: combineRoutesOfSet,
+                      recolor: (set, id, color) => (set.kind === "mission" ? setRouteColor(id, color) : setSketchRouteColor(id, color)),
                     }
-                  : undefined,
+                  : {}),
                 addToPack:
                   feat.mission_packs && !inPack ? (set, link) => link && packs.addToPack("route", { id: link.id, name: link.name }) : undefined,
                 export: (set, { withThreats }) => exportRouteSet(set, withThreats),
-                share: setForeFlightRoute,
+                share: (route) => setForeFlightShare({ route }),
+                // Every route of the set, hidden on the map or not; its FLOTs are in no export.
+                shareSet: (set, name) => setForeFlightShare({ set: { name, routes: set.routes } }),
                 toggleVisibility: (set, id) => (set.kind === "mission" ? toggleRouteVisibility(id) : toggleSketchVisibility(id)),
                 removeRoute: (set, id) => (set.kind === "mission" ? removeRoute(id) : removeSketchRoute(id)),
+                flipFlot: flotTools.flipFlot,
+                removeFlot: flotTools.deleteFlot,
+                renamePhaseLine: askPhaseLineName,
+                removePhaseLine: phaseLineTools.deletePhaseLine,
+                keepLinesOnTheirOwn: editable ? keepLinesOnTheirOwn : undefined,
               }}
               plan={(set) => (set.kind === "mission" ? importedPlan : sketchedPlan)}
               localPointNames={localPointNames}
+              pointSearch={{
+                near: targetNear,
+                searchPlaces: feat.place_search ? searchPlaces : null,
+                localPoints: searchPoints,
+                onSearchStart: localPoints.askForLibraryPoints,
+              }}
               sketch={{
                 active: isSketching,
                 name: `ROUTE ${sketchedRoutes.length + 1}`,
                 points: draftPoints.length,
                 enabled: feat.routes && editable,
-                onStart: startSketch,
+                onStart: beginRouteSketch,
                 onCancel: cancelSketch,
                 onFinish: toggleRouteSketch,
               }}
@@ -1755,12 +2550,20 @@ function App() {
               onImport={pickers.ths.open}
               onEdit={beginEditThreat}
               onRemove={removeThreat}
-              onRemoveAll={() => threats.forEach((threat) => removeThreat(threat.id))}
+              onRemoveAll={threatSets.removeAllThreats}
+              sets={threatSets.sets}
+              activeId={threatSets.activeId}
+              saveStates={threatSets.saveStates}
+              canSave={threatSets.canSave}
+              pack={inPack ? { name: packs.meta?.name ?? "the pack", readOnly: packs.readOnly } : null}
+              onRenameSet={inPack ? (id, name) => packs.packThreats.renameSet(packLocalRef(id).item, name) : threatSets.renameSet}
+              onCloseSet={inPack ? (id) => packItemOf(id) && packs.actions.close(packItemOf(id)) : threatSets.closeSet}
+              onMakeActive={threatSets.setActiveSet}
               onToggleVisibility={toggleThreatVisibility}
-              onExportThs={() =>
-                Promise.resolve(exportThsFile("threats")).catch((err) => toast({ tone: "error", message: `The .ths could not be made: ${err.message}` }))
+              onExportThs={(setId) =>
+                Promise.resolve(exportThsFile(threatFileName(setId), { setId })).catch((err) => toast({ tone: "error", message: `The .ths could not be made: ${err.message}` }))
               }
-              onExportKmz={() => setShowThreatExport(true)}
+              onExportKmz={(setId) => setShowThreatExport({ setId })}
               onCollapse={() => dock.setCollapsed(true)}
             />
           )}
@@ -1772,8 +2575,21 @@ function App() {
                 .filter((set) => set.kind === "mission")
                 .map((set) => ({ key: set.key, fileName: set.fileName, summary: setSummary(set.routes), saved: Boolean(routeSaves.stateOf(set.key).link) }))}
               threatFiles={imports.threatFiles}
+              threatsSaved={threatSets.canSave}
               onImport={pickers.any.open}
               onTogglePoints={localPoints.togglePointSetVisibility}
+              canEditPoints={!packReadOnly}
+              canExportPoints={Boolean(feat.exports)}
+              onNewPoint={(setId, group) => setPointAsk({ setId, group })}
+              onEditPoint={(set, point) => setPointAsk({ setId: set.id, point })}
+              onRemovePoint={(set, point) => setPointRemoval({ set, point })}
+              onExportPoints={exportPoints}
+              onRenamePoints={localPoints.renamePointSet}
+              overlays={overlayTools.overlays}
+              onToggleOverlay={overlayTools.toggle}
+              onSaveOverlay={feat.cloud_save ? saveOverlay : undefined}
+              onZoomOverlay={overlayTools.zoomTo}
+              onRemoveOverlay={overlayTools.remove}
               onSavePoints={
                 feat.cloud_save
                   ? (set) =>
@@ -1807,29 +2623,46 @@ function App() {
             // Clamp to the viewport so the menu never spills off a screen edge
             // (especially on phones, where a tap near the right/bottom would
             // otherwise push it out of view).
-            left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 178)),
+            // 214: the grid on one line with its share button beside it.
+            left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 214)),
             top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 340)),
             zIndex: 99999,
           }}
         >
           {contextMenu.type === "map" ? (
             <>
-              <CopyGridTitle grid={clickedGrid} onCopied={() => setContextMenu(null)} />
+              <div className="ctx-title-row">
+                <CopyGridTitle grid={clickedGrid} onCopied={() => setContextMenu(null)} />
+                {toMgrs(contextMenu.lat, contextMenu.lon) && (
+                  <button
+                    type="button"
+                    className="ctx-title-share"
+                    aria-label={`Share grid ${clickedGrid}`}
+                    title="Share grid"
+                    onClick={() => {
+                      shareAt(contextMenu.lat, contextMenu.lon);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Icon name="share" size={14} />
+                  </button>
+                )}
+              </div>
               <button
                 className="ctx-btn ctx-btn--success"
                 onClick={handleSetAsTarget}
               >
                 Set as Target
               </button>
-              {toMgrs(contextMenu.lat, contextMenu.lon) && (
+              {!packReadOnly && (
                 <button
                   className="ctx-btn"
                   onClick={() => {
-                    shareAt(contextMenu.lat, contextMenu.lon);
+                    setPointAsk({ at: { lat: contextMenu.lat, lon: contextMenu.lon } });
                     setContextMenu(null);
                   }}
                 >
-                  Share grid…
+                  Add Local Point Here
                 </button>
               )}
               <button
@@ -1839,27 +2672,78 @@ function App() {
                 Add Threat Here
               </button>
             </>
+          ) : contextMenu.type === "flot" ? (
+            <>
+              <button
+                className="ctx-btn"
+                onClick={() => {
+                  flotTools.flipFlot(contextMenu.id);
+                  setContextMenu(null);
+                }}
+              >
+                Flip the scallops
+              </button>
+              <button
+                className="ctx-btn ctx-btn--danger"
+                onClick={() => {
+                  flotTools.deleteFlot(contextMenu.id);
+                  setContextMenu(null);
+                }}
+              >
+                Delete FLOT
+              </button>
+            </>
+          ) : contextMenu.type === "phaseLine" ? (
+            <>
+              <button className="ctx-btn" onClick={() => askPhaseLineName(contextMenu.id)}>
+                Rename…
+              </button>
+              <button
+                className="ctx-btn ctx-btn--danger"
+                onClick={() => {
+                  phaseLineTools.deletePhaseLine(contextMenu.id);
+                  setContextMenu(null);
+                }}
+              >
+                Delete phase line
+              </button>
+            </>
+          ) : contextMenu.type === "backstop" ? (
+            <button
+              className="ctx-btn ctx-btn--danger"
+              onClick={() => {
+                backstopTools.deleteBackstop(contextMenu.id);
+                setContextMenu(null);
+              }}
+            >
+              Delete backstop
+            </button>
           ) : contextMenu.type === "lz" ? (
             // --- THE LZ CONTEXT MENU ---
             <>
-              <CopyGridTitle grid={clickedGrid} onCopied={() => setContextMenu(null)} />
+              <div className="ctx-title-row">
+                <CopyGridTitle grid={clickedGrid} onCopied={() => setContextMenu(null)} />
+                {toMgrs(contextMenu.lat, contextMenu.lon) && (
+                  <button
+                    type="button"
+                    className="ctx-title-share"
+                    aria-label={`Share grid ${clickedGrid}`}
+                    title="Share grid"
+                    onClick={() => {
+                      shareAt(contextMenu.lat, contextMenu.lon);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Icon name="share" size={14} />
+                  </button>
+                )}
+              </div>
               <button
                 className="ctx-btn ctx-btn--success"
                 onClick={handleSetAsTarget}
               >
                 Set as Target
               </button>
-              {toMgrs(contextMenu.lat, contextMenu.lon) && (
-                <button
-                  className="ctx-btn"
-                  onClick={() => {
-                    shareAt(contextMenu.lat, contextMenu.lon);
-                    setContextMenu(null);
-                  }}
-                >
-                  Share grid…
-                </button>
-              )}
 
               <hr className="ctx-divider" />
 
@@ -1879,7 +2763,7 @@ function App() {
               <button
                 className="ctx-btn ctx-btn--danger"
                 onClick={() => {
-                  setCustomLZ(null);
+                  setDrawnLZ(null);
                   setDrawingPoints([]);
                   setContextMenu(null);
                 }}
@@ -1927,8 +2811,13 @@ function App() {
                 className="ctx-btn ctx-btn--success"
                 onClick={handleInsertPointConfirm}
               >
-                Insert Point Here
+                + Add point here
               </button>
+              {isSketchRoute(contextMenu.routeId) && (
+                <button className="ctx-btn ctx-btn--primary" onClick={handleInsertCheckpoint}>
+                  ● Add checkpoint here
+                </button>
+              )}
               <button
                 className="ctx-btn ctx-btn--ghost"
                 onClick={() => setContextMenu(null)}
@@ -1963,6 +2852,14 @@ function App() {
                 Rename
               </button>
               <button
+                className="ctx-btn ctx-btn--danger"
+                onClick={handleDeleteSketchPoint}
+                disabled={Boolean(pointStays)}
+              >
+                ✕ Delete point
+              </button>
+              {pointStays && <div className="ctx-label">{pointStays}</div>}
+              <button
                 className="ctx-btn ctx-btn--ghost"
                 onClick={() => setContextMenu(null)}
               >
@@ -1992,24 +2889,36 @@ function App() {
       />
 
       <ForeFlightModal
-        route={foreFlightRoute}
-        onClose={() => setForeFlightRoute(null)}
+        route={foreFlightShare?.route ?? null}
+        set={foreFlightShare?.set ?? null}
+        onClose={() => setForeFlightShare(null)}
       />
 
       {editingThreat && (
         <ThreatDialog
           editing={editingThreat}
-          onSave={saveThreat}
+          onSave={(threat) => saveThreat(threat, { createSet: inPack ? (first) => packs.packThreats.createItem("", [first]) : undefined })}
           onCancel={cancelThreatEdit}
         />
       )}
 
       {showThreatExport && (
         <ThreatExportModal
-          threats={threats}
-          onDownload={() => exportKmzFile("threats")}
-          onDownloadThs={() => exportThsFile("threats")}
-          onClose={() => setShowThreatExport(false)}
+          sets={threatSets.sets}
+          initialSetId={showThreatExport.setId ?? null}
+          onDownload={({ setId, format }) => exportKmzFile(threatFileName(setId), { setId, format })}
+          onDownloadThs={({ setId }) => exportThsFile(threatFileName(setId), { setId })}
+          onClose={() => setShowThreatExport(null)}
+        />
+      )}
+
+      {showOverlay && map && (
+        <MissionOverlayDialog
+          map={map}
+          defaultName={inPack ? packs.meta?.name || "MISSION OVERLAY" : activeDiagram?.name || "MISSION OVERLAY"}
+          mapStyle={mapStyle}
+          notify={toast}
+          onClose={() => setShowOverlay(false)}
         />
       )}
 
@@ -2057,10 +2966,25 @@ function App() {
       {routeSaves.dialogs}
       {imports.dialog}
       {nameAsk && <NameDialog {...nameAsk} onCancel={() => setNameAsk(null)} />}
+      {pointAsk && <PointDialog ask={pointAsk} sets={shownPointSets} near={targetNear} onCancel={() => setPointAsk(null)} onSave={savePointFromDialog} />}
+      {pointRemoval && (
+        <ConfirmDialog
+          title={`Delete ${pointRemoval.point.name || "this point"}?`}
+          confirmLabel="Delete point"
+          confirmTone="danger"
+          onCancel={() => setPointRemoval(null)}
+          onConfirm={() => {
+            localPoints.removePoint(pointRemoval.set.id, pointRemoval.point.id);
+            setPointRemoval(null);
+          }}
+        >
+          It is taken out of {pointRemoval.set.name}.{pointRemoval.set.savedId ? " The Library copy changes when you next update it." : ""}
+        </ConfirmDialog>
+      )}
       {closingSet && closingState && (
         <ConfirmDialog
           title={`Save changes to ${closingState.name}?`}
-          text="You have unsaved changes. If you close these routes now they are lost."
+          text={`You have unsaved changes. If you close ${closingSet.measures ? "these control measures" : "these routes"} now they are lost.`}
           icon="alertTriangle"
           iconTone="warn"
           confirmLabel="Save"
@@ -2109,6 +3033,11 @@ function App() {
       {pickers.msnx.element}
       {pickers.lps.element}
       {pickers.ths.element}
+      {pickers.routefile.element}
+      {pickers.overlay.element}
+      {pickers.document.element}
+      {pickers.documentToLibrary.element}
+      {documents.dialogs}
       {pickers.any.element}
 
       {exportSuccess && (

@@ -6,6 +6,7 @@ import NameDialog from "../../ui/NameDialog";
 import { dateAtTime } from "../../ui/time";
 import { copyFromLibrary, deleteItemOp, droppedVersions, myEditsName, saveVersionToLibrary } from "../packActions";
 import * as packApi from "../packApi";
+import { documentDetail } from "../../documents/documentWords";
 import { packDiagramId } from "../packLz";
 import { packLocalRef } from "../packRef";
 import { actorName, renameSummary, updateFromOriginalSummary } from "../packSentences";
@@ -14,6 +15,7 @@ import { useMissionPack } from "../useMissionPack";
 import { usePackLz } from "../usePackLz";
 import { usePackPoints } from "../usePackPoints";
 import { usePackRoutes } from "../usePackRoutes";
+import { usePackThreats } from "../usePackThreats";
 import { changedSince, usePackSeen } from "../usePackSeen";
 import MembersDialog from "./MembersDialog";
 import NewPackDialog from "./NewPackDialog";
@@ -29,8 +31,9 @@ import { usePacksHome } from "./usePacksHome";
  *  - Opening a pack parks the Library's open LZ/PZs (with their unsaved changes) and puts them back
  *    on the way out: switching never discards anything. The Library's routes, points and missions
  *    stay loaded but are not shown while a pack is open.
- *  - In a pack, the pack's route sets and point sets are all on the map, and its first LZ/PZ is
- *    opened; anything created while it is open goes into it.
+ *  - In a pack, the pack's route sets, point sets and sets of threats are all on the map, and its
+ *    first LZ/PZ is opened; anything created while it is open goes into it. The person's own threats
+ *    stay as they are and come back on the way out.
  *  - "Who is here" is only the people who have this pack open (the live service's presence), never
  *    whether someone is signed in somewhere. Each person's pointer is shared as they move it over the
  *    map, so the others see where they are looking.
@@ -173,6 +176,38 @@ export const UpdateFromOriginalDialog = ({ packUuid, item, me, getItem = packApi
   );
 };
 
+const NO_THREATS = { on: false, packSets: null, setPackSets: () => {}, fetchMasks: () => {} };
+
+/** The viewer's key for a pack's document. */
+export const packDocumentKey = (packUuid, itemUuid) => `pack:${packUuid}:${itemUuid}`;
+
+/**
+ * What the document viewer does as the open pack changes, for the document it shows (`key`, the viewer's): closes it when it is
+ * another pack's or no longer in this one, opens it again on a new version (its PDF's hash moved on), else nothing. A Library
+ * document's viewer is never touched, and nothing is decided while the pack is still loading. `seen` is the PDF last seen for the
+ * key, which the caller keeps for the next look.
+ */
+/** The pack and item a viewer's key names, or null for a key that is not a pack's (a pack's uuid has no colon; an item's id might). */
+export const packDocumentOf = (key) => {
+  if (!key?.startsWith("pack:")) return null;
+  const rest = key.slice("pack:".length);
+  const at = rest.indexOf(":");
+  return at < 0 ? null : { pack: rest.slice(0, at), item: rest.slice(at + 1) };
+};
+
+export const followViewedDocument = ({ key, open, loaded, items, seen }) => {
+  const of = packDocumentOf(key);
+  if (!of) return { action: null, seen: null };
+  const { pack: packOf, item: itemOf } = of;
+  if (packOf !== open) return { action: "close", seen: null };
+  if (!loaded) return { action: null, seen };
+  const item = items.find((i) => i.uuid === itemOf);
+  if (!item || item.kind !== "document") return { action: "close", seen: null };
+  const pdf = item.data?.pdf?.sha256 ?? null;
+  const moved = seen?.key === key && seen.pdf !== pdf;
+  return { action: moved ? "reopen" : null, item, seen: { key, pdf } };
+};
+
 export const usePackWorkspace = ({
   enabled,
   user,
@@ -181,6 +216,7 @@ export const usePackWorkspace = ({
   lz,
   sketch,
   points,
+  threats = NO_THREATS,
   library,
   onOpenLibrary,
   // A brief presented on the live sandtable puts the dock away, the Pack panel with it.
@@ -188,6 +224,8 @@ export const usePackWorkspace = ({
   // A ref that is true while the map is showing a place a grid link asked for: the pack's first LZ/PZ is not
   // opened over it (the map would fly away from the grid the person followed).
   keepMap = null,
+  // The documents' viewer and new-version dialog (feature/documents/useDocuments), which read a pack's documents through its routes.
+  documents = null,
 }) => {
   const me = user?.id ?? null;
   const actor = actorName(user);
@@ -250,6 +288,10 @@ export const usePackWorkspace = ({
     readOnly,
     actor,
     sketchedRoutes: sketch.sketchedRoutes,
+    flots: sketch.flots,
+    setFlotsOf: sketch.setFlotsOf,
+    phaseLines: sketch.phaseLines,
+    setPhaseLinesOf: sketch.setPhaseLinesOf,
     loadSketchRoutes: sketch.loadSketchRoutes,
     replaceRouteSet: sketch.replaceRouteSet,
     removeRouteSet: sketch.removeRouteSet,
@@ -264,6 +306,20 @@ export const usePackWorkspace = ({
     actor,
     pointSets: points.pointSets,
     setPointSets: points.setPointSets,
+    onGone: reportGone,
+    onRefused: reportRefused,
+  });
+
+  // An account without threats neither opens nor is shown a pack's sets of them.
+  const packThreats = usePackThreats({
+    packUuid: threats.on ? open : null,
+    items,
+    edit: live.edit,
+    readOnly,
+    actor,
+    packSets: threats.packSets,
+    setPackSets: threats.setPackSets,
+    fetchMasks: threats.fetchMasks,
     onGone: reportGone,
     onRefused: reportRefused,
   });
@@ -292,10 +348,11 @@ export const usePackWorkspace = ({
       packLz.flush();
       packRoutes.flush();
       packPoints.flush();
+      packThreats.flush();
       packRoutes.open.forEach((itemUuid) => packRoutes.closeItem(itemUuid));
       points.setPointSets((sets) => sets.filter((set) => packLocalRef(set.id)?.pack !== uuid));
     },
-    [packLz, packRoutes, packPoints, points],
+    [packLz, packRoutes, packPoints, packThreats, points],
   );
 
   const openPack = useCallback(
@@ -335,7 +392,7 @@ export const usePackWorkspace = ({
     openPack(null);
   }, [liveStatus, open, meta?.name, toast, home, openPack]);
 
-  // Once a pack has loaded, its route sets and point sets go on the map (and new ones as they are
+  // Once a pack has loaded, its route sets, point sets and threats go on the map (and new ones as they are
   // added), and its first LZ/PZ is opened.
   const firstOpened = useRef(null);
   useEffect(() => {
@@ -344,13 +401,14 @@ export const usePackWorkspace = ({
       if (closedHere.current.has(item.uuid)) return;
       if (item.kind === "route" && !packRoutes.open.includes(item.uuid)) packRoutes.openItem(item.uuid);
       if (item.kind === "pointset" && !points.pointSets.some((set) => set.id === `pack:${open}:${item.uuid}`)) packPoints.openItem(item.uuid);
+      if (item.kind === "threatset" && threats.on && !threats.packSets?.some((set) => set.id === `pack:${open}:${item.uuid}`)) packThreats.openItem(item.uuid);
     });
     if (firstOpened.current !== open) {
       firstOpened.current = open;
       const first = items.find((item) => item.kind === "lz");
       if (first && !keepMap?.current && !Object.keys(workspaceRef.current?.diagramsById ?? {}).length) packLz.openItem(first.uuid);
     }
-  }, [open, session, items, packRoutes, packPoints, packLz, points.pointSets]);
+  }, [open, session, items, packRoutes, packPoints, packThreats, packLz, points.pointSets, threats.on, threats.packSets]);
 
   // -- Presence and how far this person has looked ---------------------------------------------
 
@@ -425,8 +483,12 @@ export const usePackWorkspace = ({
 
   // -- Items ---------------------------------------------------------------------------------------
 
+  const viewedKey = documents?.viewing?.key ?? null;
   const openIds = useMemo(() => {
     const ids = new Set(packRoutes.open);
+    // The document being read is this pack's open document: its row says so, and its menu offers Close here.
+    const viewed = packDocumentOf(viewedKey);
+    if (open && viewed?.pack === open) ids.add(viewed.item);
     if (open) {
       (lz.workspace?.diagramOrder ?? []).forEach((id) => {
         const ref = packLocalRef(id);
@@ -436,25 +498,46 @@ export const usePackWorkspace = ({
         const ref = packLocalRef(set.id);
         if (ref?.pack === open) ids.add(ref.item);
       });
+      (threats.packSets ?? []).forEach((set) => {
+        const ref = packLocalRef(set.id);
+        if (ref?.pack === open) ids.add(ref.item);
+      });
     }
     return ids;
-  }, [open, packRoutes.open, lz.workspace, points.pointSets]);
+  }, [open, packRoutes.open, lz.workspace, points.pointSets, threats.packSets, viewedKey]);
+
+  // A pack's document read in the viewer: its PDF and text through the pack's routes (docs/DOCUMENTS.md §7).
+  const documentTarget = useCallback(
+    (item) => ({
+      key: packDocumentKey(open, item.uuid),
+      title: item.name,
+      detail: documentDetail(item.data),
+      loadPdf: () => packApi.getDocumentPdf(open, item.uuid),
+      loadText: () => packApi.getDocumentText(open, item.uuid),
+    }),
+    [open],
+  );
 
   const openItem = useCallback(
     (item) => {
       closedHere.current.delete(item.uuid);
-      if (item.kind === "lz") {
+      if (item.kind === "document") {
+        documents?.open(documentTarget(item));
+      } else if (item.kind === "lz") {
         packLz.openItem(item.uuid);
         dock.show("lz");
       } else if (item.kind === "route") {
         packRoutes.openItem(item.uuid);
         dock.show("routes");
-      } else {
+      } else if (item.kind === "threatset") {
+        packThreats.openItem(item.uuid);
+        dock.show("threats");
+      } else if (item.kind === "pointset") {
         packPoints.openItem(item.uuid);
         dock.show("imports");
       }
     },
-    [packLz, packRoutes, packPoints, dock],
+    [packLz, packRoutes, packPoints, packThreats, dock, documents, documentTarget],
   );
 
   const closeItem = useCallback(
@@ -462,10 +545,27 @@ export const usePackWorkspace = ({
       closedHere.current.add(item.uuid);
       if (item.kind === "lz") lz.removeDiagram(packDiagramId(open, item.uuid));
       else if (item.kind === "route") packRoutes.closeItem(item.uuid);
-      else packPoints.closeItem(item.uuid);
+      else if (item.kind === "threatset") packThreats.closeItem(item.uuid);
+      else if (item.kind === "pointset") packPoints.closeItem(item.uuid);
+      else if (item.kind === "document" && documents?.viewing?.key === packDocumentKey(open, item.uuid)) documents.close();
     },
-    [lz, open, packRoutes, packPoints],
+    [lz, open, packRoutes, packPoints, packThreats, documents],
   );
+
+  // A document being read follows the pack: a new version (item.replace) opens again on it, and one removed, or of a pack no longer
+  // open, closes. Only a pack's own viewer is touched (its key), never the Library's.
+  const viewingKey = documents?.viewing?.key ?? null;
+  const viewingPdf = useRef(null);
+  useEffect(() => {
+    const { action, item, seen } = followViewedDocument({ key: viewingKey, open, loaded: fresh, items, seen: viewingPdf.current });
+    viewingPdf.current = seen;
+    if (action === "close") documents?.close();
+    if (action === "reopen") documents?.open(documentTarget(item));
+    // A rename moves no PDF: the window's title follows it without reading the document again.
+    if (!action && item) documents?.retitle(viewingKey, { title: item.name, detail: documentDetail(item.data) });
+    // documents and documentTarget change with every render of their owners; what is read here is the key, the pack and its items.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewingKey, open, fresh, items]);
 
   const refreshAll = useCallback(() => {
     live.refresh?.();
@@ -501,6 +601,18 @@ export const usePackWorkspace = ({
         library.refreshAll?.();
         setDialog({ kind: "addFromLibrary" });
       },
+      newVersion: (item) =>
+        documents?.askNewVersion({
+          key: packDocumentKey(open, item.uuid),
+          name: item.name,
+          where: `everyone in ${meta?.name ?? "the pack"}`,
+          reopen: false,
+          upload: async (file) => {
+            await packApi.newDocumentVersion(open, item.uuid, file);
+            live.refresh?.();
+          },
+        }),
+      download: (item) => documents?.download(() => packApi.getDocumentPdf(open, item.uuid), item.name),
       finish: () => setDialog({ kind: "finish" }),
       reopen: () => setDialog({ kind: "reopen" }),
       duplicate: () => setDialog({ kind: "duplicate" }),
@@ -509,7 +621,17 @@ export const usePackWorkspace = ({
       leavePack: () => setDialog({ kind: "leavePack" }),
       deletePack: () => setDialog({ kind: "deletePack" }),
     }),
-    [openItem, closeItem, library],
+    [openItem, closeItem, library, documents, open, meta, live],
+  );
+
+  /** Uploads a file as a document of the open pack (the import review's "the pack"); `item` is the upload's own id, kept for a retry. */
+  const uploadDocument = useCallback(
+    async (file, { name, item }) => {
+      const made = await packApi.uploadDocument(open, file, { item, name });
+      live.refresh?.();
+      return made;
+    },
+    [open, live],
   );
 
   // Leaving or deleting the open pack: back to the Library, and the switcher asked again so it is no
@@ -542,7 +664,9 @@ export const usePackWorkspace = ({
     let saved = 0;
     for (const version of versions) {
       try {
-        await saveVersionToLibrary({ kind: version.kind, name: myEditsName(version.name), data: version.data });
+        // A document is the server's to copy (a client never sends one's content, docs/DOCUMENTS.md §7): the pack's copy under the name kept.
+        if (version.kind === "document") await packApi.saveItemToLibrary(open, version.uuid, myEditsName(version.name));
+        else await saveVersionToLibrary({ kind: version.kind, name: myEditsName(version.name), data: version.data });
         saved += 1;
       } catch {
         // Counted below.
@@ -555,7 +679,7 @@ export const usePackWorkspace = ({
         ? { message: `Saved your version of ${saved === 1 ? `“${versions[0].name}”` : `${saved} items`} to your Library`, action: { label: "Open Library", onClick: onOpenLibrary } }
         : { tone: "error", message: `Saved ${saved} of ${versions.length}. Check the connection and try again.` },
     );
-  }, [session, dropped, library, toast, onOpenLibrary]);
+  }, [session, dropped, library, toast, onOpenLibrary, open]);
 
   // -- Who can open it ---------------------------------------------------------------------------------------
 
@@ -634,7 +758,13 @@ export const usePackWorkspace = ({
     dialogs = (
       <AddFromLibraryDialog
         packName={meta.name}
-        library={{ lz: library.history ?? [], route: library.savedRoutes ?? [], pointset: library.savedPointSets ?? [] }}
+        library={{
+          lz: library.history ?? [],
+          route: library.savedRoutes ?? [],
+          pointset: library.savedPointSets ?? [],
+          threatset: library.savedThreatSets,
+          document: library.savedDocuments,
+        }}
         onCancel={close}
         onAdd={async (chosen) => {
           let added = 0;
@@ -829,7 +959,8 @@ export const usePackWorkspace = ({
         subtitle="Everyone in the pack sees the new name."
         initialName={item.name}
         confirmLabel="Rename"
-        upperCase
+        // A document keeps its name as written (an OPORD's title); the planning items are named in capitals.
+        upperCase={item.kind !== "document"}
         onCancel={close}
         onConfirm={(name) => {
           if (name !== item.name) {
@@ -979,6 +1110,7 @@ export const usePackWorkspace = ({
     enabled,
     open,
     copyIn,
+    uploadDocument,
     parkedUnsaved,
     meta,
     status: liveStatus,
@@ -1012,6 +1144,7 @@ export const usePackWorkspace = ({
     packLz,
     packRoutes,
     packPoints,
+    packThreats,
     pointAt,
     itemInfo,
     presenceOn,

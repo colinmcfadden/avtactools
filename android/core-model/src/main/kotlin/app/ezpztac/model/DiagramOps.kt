@@ -27,7 +27,7 @@ import kotlin.math.abs
 public object DiagramOps {
     /** The graphic collections an operation may name (the web's `LZ_GRAPHIC_COLLECTIONS`). `exportBox` is a single value, not a collection. */
     public val GRAPHIC_COLLECTIONS: List<String> =
-        listOf("doghouses", "helicopters", "pzMarkers", "sectorsOfFire", "goArounds", "units", "measurements")
+        listOf("doghouses", "helicopters", "pzMarkers", "sectorsOfFire", "goArounds", "units", "measurements", "backstops")
 
     private val NO_OBJECT = JsonObject(emptyMap())
 
@@ -96,6 +96,7 @@ public object DiagramOps {
         "goArounds" -> graphics.goArounds
         "units" -> graphics.units
         "measurements" -> graphics.measurements
+        "backstops" -> graphics.backstops.orEmpty()
         else -> null
     }
 
@@ -107,6 +108,7 @@ public object DiagramOps {
         "goArounds" -> graphics.copy(goArounds = items)
         "units" -> graphics.copy(units = items)
         "measurements" -> graphics.copy(measurements = items)
+        "backstops" -> graphics.copy(backstops = items)
         else -> graphics
     }
 
@@ -167,6 +169,17 @@ public object DiagramOps {
         val changes = patch.asObject()
         val next = current.map { if (sameId(it, id)) JsonObject((it as JsonObject) + changes) else it }
         return diagram.copy(graphics = withItems(diagram.graphics, collection, next))
+    }
+
+    /**
+     * The graphic with [id] replaced whole by [item] (a merge could not take a field away: a backstop's arrow put back on its target has no `tip`). A missing id, or
+     * no graphic with it, changes nothing.
+     */
+    public fun replaceGraphic(diagram: Diagram, collection: String, id: JsonElement?, item: JsonObject): Diagram {
+        if (!diagram.canEditGraphics || id == null) return diagram
+        val current = items(diagram.graphics, collection) ?: return diagram
+        if (current.none { sameId(it, id) }) return diagram
+        return diagram.copy(graphics = withItems(diagram.graphics, collection, current.map { if (sameId(it, id)) item else it }))
     }
 
     public fun removeGraphic(diagram: Diagram, collection: String, id: JsonElement?): Diagram {
