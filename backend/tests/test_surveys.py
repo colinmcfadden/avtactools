@@ -291,8 +291,8 @@ class MeasureRouteTests(SurveyCase):
         row = next(r for r in survey['comparisons'] if r['key'] == 'approach')
         self.assertEqual((row['printed'], row['open']), ('typed', False))
         # The editor is sent the approach as the page plans it: at the angle typed, from the survey's own height.
-        self.assertEqual({k: survey['approach_plan'][k] for k in ('angleDeg', 'minimumDeg', 'typed', 'steep')},
-                         {'angleDeg': 12.0, 'minimumDeg': 8.5, 'typed': True, 'steep': False})
+        self.assertEqual({k: survey['approach_plan'][k] for k in ('angleDeg', 'minimumDeg', 'typed', 'raised')},
+                         {'angleDeg': 12.0, 'minimumDeg': 8.5, 'typed': True, 'raised': False})
         self.assertNotIn('plans', survey)
 
     def test_a_survey_with_no_target_is_not_measured(self):

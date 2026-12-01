@@ -214,11 +214,11 @@ class SceneTests(ObstacleCase):
         self.assertNotIn("descent", approach)
         self.assertNotIn("tall", approach)
         self.assertIsNone(approach["missing"])
-        # Planned at 30°, which clears the tree line by far, it descends 100 ft above the tree line's 30 m over the open ground short
-        # of it: the trees past it set how high the approach is flown, not where.
+        # Planned at the LiDAR's angle, the shallowest that clears the tree line, it descends 100 ft above the tree line's 30 m over the
+        # open ground: the trees set how high the approach is flown and the angle, where the two meet.
         planned = flightpath.plan(approach)
-        self.assertEqual((planned["angleDeg"], planned["steep"], planned["heightFt"]), (30.0, False, 100.0))
-        self.assertAlmostEqual(planned["descent"]["fromTargetM"], (30.0 + 30.48) / math.tan(math.radians(30.0)), delta=1.5)
+        self.assertEqual((planned["angleDeg"], planned["raised"], planned["heightFt"]), (clear["angleDeg"], False, 100.0))
+        self.assertAlmostEqual(planned["descent"]["fromTargetM"], descent["fromTargetM"], delta=1.5)
 
     def test_the_exit_is_not_measured(self):
         # The owner's call (2026-10-27): the exit is neither measured nor shown, so nothing measured names the tower standing where its

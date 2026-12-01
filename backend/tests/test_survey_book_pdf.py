@@ -93,12 +93,11 @@ class BookPdfTests(BookPdfCase):
         self.assertIn('HLZ SURVEY BOOK', html)
         self.assertIn('B CO HLZ BOOK', html)                                      # the cover's name
         self.assertIn('2 LZ SURVEYS · PRINTED', html)
-        self.assertIn('EZ/PZ · 1 OF 2', html)
-        self.assertIn('EZ/PZ · 2 OF 2', html)
+        self.assertNotIn('1 OF 2', html)                                           # the pages carry no number (the owner, 2026-12-01)
         self.assertNotIn('LZ DRAFT ONLY', html)
         self.assertNotIn('GA 999', html)
         self.assertLess(html.index('LZ DONOVAN'), html.index('LZ BIG STAMP'))       # the book's order
-        self.assertEqual(html.count('UNCLASSIFIED'), 2 * 4)                        # the cover, the index and two pages each have two
+        self.assertEqual(html.count('UNCLASSIFIED'), 2 * 2)                        # the cover and the index have two; a page none
         self.assertNotIn('DRAFT</div>', html)                                     # a published page carries no mark
         self.assertEqual(sent['files'][:1], ['overview.jpg'])
         self.assertIn('p001-plan.jpg', sent['files'])
@@ -308,7 +307,7 @@ class BookPdfTests(BookPdfCase):
         html = self.posted[0]['html']
         self.assertIn('INDEX · 1 OF 2', html)
         self.assertIn('INDEX · 2 OF 2', html)
-        self.assertEqual(html.count('UNCLASSIFIED'), 2 * 5)
+        self.assertEqual(html.count('UNCLASSIFIED'), 2 * 3)                        # the cover and two index sheets
 
 
 class OverviewTests(BookPdfCase):

@@ -60,7 +60,7 @@ describe("the survey's 3D view", () => {
     expect(screen.getByText("No 3D view captured yet.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open 3D" }));
     const dialog = screen.getByRole("dialog", { name: "3D view for the page" });
-    expect(within(dialog).getByText("Opens looking down the best approach, 090°")).toBeInTheDocument();
+    expect(within(dialog).getByText("Opens on the best approach's heading, 090°")).toBeInTheDocument();
     const viewer = within(dialog).getByTestId("viewer");
     expect(JSON.parse(viewer.dataset.view)).toEqual({ headingDeg: 90, pitchDeg: -20 });
     expect(viewer.dataset.capturable).toBe("true");
@@ -161,7 +161,7 @@ describe("the survey's 3D view", () => {
       render(<Survey3D assets={[{ id: 3, kind: "photo_north" }, capture]} target={TARGET} approach="090" survey={SURVEY}
                        onCapture={vi.fn()} onRemove={onRemove} />);
     });
-    expect(screen.getByText("Looking 090° true · 27 OCT 2026 · LiDAR GA_Statewide_B3_2018")).toBeInTheDocument();
+    expect(screen.getByText("Heading 090° true · 27 OCT 2026 · LiDAR GA_Statewide_B3_2018")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Capture again" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Take off the survey" }));
     await act(async () => {
@@ -182,6 +182,6 @@ describe("the survey's 3D view", () => {
     expect(surveyWords(SURVEY)).toBe("GA_Statewide_B3_2018");
     expect(surveyWords({ name: "GA_North", year: 2019 })).toBe("GA_North (2019)");
     expect(surveyWords(null)).toBeNull();
-    expect(captionWords({ heading_deg: 359.6, taken_on: "27 OCT 2026" })).toBe("Looking 360° true · 27 OCT 2026");   // as the page says north
+    expect(captionWords({ heading_deg: 359.6, taken_on: "27 OCT 2026" })).toBe("Heading 360° true · 27 OCT 2026");   // as the page says north
   });
 });
