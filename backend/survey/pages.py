@@ -84,7 +84,8 @@ def sheet(model, asset_bytes, prefix=""):
     clearance = model.get("clearance") if isinstance(model.get("clearance"), dict) else {}
     graphs = None
     if profiles:
-        along = figures.profile(profiles["along"], "side", treetops=clearance.get("alongTreetopsFt"))
+        along = figures.profile(profiles["along"], "side", treetops=clearance.get("alongTreetopsFt"),
+                                flight=clearance.get("alongFlightFt"))
         across = figures.profile(profiles["across"], "rear", width=380)
         graphs = {"along": Markup(along) if along else None, "across": Markup(across) if across else None}
     survey_profile = figures.survey_profile(model.get("surveyProfile"))

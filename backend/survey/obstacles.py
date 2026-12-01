@@ -20,9 +20,9 @@ stands 2 m or more above its own ground (grass, a crop or a low bush is none). F
   square of the lane, where that is more than 0.3 m over the touchdown point's ground (a ground return scatters by a few centimetres,
   and the steepest of thousands of them a centimetre out once read 86-89° on flat ground). Each is measured from the touchdown point's
   ground on its own line across the lane, so a slope across it takes nothing from the angle. With it: the track's ground and what
-  stands highest in each of the lane's 10 m steps, from which the page works out the approach flown along the ground at the
+  stands highest in each of the lane's 10 m steps, from which the page works out the approach flown over the ground at the
   survey's height above the tallest of them (``path_height``) and where its descent begins (``descent_point``; the plan itself, at
-  30° where what stands allows, is survey/flightpath.py's), and how many of the steps the survey has returns in;
+  this shallowest clear angle, is survey/flightpath.py's), and how many of the steps the survey has returns in;
 - the tallest obstacle inside the boundary, and within 100 m round it, with its bearing and distance from the touchdown point;
 - the points standing more than 2 m inside the boundary, counted;
 - the trees inside the boundary, one by one: the canopy's highest point within 3 m round, standing 5 m or more (a building, a wire, a

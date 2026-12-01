@@ -120,10 +120,10 @@ ground returns), and the pieces are cached on the server (`LIDAR_STREAM_CACHE_DI
   the touchdown point, a lane 10 m each side of the track out to 1,000 m (§11, R5), drawn close in as the old book's profile was
   (from the touchdown point to a little past where the descent begins: the LZ at the left, the helicopter there and its path down an
   arrow, the trees over the ground shaded green, the distance out and the height over the ground measured), with the shallowest angle
-  that clears everything in the way with no margin (no margin until doctrine gives one) and what sets it; the approach planned at 30°
-  where that clears it, else at the shallowest angle and said to be steeper, flown until its descent along the ground at the survey's
-  own height above the tallest thing in the lane, never up and down over each tree, and where its descent begins (100 ft where it
-  gives none; the owner's, 2026-10-27; §16). The editor may type the approach's angle in place of the plan, with a reason: the page
+  that clears everything in the way with no margin (no margin until doctrine gives one) and what sets it; the approach planned at that
+  shallowest angle (3° at the least; the owner's, 2026-12-01), flown until its descent on a smooth line at least the survey's own
+  height above the tallest thing in the lane, loosely following the ground, never up and down over each rise or tree, and where its
+  descent begins (100 ft where it gives none; the owners', 2026-10-27 and 2026-12-01; §16). The editor may type the approach's angle in place of the plan, with a reason: the page
   prints it as the editor's. The exit's angle is neither measured nor shown (the owner, 2026-10-27); the best exit itself, the
   departure heading, stays the field's (R3), typed in the form and printed in the facts and on the plan (§12, §16).
 - **Obstacles in and round the LZ:** the tallest point inside the boundary and within 100 m of it, with bearing, distance and height;
@@ -155,19 +155,22 @@ no place in.
 Printed as the mission brief is (`backend/brief/`): the server compiles a **survey model** from the survey (or a revision), draws the
 figures, lays the page out as HTML and has Gotenberg print it (`GOTENBERG_URL`, AGENTS.md §9). One page, US Letter, to the draft's layout:
 
-- **Header:** HLZ ID and book, the date, the page number in the book, DRAFT (until published) or the revision, the LZ's name; UNCLASSIFIED
-  top and bottom.
+- **Header:** HLZ ID and book, the date and the revision, the LZ's name; DRAFT across the page until published. The plate takes the
+  page's whole width and height (the owner, 2026-12-01): no UNCLASSIFIED lines, side bands, page number or EZ/PZ marks on it (the
+  book's cover and index keep their UNCLASSIFIED lines).
 - **Facts:** grid, lat/long, PPR; best approach, best exit, LZ axis, max A/C, elevation; hazards (the computed slope call first, then the
   field's); surface, slope at the best approach, altimeter source; the numbered notes; a compass rose with the boundary's shape, its size
   and area.
 - **Plan:** satellite tiles stitched as the brief's figures are (`brief/figures.base_image`), the slope map at the person's opacity, the
   contours with their labels, the boundary dashed, the approach and exit arrows, the name, lat/long ticks and a scale in metres.
-- **3D:** the admin's capture (below), captioned with the heading it looks down.
+- **3D:** the admin's capture (below), captioned with its heading (3D · HEADING 163°T · LIDAR 2018).
 - **Photos:** the field's north and best-approach photos with their dates.
-- **Profiles:** along the best approach and across it, as the web's `SlopeProfile.jsx` draws them, with the LiDAR's treetop line (§4).
+- **Profiles:** along the best approach (PROFILE 180° · UP 2.3°) and across it as the crew sees it coming in (INBOUND · RIGHT LOW 9.5°),
+  as the web's `SlopeProfile.jsx` draws them; along the approach, the LiDAR's trees shaded over the ground and the approach as flown in
+  green (§4).
 - **Tables:** the terrain table (average, across, steepest, 95th percentile, rise through the LZ, the DEM and its resolution) and the
   approach clearance (§4).
-- **Footer:** the CHANGES line, the EZ/PZ version and date, the sign-off.
+- **Footer:** the CHANGES line and the sign-off.
 
 The figures are drawn on the server from the snapshot, never screenshots of the editor, so the page is the same whoever prints it. The
 profile is drawn in Python to the rules `contracts/fixtures/planning/profile.json` already pins, so it picks the same line the web does.
@@ -511,23 +514,27 @@ snapshot's `obstacles` (`measure.py`), the page's `clearance` (`compile.py`, `fi
   touchdown point's ground on its own line across the lane. A lane keeps what stands highest in each of its 10 m steps (`bins`: the
   track's ground, and over it the rise as the angle sees it), how many of them the survey has returns in, and why it has no angle where
   it has none (no returns; no ground at the touchdown point).
-- **The approach is planned** (`survey/flightpath.py`; the owner's, 2026-10-27, the last of three answers that day): **at 30° where
-  what stands allows it**, else at the LiDAR's shallowest clear angle, said to be steeper than 30°; the shallowest is shown beside
-  it. Until its descent it is **flown along the ground at the survey's own height above the tallest thing standing in the lane**
-  (`path_height`: that height over the greatest of the steps' `tallestFt`, each above its own ground, out to 1,000 m), never up and
-  down over each tree (the owner's, later that day: a path the survey's height over each step's treetops drew a line that rose and
-  fell with every tree). Its descent begins where the path at the angle meets it (`descent_point`): the outermost place, going out
-  along the track, where the path stands no higher than that over the ground, between the lane's 10 m steps, so a dip in the ground
-  nearer in does not bring it in (past 1,000 m is said so). The height is the survey's profile height (its first number, read as the
+- **The approach is planned** (`survey/flightpath.py`; the owner's, 2026-12-01, in place of 30° where what stands allowed it): **at
+  the LiDAR's shallowest clear angle**, the shallowest that keeps over the tree line with no margin, and never under 3°
+  (`MIN_PLAN_DEG`: open ground clears at 0°; the LiDAR's own is then said beside it). Until its descent it is **flown at least the
+  survey's own height above the tallest thing standing in the lane** over the ground (`path_height`: that height over the greatest of
+  the steps' `tallestFt`, each above its own ground, out to 1,000 m), **on a smooth line that only loosely follows the ground**
+  (`contour`, the owner's, 2026-12-01: the line that followed the ground exactly looked nothing like what is flown): each step's
+  height the highest within 150 m, averaged twice over 75 m, so it never goes under that height, climbs before a ridge or a stand and
+  eases down after it, and leaves a gap in the survey a gap. It is never up and down over each tree (the owner's, 2026-10-27). Its
+  descent begins where the path at the angle meets that line (`descent_point` over it): the outermost place, going out along the
+  track, where the path stands no higher than the line, between the lane's 10 m steps, so a dip nearer in does not bring it in (past
+  1,000 m is said so). The height is the survey's profile height (its first number, read as the
   comparison reads it, over 0: the old book's are 75 to 150 ft), 100 ft where it gives none. Before it, the descent began where the
   path at the shallowest angle was 100 ft above the ground (the owner's reading of the book's "100 ft at 200 m": 100 ft AGL at the
   point of initial descent), and what stood more than 100 ft above the track's ground past it was flagged: on every LZ of the book,
   since in its timber an approach at 100 ft AGL is at or under the canopy. So the 100 ft went over the treetops, then the owner asked
   for each survey's own height and "a safe angle of ideally 30-ish degrees", and then for the approach to follow the ground over the
-  tallest tree rather than each treetop. The plan is worked out from the lane's steps whenever the page or the editor asks
+  tallest tree rather than each treetop; on 2026-12-01, for the shallowest angle that clears the tree line and a smoothed line. The plan is worked out from the lane's steps whenever the page or the editor asks
   (`approach_plan`, sent with the survey), never kept: a height retyped needs no measuring. A 5 measured before it also keeps the
   first answer's `descent` and `tall`, which nothing reads.
-- **Run again over the book with the plan** (`flightpath.plan` over each LZ's lane from the book's grid, at each page's own height): of
+- **Run again over the book with the plan at 30°** (October 2026, before the shallowest angle; `flightpath.plan` over each LZ's lane
+  from the book's grid, at each page's own height): of
   the 24 LZs whose grid is clear of trees, 17 are planned at 30°, their descents 50-130 m out (the median 77 m), and 7 steeper (FRYING
   PAN 33.8°, LITTLE SAL 41.0°, MATTISON 51.3°, ORANGE WEST 77.9°, RECOUNT 34.8°, ROCK 58.6°, WINDING STAIR 39.2°); the 7 grids at a tree
   read 82-90°. LZ DONOVAN: 30.0°, its descent from 100 ft above the highest obstacle 51 m out, the LiDAR's shallowest 8.6° (a 57 ft tree
@@ -539,7 +546,7 @@ snapshot's `obstacles` (`measure.py`), the page's `clearance` (`compile.py`, `fi
 - **The editor's angle**: an editor may type the approach's angle in place of the plan, in degrees to a tenth (over 0, under 90), with a
   reason (`compare`'s `typed` choice on `approach`, kept with who, when and the two values it was typed against). The page prints it
   marked as the editor's, with the LiDAR's shallowest beside it (EDITOR'S · LIDAR MIN 8.5°), its path and descent from the survey's
-  height drawn over the LiDAR's ground; never said to be steeper, which is the trees' to say, not the editor's. Only where the LiDAR has
+  height drawn over the LiDAR's ground. Only where the LiDAR has
   an angle (else the field's profile is typed), and once either value changes (the profile retyped, the LZ measured again) it stands no
   longer: the plan is printed and the row is open again, whether or not the two then disagree, since the page no longer prints what the
   editor typed. A choice kept on the approach's obstacle, before its angle, is let go when the editor's next save sends it back.
@@ -549,21 +556,23 @@ snapshot's `obstacles` (`measure.py`), the page's `clearance` (`compile.py`, `fi
   1.3 times the descent's distance, 10 m at a time, never under 60 m (200 m with no descent in the lane), as `figures.close_range`
   says: its track's ground (thicker over the LZ), the trees standing over it shaded green up to what stands highest in each 10 m
   (only where something stands above the track's ground, never ground rising to one side), the helicopter where the descent begins,
-  nose to the LZ, its path down to the touchdown point an arrow as the old profile's was, the approach before it along the ground at
-  the survey's height above the tallest in the lane (dashed), how far out the descent begins under it and how high over the ground
-  the approach is flown at its end, measured as the old profile measured its distance and height (105 M, 219′ AGL), and what sets the
-  LiDAR's shallowest angle (a triangle) where it falls in the box; its words over the sky at its upper left, three lines (APCH 360° ·
-  30.0°, or APCH 180° · 41.0° · STEEPER THAN 30°; DESCEND FROM 100′ AHO AT 53 M; MIN 8.5°: 98′ TREE AT 200 M, MIN 0.0°: NOTHING IN
-  THE WAY or EDITOR'S · LIDAR MIN 8.5°) and, where the survey covers part of the lane, how much in its corner. Then the tallest in
-  the LZ and within 100 m, and what the LiDAR cannot see. Something standing over 2 m in the LZ is a hazard line of its own. The
-  profile along the best approach has its treetop line: the LiDAR's height above its own ground laid on the ground the profile draws,
-  so a DEM a little off the LiDAR's moves no tree; within the LZ's span only what stands in the LZ. **The field's own profile is
+  nose to the LZ, its path down to the touchdown point a green arrow, the smooth line flown before it (green), how far out the descent
+  begins under it and how high over the ground the approach is flown at the box's end, measured as the old profile measured its
+  distance and height (105 M, 219′ AGL), and what sets the LiDAR's shallowest angle (a triangle) where it falls in the box; its words
+  over the sky at its upper left, three lines (APCH 360° · 8.5°; DESCEND FROM 100′ AHO AT 472 M; CLEARS 98′ TREE AT 200 M, or LIDAR MIN
+  0.0°: NOTHING IN THE WAY where it is raised to 3°, or EDITOR'S · LIDAR MIN 8.5°) and, where the survey covers part of the lane, how
+  much in its corner. Then the tallest in the LZ (LZ: …) and within 100 m (100 M: …), and what the LiDAR cannot see. Something
+  standing over 2 m in the LZ is a hazard line of its own. The profile along the best approach has its trees shaded: the LiDAR's
+  height above its own ground laid on the ground the profile draws, so a DEM a little off the LiDAR's moves no tree; within the LZ's
+  span only what stands in the LZ. Over them the approach as flown (`compile._along_flight`): the same smooth line, at least the
+  lane's height over the profile's ground and the survey's over each of its treetops, then down at the planned angle to the LZ's
+  middle (the profile is drawn through the LZ's area centroid, so the touchdown point is taken there), the helicopter at its start. **The field's own profile is
   printed whenever there is no LiDAR angle along the approach** (no best approach, no ground at the touchdown point, a lane from an
   earlier EZ/PZ), with a line saying why, as when an editor chooses it, with a reason (`compare`'s `approach`: the field's "100 ft at
   200 m" as its angle, 8.7°, against the LiDAR's; more than 5° apart is a disagreement). The page's figure prints its words at 5 to 6
   pt, and the box ends inside its border.
-- **In the editor**: the measurements' *Standing on and round the LZ*: the approach's plan (the angle planned, said to be steeper where
-  the trees make it so, or *Yours*), where its descent from the survey's height above the highest obstacle begins and how high above the
+- **In the editor**: the measurements' *Standing on and round the LZ*: the approach's plan (the angle planned, said where it is raised
+  to 3°, or *Yours*), where its descent from the survey's height above the highest obstacle begins and how high above the
   ground that is, the LiDAR's shallowest angle and what sets it; the tallest in the LZ and round it, the points over 2 m, the trees.
   With *Type the approach's angle…* (and, once typed, what the page prints and *Print the plan*), the same dialog from the approach's
   row of *Field against computed*, saying what the approach is planned at. The plan is the server's (`approach_plan`), from the survey

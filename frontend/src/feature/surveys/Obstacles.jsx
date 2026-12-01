@@ -4,8 +4,8 @@ import { AngleDialog } from "./Disagreements";
 /*
  * What the LiDAR found standing on and round the LZ (the snapshot's obstacles, docs/LZ_SURVEYS.md §4), and the approach as the page
  * plans it (the survey's ``approach_plan``, survey/flightpath.py): along the best approach, from the touchdown point, the angle planned
- * (30° where what stands allows it, else the shallowest that clears it, said to be steeper) and where its descent from the survey's
- * height above the highest obstacle begins, with how high above the ground that is; beside it the shallowest angle that clears what
+ * (the shallowest that clears what stands, 3° at the least) and where its descent from the survey's height above the highest
+ * obstacle begins, with how high above the ground that is; beside it the shallowest angle that clears what
  * stands in a lane 10 m each side of the track, and what sets it; the tallest in the LZ and within 100 m of it, what stands over 2 m in
  * it and its trees; or why there is nothing, in the server's words. The exit is neither measured nor shown (the owner, 2026-10-27). In
  * the way is what stands 5 m or more above its own ground (2 m for what is built) and the ground where it rises (survey/obstacles.py).
@@ -25,8 +25,8 @@ const KIND = {
 };
 // Vegetation under a tree's 5 m (survey/obstacles.py's TREE_MIN_M) is brush, as the page says it.
 const TREE_MIN_FT = 16.4;
-// Each way is planned at this where what stands allows it (survey/flightpath.py's PLAN_DEG).
-const PLAN_DEG = 30;
+// An approach is never planned shallower than this (survey/flightpath.py's MIN_PLAN_DEG).
+const MIN_PLAN_DEG = 3;
 // Why a way has no angle (survey/obstacles.py's ``missing``).
 const MISSING = {
   no_returns: "No LiDAR returns in its lane",
@@ -64,16 +64,19 @@ export const obstacleWords = (obstacle) => {
 };
 
 /**
- * Where the approach's planned path meets the approach flown along the ground's line at the survey's height above the tallest thing in
- * the lane, its descent beginning there, and how high above the ground that is: "From 100 ft AHO: 405 m out, 198 ft above the ground"
- * (100 ft over a 98 ft tree); "past 1,000 m" where the path is still under it at the lane's last step.
+ * Where the approach's planned path meets the smooth line flown at least the survey's height above the tallest thing in the lane, its
+ * descent beginning there, and how high above the ground that is: "From 100 ft AHO: 405 m out, 198 ft above the ground" (100 ft over
+ * a 98 ft tree); "past 1,000 m" where the path is still under it at the lane's last step.
  */
 export const descentWords = (plan) => {
   const descent = plan?.descent;
   if (!descent) return "—";
   const height = `From ${feet(plan.heightFt)} AHO`;
   if (!Number.isFinite(descent.fromTargetM)) return `${height}: past ${metres(descent.pastM ?? 1000)}`;
-  const above = Number.isFinite(plan.aboveGroundFt) ? plan.aboveGroundFt : null;
+  // The line flown loosely follows the ground, so over it there it may be more than the least: the descent's own, where the server
+  // sends it.
+  const above = Number.isFinite(descent.heightFt) && Number.isFinite(descent.groundFt) ? descent.heightFt - descent.groundFt
+    : Number.isFinite(plan.aboveGroundFt) ? plan.aboveGroundFt : null;
   return `${height}: ${metres(descent.fromTargetM)} out${above !== null ? `, ${feet(above)} above the ground` : ""}`;
 };
 
@@ -96,7 +99,7 @@ const Approach = ({ lane, plan }) => {
       <th scope="row">Approach {headingWords(lane.headingDeg)}</th>
       <td>
         {plan ? angle(plan.angleDeg) : "—"}
-        {plan?.steep && <div className="survey-state survey-state--warn">Steeper than {PLAN_DEG}°: nothing less clears it</div>}
+        {plan?.raised && <div className="survey-muted">Nothing clears less: planned at {MIN_PLAN_DEG}°</div>}
         {plan?.typed && <div className="survey-muted">Yours</div>}
       </td>
       <td>{plan ? descentWords(plan) : "—"}</td>
@@ -191,7 +194,7 @@ const Obstacles = ({ obstacles, plan = null, heightDirty = false, approach = nul
             </div>
           </dl>
           <p className="survey-muted">
-            The approach is planned at {PLAN_DEG}° where what stands allows it, else at the shallowest angle that clears it. Angles are
+            The approach is planned at the shallowest angle that clears what stands ({MIN_PLAN_DEG}° at the least). Angles are
             from the touchdown point, with no margin, over everything in a lane 10 m each side of the track: what stands 5 m or more
             above its ground (2 m for a building, a wire, a tower or a bridge), and the ground where it rises. Until its descent the
             approach is flown along the ground at the survey's height above the highest obstacle (AHO), the tallest thing standing in

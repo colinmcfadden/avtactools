@@ -700,7 +700,7 @@ def _full(survey):
         'snapshot': survey.snapshot,
         'stale': measure.stale(survey.snapshot, survey.diagram, survey.field),
         'comparisons': rows,
-        # The approach as the page plans it (survey/flightpath.py): at 30° where what stands allows, from the survey's own height.
+        # The approach as the page plans it (survey/flightpath.py): at the LiDAR's shallowest clear angle, from the survey's own height.
         'approach_plan': flightpath.approach_plan(survey.field, survey.snapshot, survey.overrides, rows),
         'asset_ids': [a.id for a in asset_rows],
         'assets': [_asset_json(a, survey.uuid) for a in asset_rows],

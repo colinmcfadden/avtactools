@@ -324,15 +324,23 @@ HELI_REAR = (26, 16, (
 MIN_SPAN_FT = 30
 
 
-def profile(line, view, width=640, height=170, treetops=None):
+FLIGHT = "#1f8a3a"
+TREETOPS = "#2e6b30"
+TREE_FILL = "#d6e8cf"
+
+
+def profile(line, view, width=640, height=170, treetops=None, flight=None):
     """One slope profile as the web draws it: the ground over a hatched fill, the LZ marked, its top and bottom heights, the ends named,
     and the helicopter (``view``: "side" on the approach end, nose to the LZ; "rear" over the LZ). ``treetops``, the LiDAR's tallest
-    point in each stretch (step L4), is drawn over the ground where given. None when the line has under two heights."""
+    point in each stretch (step L4), is shaded over the ground where given; ``flight``, the approach as planned ([[distanceFt, heightFt],
+    …] from the approach end to the touchdown point: compile's ``_along_flight``), a smooth green line ending in an arrow at the LZ, the
+    helicopter at its start. None when the line has under two heights."""
     known = [h for h in line["elevationsFt"] if h is not None]
     if len(known) < 2:
         return None
     tops = [t for t in (treetops or []) if t is not None]
-    low, high = min(known), max(known + tops)
+    flown = [(d, h) for d, h in (flight or []) if _num(d) and _num(h)]
+    low, high = min(known), max(known + tops + [h for _d, h in flown])
     span = max(high - low, MIN_SPAN_FT)
     middle = (low + high) / 2
     floor, ceil = middle - span / 2, middle + span / 2
@@ -370,24 +378,39 @@ def profile(line, view, width=640, height=170, treetops=None):
         parts.append(f'<polygon points="{sx(run[0][0]):.1f},{bottom} {pts} {sx(run[-1][0]):.1f},{bottom}" fill="url(#hatch-{view})"/>')
         parts.append(f'<polyline points="{pts}" fill="none" stroke="{INK}" stroke-width="2.2" stroke-linejoin="round"/>')
     if tops:
-        # A run of steps where something stands: one stand of trees is not joined to the next across the ground between them.
+        # The trees, shaded from the ground up to what stands highest in each step: one stand is not joined to the next across the
+        # ground between them.
         tree_runs, run = [], []
-        for d, t in zip(line["distancesFt"], treetops):
-            if t is None:
+        for d, g, t in zip(line["distancesFt"], line["elevationsFt"], treetops):
+            if t is None or g is None:
                 if run:
                     tree_runs.append(run)
                 run = []
             else:
-                run.append((d, t))
+                run.append((d, g, t))
         if run:
             tree_runs.append(run)
         for run in tree_runs:
             if len(run) == 1:
-                (d, t), = run
-                parts.append(f'<line x1="{sx(d):.1f}" y1="{sy(t):.1f}" x2="{sx(d):.1f}" y2="{bottom:.1f}" stroke="#2e7d32" stroke-width="1.8"/>')
+                (d, g, t), = run
+                parts.append(f'<line x1="{sx(d):.1f}" y1="{sy(t):.1f}" x2="{sx(d):.1f}" y2="{sy(g):.1f}" stroke="{TREETOPS}" stroke-width="1.4"/>')
             else:
-                parts.append(f'<polyline points="{" ".join(f"{sx(d):.1f},{sy(t):.1f}" for d, t in run)}" fill="none" stroke="#2e7d32" '
-                             f'stroke-width="1.8" stroke-dasharray="3 2"/>')
+                outline = " ".join(f"{sx(d):.1f},{sy(t):.1f}" for d, _g, t in run)
+                under = " ".join(f"{sx(d):.1f},{sy(g):.1f}" for d, g, _t in reversed(run))
+                parts.append(f'<polygon points="{outline} {under}" fill="{TREE_FILL}" stroke="{TREETOPS}" stroke-width="0.8"/>')
+    if len(flown) > 1:
+        # The approach as it is flown: the smooth line, then down to the touchdown point, an arrow at the LZ.
+        pts = [(sx(d), sy(h)) for d, h in flown]
+        (xa, ya), (xb, yb) = pts[-2], pts[-1]
+        along = math.hypot(xb - xa, yb - ya) or 1.0
+        ux, uy = (xb - xa) / along, (yb - ya) / along
+        tip_x, tip_y = xb - ux * 3.0, yb - uy * 3.0
+        base_x, base_y = tip_x - ux * 11.0, tip_y - uy * 11.0
+        drawn = pts[:-1] + [(base_x, base_y)]
+        parts.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in drawn)}" fill="none" stroke="{FLIGHT}" '
+                     f'stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>'
+                     f'<polygon points="{tip_x:.1f},{tip_y:.1f} {base_x - uy * 4.5:.1f},{base_y + ux * 4.5:.1f} '
+                     f'{base_x + uy * 4.5:.1f},{base_y - ux * 4.5:.1f}" fill="{FLIGHT}"/>')
     # The highest ground in the LZ, as the draft marks it, and the axis's low end in the gutter.
     inside = [(d, h) for d, h in zip(line["distancesFt"], line["elevationsFt"]) if h is not None and lz and lz[0] <= d <= lz[1]]
     if inside:
@@ -401,6 +424,12 @@ def profile(line, view, width=640, height=170, treetops=None):
                  f'<text x="{right:.1f}" y="{height - 4}" font-size="14" text-anchor="end">{escape(str(line.get("end") or ""))}</text>')
     art_w, art_h, paths = HELI_SIDE if view == "side" else HELI_REAR
     scale = 1.6
+    if view == "side" and len(flown) > 1:
+        # On the path at the approach end, as it comes in.
+        hx, hy = max(0.0, sx(flown[0][0])), sy(flown[0][1]) - art_h * scale / 2
+        parts.append(f'<g transform="translate({hx:.1f} {hy:.1f}) scale({scale})" fill="{INK}">'
+                     + "".join(f'<path d="{d}"/>' for d in paths) + "</g>")
+        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" class="profile">{"".join(parts)}</svg>'
     if view == "side":
         reach = [h for d, h in zip(line["distancesFt"], line["elevationsFt"]) if h is not None and d <= first + (last - first) * 0.15]
         hx = left + 4
@@ -435,8 +464,6 @@ def survey_profile(spec, width=300, height=120):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" class="field-profile">{"".join(parts)}</svg>'
 
 
-TREETOPS = "#2e6b30"
-TREE_FILL = "#d6e8cf"
 # The clearance box draws the approach close in, as the old book's survey profile did (the owner, 2026-10-27: "pretty immediate, like
 # within 50-100 m out"): from the touchdown point to a little past where the descent begins, never under 60 m; 200 m where the path
 # meets the approach past the lane, or there is no path.
@@ -484,8 +511,9 @@ def clearance(spec, width=512, height=104):
     2026-10-27): the LZ at the left and the approach coming in from the right, from the touchdown point out to a little past where its
     descent begins (``close_range``). The track's ground (thicker over the LZ) and the trees standing over it in each 10 m, shaded green;
     the helicopter where the descent begins, its path down to the touchdown point an arrow (survey/flightpath.py's plan), and the approach
-    before it, along the ground at the survey's height above the tallest in the lane (dashed); how far out the descent begins and how high
-    over the ground the approach is flown, measured as the old profile measured its distance and height; the thing that sets the LiDAR's
+    before it, the smooth line flown at least the survey's height above the tallest in the lane (both green); how far out the descent
+    begins and how high over the ground the approach is flown there, measured as the old profile measured its distance and height; the
+    thing that sets the LiDAR's
     shallowest clear angle (a triangle) where it falls in the box; and its words over the sky the path leaves at the upper left (how much
     of the lane the survey covers in the corner, where it is not all of it). None where the approach was not measured. The box prints it
     0.58 in high and its full width, about 0.40 pt to a unit: its words are 10 to 15 units, 4 to 6 pt."""
@@ -557,7 +585,7 @@ def clearance(spec, width=512, height=104):
                  f'<text x="{pad + gap / 2:.1f}" y="{height - 3:.1f}" font-size="12" font-weight="800" text-anchor="middle">LZ</text>')
     if _num(side.get("edgeM")) and start is not None:
         parts.append(line([(0.0, start)] + [(m, v) for m, v in ground if m < side["edgeM"]], INK, 3.2))
-    parts.append(line(level, INK, 1.1, dashed=True))
+    parts.append(line(level, FLIGHT, 1.8))
     obstacle = side.get("obstacle")
     if (obstacle and start is not None and _num(obstacle.get("riseFt")) and _num(obstacle.get("fromTargetM"))
             and obstacle["fromTargetM"] <= shown):
@@ -571,9 +599,9 @@ def clearance(spec, width=512, height=104):
         along = math.hypot(x1 - x0, y1 - y0) or 1.0
         ux, uy = (x1 - x0) / along, (y1 - y0) / along
         bx, by = x0 + ux * 8.0, y0 + uy * 8.0
-        parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{bx:.1f}" y2="{by:.1f}" stroke="{INK}" stroke-width="1.4"/>'
+        parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{bx:.1f}" y2="{by:.1f}" stroke="{FLIGHT}" stroke-width="1.8"/>'
                      f'<polygon points="{x0:.1f},{y0:.1f} {bx - uy * 3.4:.1f},{by + ux * 3.4:.1f} {bx + uy * 3.4:.1f},{by - ux * 3.4:.1f}" '
-                     f'fill="{INK}"/>')
+                     f'fill="{FLIGHT}"/>')
         at = side.get("descentM")
         if _num(at) and m1 == at:
             # The helicopter where the descent begins, nose to the LZ, and how far out that is.
@@ -582,12 +610,12 @@ def clearance(spec, width=512, height=104):
             parts.append(f'<g transform="translate({x1 + art_w / 2 * scale:.1f} {y1 - art_h / 2 * scale:.1f}) scale({-scale} {scale})" '
                          f'fill="{INK}">' + "".join(f'<path d="{d}"/>' for d in paths) + "</g>")
             parts.append(_across(x0, x1, 88.0, f"{_js_round(at):,} M"))
-    if level and _num(side.get("aboveGroundFt")):
-        # How high over the ground the approach is flown, measured at the box's end as the old profile measured its height.
+    if level:
+        # How high over the ground the approach is flown at the box's end, measured as the old profile measured its height.
         m_end, h_end = level[-1]
         g_end = next((g for m, g in ground if m == m_end), None)
-        if _num(g_end) and _num(h_end):
-            parts.append(_up(right + 4, sy(g_end), sy(h_end), f"{_js_round(side['aboveGroundFt']):,}′", "AGL"))
+        if _num(g_end) and _num(h_end) and h_end > g_end:
+            parts.append(_up(right + 4, sy(g_end), sy(h_end), f"{_js_round(h_end - g_end):,}′", "AGL"))
     for y, size, weight, words in ((13, 15, 800, side.get("angle") or side["label"] + " " + (side.get("heading") or "")),
                                    (27, 13, 400, side.get("climb")),
                                    (40, 11.5, 800, side.get("what"))):
