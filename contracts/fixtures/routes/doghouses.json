@@ -1,0 +1,76 @@
+{
+  "generatedBy": "frontend/src/contracts/routeDoghousesFixtures.test.js (UPDATE_CONTRACTS=1)",
+  "description": "routeDoghouses(routes): a doghouse on each leg between two route points of each route shown, from the route's plan (routeCalc.computeRoutePlan). lat, lon to 1e-9 degrees, rotation (the leg's true course) to 1e-9, offset in CSS pixels in the box's frame, lengthPx0 the leg's length at zoom 0 to 1e-12. scale is scaleAt(doghouse, zoom, min) for the first doghouse of the case; sideOffset, legTime, courseText and roofName are each function over its inputs.",
+  "routes": [
+    {"label":"three legs, one bent","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.45,"kind":"shaping"},{"id":"CP1","lat":34.6,"lon":-84.4,"kind":"amps","ptType":"turn","name":".CP1"},{"id":"TGT","lat":34.5,"lon":-84.4,"kind":"amps","ptType":"target","name":".TGT"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[{"key":"r1:0:SP:CP1","lat":34.610000602,"lon":-84.425,"rotation":89.971607808,"offset":{"x":59.7,"y":29},"lengthPx0":0.079064575009,"box":{"id":"CP1","heading":"090","minutes":"03","seconds":"18","distance":"10.2","airspeed":"100"}},{"key":"r1:1:CP1:TGT","lat":34.550015022,"lon":-84.4,"rotation":180,"offset":{"x":44,"y":0},"lengthPx0":0.086338515144,"box":{"id":"TGT","heading":"180","minutes":"03","seconds":"36","distance":"11.1","airspeed":"100"}}]},
+    {"label":"bent near its end","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.42,"kind":"shaping"},{"id":"CP1","lat":34.6,"lon":-84.4,"kind":"amps","ptType":"turn","name":".CP1"},{"id":"TGT","lat":34.5,"lon":-84.4,"kind":"amps","ptType":"target","name":".TGT"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[{"key":"r1:0:SP:CP1","lat":34.610000602,"lon":-84.46,"rotation":89.971607808,"offset":{"x":57,"y":-17.3},"lengthPx0":0.081835700039,"box":{"id":"CP1","heading":"090","minutes":"03","seconds":"25","distance":"10.5","airspeed":"100"}},{"key":"r1:1:CP1:TGT","lat":34.550015022,"lon":-84.4,"rotation":180,"offset":{"x":44,"y":0},"lengthPx0":0.086338515144,"box":{"id":"TGT","heading":"180","minutes":"03","seconds":"36","distance":"11.1","airspeed":"100"}}]},
+    {"label":"bent near its start","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.48,"kind":"shaping"},{"id":"CP1","lat":34.6,"lon":-84.4,"kind":"amps","ptType":"turn","name":".CP1"},{"id":"TGT","lat":34.5,"lon":-84.4,"kind":"amps","ptType":"target","name":".TGT"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[{"key":"r1:0:SP:CP1","lat":34.610000602,"lon":-84.44,"rotation":89.971607808,"offset":{"x":57,"y":17.3},"lengthPx0":0.081835700039,"box":{"id":"CP1","heading":"090","minutes":"03","seconds":"25","distance":"10.5","airspeed":"100"}},{"key":"r1:1:CP1:TGT","lat":34.550015022,"lon":-84.4,"rotation":180,"offset":{"x":44,"y":0},"lengthPx0":0.086338515144,"box":{"id":"TGT","heading":"180","minutes":"03","seconds":"36","distance":"11.1","airspeed":"100"}}]},
+    {"label":"a wind, an altitude of its own and a slower leg","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.45,"kind":"shaping"},{"id":"CP1","lat":34.6,"lon":-84.4,"kind":"amps","ptType":"turn","name":".CP1"},{"id":"TGT","lat":34.5,"lon":-84.4,"kind":"amps","ptType":"target","name":".TGT"}],"plan":{"airspeed":{"value":120,"type":"IAS"},"altitude":{"value":500,"ref":"AGL"},"wind":{"dirTrue":270,"speedKts":25},"tempC":5,"perPoint":{"TGT":{"airspeed":{"value":70,"type":"IAS"}}}},"elevations":{"SP":1200,"CP1":1500,"TGT":1800}}],"doghouses":[{"key":"r1:0:SP:CP1","lat":34.610000602,"lon":-84.425,"rotation":89.971607808,"offset":{"x":59.7,"y":29},"lengthPx0":0.079064575009,"box":{"id":"CP1","heading":"090","minutes":"02","seconds":"16","distance":"10.2","airspeed":"120"}},{"key":"r1:1:CP1:TGT","lat":34.550015022,"lon":-84.4,"rotation":180,"offset":{"x":44,"y":0},"lengthPx0":0.086338515144,"box":{"id":"TGT","heading":"180","minutes":"05","seconds":"31","distance":"11.1","airspeed":"70"}}]},
+    {"label":"a point named only by its type","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"A","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"turn","name":""},{"id":"B","lat":34.7,"lon":-84.5,"kind":"amps","ptType":"turn","name":"..TWO"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[{"key":"r1:0:A:B","lat":34.650015078,"lon":-84.5,"rotation":0,"offset":{"x":44,"y":0},"lengthPx0":0.086442531339,"box":{"id":".TWO","heading":"000","minutes":"03","seconds":"36","distance":"11.1","airspeed":"100"}}]},
+    {"label":"two routes, one hidden","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.45,"kind":"shaping"},{"id":"CP1","lat":34.6,"lon":-84.4,"kind":"amps","ptType":"turn","name":".CP1"},{"id":"TGT","lat":34.5,"lon":-84.4,"kind":"amps","ptType":"target","name":".TGT"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}},{"id":"r2","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.45,"kind":"shaping"},{"id":"CP1","lat":34.6,"lon":-84.4,"kind":"amps","ptType":"turn","name":".CP1"},{"id":"TGT","lat":34.5,"lon":-84.4,"kind":"amps","ptType":"target","name":".TGT"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}},"visible":false}],"doghouses":[{"key":"r1:0:SP:CP1","lat":34.610000602,"lon":-84.425,"rotation":89.971607808,"offset":{"x":59.7,"y":29},"lengthPx0":0.079064575009,"box":{"id":"CP1","heading":"090","minutes":"03","seconds":"18","distance":"10.2","airspeed":"100"}},{"key":"r1:1:CP1:TGT","lat":34.550015022,"lon":-84.4,"rotation":180,"offset":{"x":44,"y":0},"lengthPx0":0.086338515144,"box":{"id":"TGT","heading":"180","minutes":"03","seconds":"36","distance":"11.1","airspeed":"100"}}]},
+    {"label":"a route of one route point","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.45,"kind":"shaping"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[]},
+    {"label":"a place that is not one","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"SP","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"ip","name":".SP"},{"id":"s1","lat":34.62,"lon":-84.45,"kind":"shaping"},{"id":"CP1","lat":34.6,"lon":-84.4,"kind":"amps","ptType":"turn","name":".CP1"},{"id":"TGT","lat":34.5,"lon":-84.4,"kind":"amps","ptType":"target","name":".TGT"},{"id":"x","lat":null,"lon":1}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[]},
+    {"label":"two route points on one place","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"A","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"turn","name":".A"},{"id":"B","lat":34.6,"lon":-84.5,"kind":"amps","ptType":"turn","name":".B"},{"id":"C","lat":34.7,"lon":-84.5,"kind":"amps","ptType":"turn","name":".C"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[{"key":"r1:1:B:C","lat":34.650015078,"lon":-84.5,"rotation":0,"offset":{"x":44,"y":0},"lengthPx0":0.086442531339,"box":{"id":"C","heading":"000","minutes":"03","seconds":"36","distance":"11.1","airspeed":"100"}}]},
+    {"label":"across the antimeridian","routes":[{"id":"r1","name":"ROUTE 1","color":"#ff0000","points":[{"id":"E","lat":10,"lon":179.9,"kind":"amps","ptType":"turn","name":".E"},{"id":"W","lat":10.1,"lon":-179.9,"kind":"amps","ptType":"turn","name":".W"}],"plan":{"airspeed":{"value":100,"type":"true"},"wind":{"dirTrue":0,"speedKts":0}}}],"doghouses":[{"key":"r1:0:E:W","lat":10.050003866,"lon":0,"rotation":63.061496424,"offset":{"x":-59.7,"y":-30.4},"lengthPx0":255.857787970202,"box":{"id":"W","heading":"063","minutes":"07","seconds":"57","distance":"24.6","airspeed":"100"}}]}
+  ],
+  "scales": [
+    {"lengthPx0":0.086338515144,"zoom":-4,"min":null,"scale":0.4},
+    {"lengthPx0":0.086338515144,"zoom":-4,"min":0.75,"scale":0.75},
+    {"lengthPx0":0.086338515144,"zoom":6,"min":null,"scale":0.4},
+    {"lengthPx0":0.086338515144,"zoom":6,"min":0.75,"scale":0.75},
+    {"lengthPx0":0.086338515144,"zoom":9,"min":null,"scale":0.4},
+    {"lengthPx0":0.086338515144,"zoom":9,"min":0.75,"scale":0.75},
+    {"lengthPx0":0.086338515144,"zoom":10,"min":null,"scale":0.55},
+    {"lengthPx0":0.086338515144,"zoom":10,"min":0.75,"scale":0.75},
+    {"lengthPx0":0.086338515144,"zoom":10.36,"min":null,"scale":0.71},
+    {"lengthPx0":0.086338515144,"zoom":10.36,"min":0.75,"scale":0.75},
+    {"lengthPx0":0.086338515144,"zoom":10.6,"min":null,"scale":0.84},
+    {"lengthPx0":0.086338515144,"zoom":10.6,"min":0.75,"scale":0.84},
+    {"lengthPx0":0.086338515144,"zoom":10.86,"min":null,"scale":1},
+    {"lengthPx0":0.086338515144,"zoom":10.86,"min":0.75,"scale":1},
+    {"lengthPx0":0.086338515144,"zoom":11,"min":null,"scale":1},
+    {"lengthPx0":0.086338515144,"zoom":11,"min":0.75,"scale":1},
+    {"lengthPx0":0.086338515144,"zoom":20,"min":null,"scale":1},
+    {"lengthPx0":0.086338515144,"zoom":20,"min":0.75,"scale":1},
+    {"lengthPx0":0.086338515144,"zoom":null,"min":null,"scale":1},
+    {"lengthPx0":0.086338515144,"zoom":null,"min":0.75,"scale":1}
+  ],
+  "sideOffsets": [
+    {"course":90,"stretch":90,"offset":{"x":44,"y":0}},
+    {"course":0,"stretch":90,"offset":{"x":0,"y":72}},
+    {"course":0,"stretch":-90,"offset":{"x":0,"y":-72}},
+    {"course":59,"stretch":15,"offset":{"x":54.6,"y":-52.7}},
+    {"course":180,"stretch":200,"offset":{"x":58.3,"y":21.2}},
+    {"course":350,"stretch":10,"offset":{"x":58.3,"y":21.2}},
+    {"course":10,"stretch":350,"offset":{"x":58.3,"y":-21.2}},
+    {"course":0,"stretch":180,"offset":{"x":-44,"y":0}},
+    {"course":45,"stretch":45.0001,"offset":{"x":44,"y":0}}
+  ],
+  "legTimes": [
+    {"seconds":425,"time":{"minutes":"07","seconds":"05"}},
+    {"seconds":3725.4,"time":{"minutes":"62","seconds":"05"}},
+    {"seconds":0,"time":{"minutes":"00","seconds":"00"}},
+    {"seconds":59.5,"time":{"minutes":"01","seconds":"00"}},
+    {"seconds":0.4,"time":{"minutes":"00","seconds":"00"}},
+    {"seconds":null,"time":{"minutes":"--","seconds":"--"}},
+    {"seconds":"NaN","time":{"minutes":"--","seconds":"--"}}
+  ],
+  "courses": [
+    {"degrees":4.6,"text":"005"},
+    {"degrees":359.7,"text":"360"},
+    {"degrees":0,"text":"000"},
+    {"degrees":0.5,"text":"001"},
+    {"degrees":1.5,"text":"002"},
+    {"degrees":45.4999,"text":"045"},
+    {"degrees":null,"text":"---"}
+  ],
+  "roofs": [
+    {"name":".CP3","roof":"CP3"},
+    {"name":"..TWO","roof":".TWO"},
+    {"name":"","roof":""},
+    {"name":null,"roof":""},
+    {"name":" .X ","roof":".X"},
+    {"name":"TGT","roof":"TGT"},
+    {"name":". SP","roof":"SP"}
+  ]
+}

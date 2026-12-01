@@ -16,7 +16,7 @@ contracts/
 │  ├─ coords/       parse.json, reading.json        reference: the web app (coordParse.js; targetReading.js, the target field)
 │  ├─ planning/     aircraft.json, route.json, summary.json, graphics.json, backstops.json, graphicScale.json, controlMeasures.json   reference: the web app
 │  ├─ workspace/    diagram.json, ops.json, doghouses.json   reference: the web app
-│  ├─ routes/       sketch.json, winds.json, handoff.json, handoff-set.json   reference: the web app (sketchOps, routeWinds, foreflight.js)
+│  ├─ routes/       sketch.json, winds.json, handoff.json, handoff-set.json, combine.json, doghouses.json   reference: the web app (sketchOps, routeWinds, foreflight.js, routeSetOps, routeDoghouses)
 │  ├─ formats/      number_text.json                reference: the web app (JavaScript's `String(n)`)
 │  ├─ aircraft/     limits.json                     reference: the backend (`_apply_fields`, probed)
 │  ├─ symbols/      sidc.json, presets.json, script.json, svg/*.svg   reference: the web app (milsymbol)
@@ -75,6 +75,8 @@ reference is.
 | `routes/sketch.json` | `frontend/src/contracts/sketchFixtures.test.js` | — | `core-planning` (`SketchOps`) |
 | `routes/winds.json` | `frontend/src/contracts/routeWindsFixtures.test.js` | — | `core-planning` (`RouteWinds`: the question a route asks for winds and how the answer is merged into the plan; times are wall-clock to the millisecond, so the fixture does not depend on the zone it was made in) |
 | `routes/handoff.json` | `frontend/src/contracts/handoffFixtures.test.js` | — | `core-formats` (`RouteHandoff`: the Garmin FPL, the GPX, the ForeFlight route string and URL a route is handed to other apps as; byte for byte, with the FPL's clock fixed) |
+| `routes/combine.json` | `frontend/src/contracts/routeSetOpsFixtures.test.js` | — | iOS `CorePlanning` (`RouteSetOps.combine`: two routes of a set joined into one, the second's points after the first's; where the second begins on the first's last point, to 1e-5°, that is one point; the clock one point keeps, the values the second's legs were planned at, ids renewed by a counter). Not ported on Android |
+| `routes/doghouses.json` | `frontend/src/contracts/routeDoghousesFixtures.test.js` | — | iOS `CorePlanning` (`RouteDoghouses`: a doghouse on each leg of a route, from its plan, where it stands and how large it is drawn; places to 1e-9°, so ARM and x86 V8 write the same file. The antimeridian case is the web's as it is: the box stands at the middle of the zoom-0 pixels, the other side of the world). Not ported on Android |
 | `routes/handoff-set.json` | `frontend/src/contracts/handoffSetFixtures.test.js` | — | not ported yet: Android sends one route at a time. What a whole route set is handed over as: one GPX with a `<rte>` for each route of two points or more, in the set's order, each `<rte>` what `handoff.json` says of that route alone (`expected.written` lists which of `routes` the file holds). A file of its own because every case of `handoff.json` is one route with a flight plan and a URL, and `RouteHandoffFixtureTest` reads every case that way |
 | `aircraft/limits.json` | — | `backend/tests/test_contract_fixtures.py` (`AircraftLimitsTests`; `UPDATE_CONTRACTS=1` regenerates) | `core-model` (`AircraftDraft`) |
 | `symbols/*` | `frontend/src/contracts/symbolFixtures.test.js` | — | `core-model` (`Sidc`, `SymbolPresets`, `UnitMarkers`), `core-symbols` (`ScriptAnswer`, `PresetSymbols`; the `svg/` files are the app's assets) |
