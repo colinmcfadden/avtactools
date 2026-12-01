@@ -1,5 +1,33 @@
 import Observation
 
+/// The order of everything a person does, across documents: each step to undo takes the next place in it (the web's `nextStepSeq`),
+/// so one Undo can take back the last thing done wherever it was (`UndoAcross`).
+@MainActor
+public enum StepOrder {
+    private static var last = 0
+    /// The next place in the order. Taken when the person acts.
+    public static func next() -> Int {
+        last += 1
+        return last
+    }
+}
+
+/// The step an undo or a redo would take: its words, its place in the order (`seq`), when it was undone (`undoneSeq`, a redo's), and
+/// what ties it to a change made outside the document (`link`: a route moved to another set).
+public struct StepMark: Hashable, Sendable {
+    public var label: String
+    public var seq: Int
+    public var undoneSeq: Int?
+    public var link: String?
+
+    public init(label: String, seq: Int, undoneSeq: Int? = nil, link: String? = nil) {
+        self.label = label
+        self.seq = seq
+        self.undoneSeq = undoneSeq
+        self.link = link
+    }
+}
+
 /// Where a `DocumentSession`'s document is read from and written to.
 public struct DocumentStore<D: Sendable>: Sendable {
     /// The document of record `uuid`, or nil if there is none (deleted, or never here).
@@ -42,6 +70,9 @@ public class DocumentSession<D: Equatable & Sendable> {
     public private(set) var redoDepth = 0
     /// The label of the edit an undo would take back, for the button's words.
     public var undoLabel: String? { undo.last?.label }
+    /// The step an undo would take back, and the one a redo would make again.
+    public private(set) var undoTop: StepMark?
+    public private(set) var redoTop: StepMark?
 
     @ObservationIgnored private let store: DocumentStore<D>
     @ObservationIgnored private let idOf: (D) -> String
@@ -54,6 +85,18 @@ public class DocumentSession<D: Equatable & Sendable> {
         var before: D
         var after: D
         var key: AnyHashable?
+        var seq: Int
+        var undoneSeq: Int? = nil
+        var link: String? = nil
+
+        func with(_ before: D, _ after: D) -> Step {
+            var copy = self
+            copy.before = before
+            copy.after = after
+            return copy
+        }
+
+        var mark: StepMark { StepMark(label: label, seq: seq, undoneSeq: undoneSeq, link: link) }
     }
 
     @ObservationIgnored private var undo: [Step] = []
@@ -156,18 +199,24 @@ public class DocumentSession<D: Equatable & Sendable> {
     /// Applies `change` to the open document; `label` names it for undo ("Move helicopter"). A change that leaves the document as it
     /// was is not an edit. Edits made with the same `coalesce` key one after another are one step to undo (a drag); each must say
     /// where the thing now is, and one that brings it back to the start takes the step away.
-    public func edit(_ label: String, coalesce: AnyHashable? = nil, _ change: (D) -> D) {
+    ///
+    /// `link` ties the step to a change made outside this document (a route moved into another set): whoever made it takes that back
+    /// and makes it again with the step (`undoTop`, `redoTop`).
+    public func edit(_ label: String, coalesce: AnyHashable? = nil, link: String? = nil, _ change: (D) -> D) {
         guard let before = active else { return }
         let after = tidy(before, change(before))
         if after == before { return }
+        let seq = StepOrder.next()
         if let coalesce, let last = undo.last, last.key == coalesce {
             if after == last.before {
                 undo.removeLast()
             } else {
-                undo[undo.count - 1] = Step(label: last.label, before: last.before, after: after, key: coalesce)
+                var merged = last.with(last.before, after)
+                merged.seq = seq
+                undo[undo.count - 1] = merged
             }
         } else {
-            undo.append(Step(label: label, before: before, after: after, key: coalesce))
+            undo.append(Step(label: label, before: before, after: after, key: coalesce, seq: seq, link: link))
             if undo.count > Self.maxUndo { undo.removeFirst(undo.count - Self.maxUndo) }
         }
         redo = []
@@ -181,8 +230,8 @@ public class DocumentSession<D: Equatable & Sendable> {
         let change = settled(change)
         let after = change(before)
         if after == before { return }
-        undo = undo.map { Step(label: $0.label, before: change($0.before), after: change($0.after), key: $0.key) }
-        redo = redo.map { Step(label: $0.label, before: change($0.before), after: change($0.after), key: $0.key) }
+        undo = undo.map { $0.with(change($0.before), change($0.after)) }
+        redo = redo.map { $0.with(change($0.before), change($0.after)) }
         apply(after)
     }
 
@@ -198,10 +247,8 @@ public class DocumentSession<D: Equatable & Sendable> {
         let change = settled(remove)
         let after = change(before)
         func kept(_ steps: [Step]) -> [Step] {
-            steps.filter { $0.key != coalesce }.map {
-                Step(label: $0.label, before: change($0.before), after: change($0.after), key: $0.key)
-            }
-            .filter { $0.before != $0.after }
+            steps.filter { $0.key != coalesce }.map { $0.with(change($0.before), change($0.after)) }
+                .filter { $0.before != $0.after }
         }
         undo = kept(undo)
         redo = kept(redo)
@@ -211,7 +258,9 @@ public class DocumentSession<D: Equatable & Sendable> {
     /// Undoes the last edit; its label, or nil if there was nothing.
     @discardableResult
     public func undoLast() -> String? {
-        guard let step = undo.popLast() else { return nil }
+        guard var step = undo.popLast() else { return nil }
+        step.undoneSeq = StepOrder.next()
+        step.key = nil
         redo.append(step)
         apply(step.before)
         return step.label
@@ -219,7 +268,8 @@ public class DocumentSession<D: Equatable & Sendable> {
 
     @discardableResult
     public func redoLast() -> String? {
-        guard let step = redo.popLast() else { return nil }
+        guard var step = redo.popLast() else { return nil }
+        step.undoneSeq = nil
         undo.append(step)
         apply(step.after)
         return step.label
@@ -254,6 +304,8 @@ public class DocumentSession<D: Equatable & Sendable> {
     private func publishDepths() {
         if undoDepth != undo.count { undoDepth = undo.count }
         if redoDepth != redo.count { redoDepth = redo.count }
+        if undoTop != undo.last?.mark { undoTop = undo.last?.mark }
+        if redoTop != redo.last?.mark { redoTop = redo.last?.mark }
     }
 
     /// Writes the open document now, if it has changes its store does not: before it closes, another opens, or the app goes to the back.
@@ -283,8 +335,8 @@ public class DocumentSession<D: Equatable & Sendable> {
     private func adopt(_ oldId: String, _ saved: D) {
         guard activeId == oldId else { return }
         let reidentify = self.reidentify
-        undo = undo.map { Step(label: $0.label, before: reidentify($0.before, saved), after: reidentify($0.after, saved), key: $0.key) }
-        redo = redo.map { Step(label: $0.label, before: reidentify($0.before, saved), after: reidentify($0.after, saved), key: $0.key) }
+        undo = undo.map { $0.with(reidentify($0.before, saved), reidentify($0.after, saved)) }
+        redo = redo.map { $0.with(reidentify($0.before, saved), reidentify($0.after, saved)) }
         active = active.map { reidentify($0, saved) }
     }
 }

@@ -156,7 +156,7 @@ struct PadFrame: View {
                 if frame.panel == .routes, let held = services.routes.selection.held,
                     let route = services.routes.session.active?.route(held.routeId)
                 {
-                    RoutePlanView(workspace: services.routes, route: route) { map.camera?.center }
+                    RoutePlanView(workspace: services.routes, route: route, table: true) { map.camera?.center }
                 } else if services.lz.session.active != nil {
                     LzPlan(workspace: services.lz) { map.camera?.center }
                 } else {
@@ -166,7 +166,7 @@ struct PadFrame: View {
                     .foregroundStyle(palette.onSurfaceVariant)
                 }
             }
-            .padding(20)
+            .padding(16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .mapGlass(RoundedRectangle(cornerRadius: 28), interactive: false)

@@ -3373,8 +3373,21 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
     2026-11-15 (they are kept through a save, not drawn).
   - **Sharing** (F1): a set as an AMPS mission on the bundled template, a route as GPX or Garmin FPL, a whole set as one GPX, and *Open in
     ForeFlight*; files go through the share sheet from `tmp/exports`, cleared after a day and at sign-out (`SharedFiles`).
-  - **Not built yet**: a doghouse on each leg (the web has not recorded its fixture: §1.4), sets moved between and combined, undo across
-    documents (undo is each document's, as on Android), and the iPad's nav-log table (the plan is the iPhone's pages in the inspector).
+  - **A doghouse on each leg** (`CorePlanning`'s `RouteDoghouses`, the web's `routeDoghouses.js` held to `routes/doghouses.json`, which the web
+    recorded for it; `FeatureMap`'s `RouteDoghouseOverlay`): drawn over the map in screen space for the routes shown, turned to the leg's
+    course, smaller where the leg is short on the screen, never put away; on or off from the Layers menu, the device's (`ezpz.routeDoghouses`).
+  - **Sets arranged** (`RouteSetOps`, the web's `routeSetOps.js` held to `routes/combine.json`; `FeatureWorkspace`'s `RouteArrange`): a route
+    is moved to another open set of sketched routes or a new one (never a mission, whose routes are its file's), and combined with another
+    route of its set (added after its last point, keeping its name and colour). A move is **one step in two histories**: the open set's step
+    carries a `link`, and its undo or redo rewrites the other set's record in order (`RouteWorkspace.writeMove`, `settleMoves`).
+  - **Undo across documents** (`CoreDocuments`' `UndoAcross`, the web's `useUndo`): each document keeps its own history, its steps numbered
+    in one order (`StepOrder`: `seq`, and `undoneSeq` when undone), and Undo takes the newest among the LZ/PZ and the set of routes open,
+    Redo the one undone last while nothing has been done since; a route being drawn is undone a point at a time first. Said in a toast
+    (*Undid: Move route*), offered in the LZ/PZ plan and the set's menu in words (*Undo move route*), and on ⌘Z and ⇧⌘Z, a shake and
+    the three-finger gestures through a responder behind the map (`UndoKeys`) that yields to a field being typed in. **Not like
+    Android**, whose undo is each document's.
+  - **The iPad's nav-log table** (`NavLog`, the design's IT-Routes; Android's tablet lacks it): a row for each named point, which holds the
+    point and opens its values to edit as the phone's card does; at the largest text sizes the phone's cards stand in for it.
 - **The map, things that bit in I3** (each found on a simulator; there is no GPU-free way to test them):
   - MapLibre iOS adjusts its content inset to the safe area by itself (`automaticallyAdjustsContentInset`, on by default): turn it off, or
     the crosshair and what the readout names part by the status bar's height.
@@ -3384,7 +3397,9 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
   - The root is laid out once in window coordinates (`ignoresSafeArea`), every layer framed to the window: a layer as big as the window
     inside a stack that also respects the safe area made the stack, and the map view, taller than the screen.
   - What is drawn over the map at a place (the grid's labels) follows a counter of the map's reports (`MapStore.drawn`), not the camera,
-    which is the same at the end of an inset's easing while every point has moved.
+    which is the same at the end of an inset's easing while every point has moved. `MapStore.point(of:)` and `zoom` read that counter
+    themselves: Observation follows each `ForEach` row and `GeometryReader` content on its own, and one that asked the map view
+    (which Observation cannot see) without it stayed where it was first drawn as the map moved (a leg's doghouse, the FLOTs).
   - The grid takes the camera's middle across as the view's (Android's map has no side padding), so with the iPad's sidebar it is given
     the place at the view's own middle; and MapLibre's attribution button (top left, inside the content inset, so the readout never
     covers it) is one of the boxes its labels keep off.

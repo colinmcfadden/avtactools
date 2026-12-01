@@ -50,6 +50,35 @@ import Testing
         #expect(session.undoDepth == 2)
     }
 
+    @Test func eachStepHasItsPlaceInTheOrderOfEverythingDone() async throws {
+        let r = rig()
+        let created = try await r.repository.create(target: target, name: "A")
+        let session = DiagramSession.diagrams(r.repository, wait: ManualWait().wait)
+        try await session.open(created.id)
+        session.edit("Rename") {
+            var d = $0; d.name = "B"; return d
+        }
+        let first = try #require(session.undoTop)
+        // A drag's later moves give its one step a later place: it is what was done last.
+        session.edit("Move", coalesce: "drag", link: "moved") {
+            var d = $0; d.name = "C"; return d
+        }
+        let dragged = try #require(session.undoTop)
+        session.edit("Move", coalesce: "drag") {
+            var d = $0; d.name = "D"; return d
+        }
+        let top = try #require(session.undoTop)
+        #expect(first.seq < dragged.seq && dragged.seq < top.seq)
+        #expect(top.label == "Move" && top.link == "moved")
+        // Undone, it keeps its place and says when it was undone; made again, it is where it was.
+        session.undoLast()
+        let undone = try #require(session.redoTop)
+        #expect(undone.seq == top.seq && (undone.undoneSeq ?? 0) > top.seq && undone.link == "moved")
+        #expect(session.undoTop == first)
+        session.redoLast()
+        #expect(session.undoTop == top && session.redoTop == nil)
+    }
+
     @Test func aDragIsOneStepAndOneBackToTheStartIsNone() async throws {
         let r = rig()
         let created = try await r.repository.create(target: target, name: "A")

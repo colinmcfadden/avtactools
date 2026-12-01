@@ -142,3 +142,140 @@ func routeWorkspace() -> RouteWorkspace {
         #expect(w.foreFlightLink(route.id)?.scheme == "foreflightmobile")
     }
 }
+
+/// Routes moved between sets and joined (the web's `moveRouteToSet` and `combineRoutes`), and one undo across the documents.
+@MainActor
+@Suite struct RouteSetsArrangedTests {
+    /// Draws a route of `n` points from `lat` into the set on the map.
+    func draw(_ w: RouteWorkspace, from lat: Double, _ n: Int = 2) async {
+        await w.startSketch(first: LatLon(lat: lat, lon: -84.2))
+        for i in 1..<n { w.addAtCrosshair(LatLon(lat: lat + Double(i) * 0.01, lon: -84.2)) }
+        w.finishDrawing()
+    }
+
+    @Test func aRouteMovedToAnotherSetIsOneStepInBoth() async throws {
+        let w = routeWorkspace()
+        await draw(w, from: 34.6)
+        let other = try #require(w.session.activeId)
+        _ = await w.saveAs("other")
+        await w.newSet("hawk")
+        let hawk = try #require(w.session.activeId)
+        await draw(w, from: 34.7)
+        await draw(w, from: 34.8)
+        let routes = try #require(w.session.active?.routes)
+        #expect(routes.count == 2)
+        #expect(w.moveDestinations.map(\.id) == [other])
+
+        await w.moveRoute(routes[1].id, to: .set(other))
+        #expect(w.notice == "Moved \(routes[1].name) to OTHER.")
+        #expect(w.session.active?.routes.map(\.id) == [routes[0].id])
+        #expect(try await w.repository.read(other)?.routes.last?.id == routes[1].id)
+        #expect(w.session.undoTop?.label == "Move route")
+
+        // Undone, it is back here and gone from there; redone, the other way.
+        w.undo()
+        await w.settleMoves()
+        #expect(w.session.active?.routes.map(\.id) == routes.map(\.id))
+        #expect(try await w.repository.read(other)?.routes.count == 1)
+        w.redo()
+        await w.settleMoves()
+        #expect(w.session.active?.routes.map(\.id) == [routes[0].id])
+        #expect(try await w.repository.read(other)?.routes.count == 2)
+        #expect(w.session.activeId == hawk)
+    }
+
+    @Test func aRouteMovedToANewSetMakesItOpenAndRefusesAMission() async throws {
+        let w = routeWorkspace()
+        await draw(w, from: 34.6)
+        await draw(w, from: 34.7)
+        let routes = try #require(w.session.active?.routes)
+        await w.moveRoute(routes[0].id, to: .newSet("  "))
+        #expect(w.error == "Give the new set a name.")
+        await w.moveRoute(routes[0].id, to: .newSet("north"))
+        let made = try #require(w.library.first { $0.name == "NORTH" })
+        #expect(w.open.ids.contains(made.uuid))
+        #expect(try await w.repository.read(made.uuid)?.routes.map(\.id) == [routes[0].id])
+        #expect(w.session.active?.routes.map(\.id) == [routes[1].id])
+        #expect(w.notice == "Moved \(routes[0].name) to NORTH.")
+        await w.moveRoute("gone", to: .set(made.uuid))
+        #expect(w.error == "That route is no longer here.")
+    }
+
+    @Test func twoRoutesJoinedAreOneAndOneStepToUndo() async throws {
+        let w = routeWorkspace()
+        await draw(w, from: 34.6, 3)
+        await draw(w, from: 34.7, 3)
+        let routes = try #require(w.session.active?.routes)
+        #expect(w.whyNotCombined(routes[0].id, routes[0].id) == "A route cannot be joined to itself.")
+        w.combineRoutes(routes[0].id, routes[1].id)
+        let one = try #require(w.session.active?.routes)
+        #expect(one.count == 1)
+        #expect(one[0].id == routes[0].id)
+        #expect(one[0].points.count == 6)
+        #expect(w.notice == "Added \(routes[1].name) to the end of \(routes[0].name).")
+        #expect(w.selection.held == RouteHeld(routeId: routes[0].id))
+        w.undo()
+        #expect(w.session.active?.routes.map(\.id) == routes.map(\.id))
+    }
+
+    @Test func oneUndoTakesTheLastThingDoneWhereverItWas() async throws {
+        var log: [String] = []
+        let a = DocumentSessionTestDouble()
+        let b = DocumentSessionTestDouble()
+        let across = UndoAcross(sources: { [a.source(named: "a", log: { log.append($0) }), b.source(named: "b", log: { log.append($0) })] })
+        #expect(!across.canUndo && !across.canRedo)
+        a.step("one")
+        b.step("two")
+        a.step("three")
+        #expect(across.undoLabel == "three")
+        #expect(across.undo() == "Undid: three")
+        #expect(across.undo() == "Undid: two")
+        #expect(log == ["undo a", "undo b"])
+        // Redo makes again the step undone last, in order.
+        #expect(across.redoLabel == "two")
+        #expect(across.redo() == "Redid: two")
+        #expect(across.redo() == "Redid: three")
+        #expect(!across.canRedo)
+        // Something new done anywhere ends the redo, as an edit in its own document would.
+        _ = across.undo()
+        b.step("four")
+        #expect(!across.canRedo)
+        // While a line is drawn, undo takes back its last point and nothing else.
+        var points = 2
+        let drawing = UndoAcross(
+            sources: { [a.source(named: "a", log: { log.append($0) })] },
+            draft: { UndoDraft(points: points) { points -= 1 } })
+        #expect(drawing.undoLabel == "Remove last point" && !drawing.canRedo)
+        drawing.undo()
+        #expect(points == 1)
+    }
+}
+
+/// A history of its own for `UndoAcross`, as a document's session keeps one.
+@MainActor
+final class DocumentSessionTestDouble {
+    var undo: [StepMark] = []
+    var redo: [StepMark] = []
+
+    func step(_ label: String) {
+        undo.append(StepMark(label: label, seq: StepOrder.next()))
+        redo = []
+    }
+
+    func source(named name: String, log: @escaping (String) -> Void) -> UndoSource {
+        UndoSource(
+            undoTop: { self.undo.last }, redoTop: { self.redo.last },
+            undo: {
+                guard var step = self.undo.popLast() else { return }
+                step.undoneSeq = StepOrder.next()
+                self.redo.append(step)
+                log("undo \(name)")
+            },
+            redo: {
+                guard var step = self.redo.popLast() else { return }
+                step.undoneSeq = nil
+                self.undo.append(step)
+                log("redo \(name)")
+            })
+    }
+}

@@ -24,8 +24,11 @@ public struct RoutesPanel: View {
     @State private var confirmDelete: OpenRouteSet?
     @State private var sharing: SharedURL?
     @State private var exportWarning: String?
+    @State private var moving: SketchRoute?
+    @State private var combining: SketchRoute?
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
+    @Environment(\.undoAcross) private var undoAcross
 
     public init(
         workspace: RouteWorkspace, measures: MeasuresWorkspace? = nil, planElsewhere: Bool = false,
@@ -101,6 +104,19 @@ public struct RoutesPanel: View {
             Text("It is deleted from the Library on every device. This cannot be undone.")
         }
         .sheet(item: $sharing) { shared in ShareSheet(url: shared.url).presentationDetents([.medium, .large]) }
+        .sheet(item: $moving) { route in
+            MoveRouteSheet(
+                route: route, fromName: workspace.session.active?.name ?? "", destinations: workspace.moveDestinations,
+                suggestedName: RouteSetNames.next(workspace.library.map(\.name))
+            ) { destination in Task { await workspace.moveRoute(route.id, to: destination) } }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $combining) { route in
+            CombineRoutesSheet(route: route, others: workspace.session.active?.routes.filter { $0.id != route.id } ?? []) { other in
+                workspace.combineRoutes(route.id, other)
+            }
+            .presentationDetents([.medium, .large])
+        }
         .onChange(of: nameRefusal) { _, words in
             if let words {
                 workspace.error = words
@@ -141,10 +157,17 @@ public struct RoutesPanel: View {
                     Label("Saved", systemImage: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(palette.success)
                 }
                 Menu {
-                    Button("Undo", systemImage: "arrow.uturn.backward") { workspace.undo() }
-                        .disabled(workspace.session.undoDepth == 0)
-                    Button("Redo", systemImage: "arrow.uturn.forward") { workspace.redo() }
-                        .disabled(workspace.session.redoDepth == 0)
+                    if let undoAcross {
+                        Button(UndoRow.words("Undo", undoAcross.undoLabel), systemImage: "arrow.uturn.backward") { undoAcross.undo() }
+                            .disabled(!undoAcross.canUndo)
+                        Button(UndoRow.words("Redo", undoAcross.redoLabel), systemImage: "arrow.uturn.forward") { undoAcross.redo() }
+                            .disabled(!undoAcross.canRedo)
+                    } else {
+                        Button("Undo", systemImage: "arrow.uturn.backward") { workspace.undo() }
+                            .disabled(workspace.session.undoDepth == 0)
+                        Button("Redo", systemImage: "arrow.uturn.forward") { workspace.redo() }
+                            .disabled(workspace.session.redoDepth == 0)
+                    }
                     Divider()
                     Button(set.mission != nil ? "Share the mission (.msnx)" : "Export for AMPS (.msnx)", systemImage: "square.and.arrow.up")
                     {
@@ -215,6 +238,10 @@ public struct RoutesPanel: View {
                     Button("Rename…", systemImage: "pencil") {
                         typedName = route.name
                         renaming = route
+                    }
+                    Button("Move to another set…", systemImage: "arrow.right.square") { moving = route }
+                    if (workspace.session.active?.routes.count ?? 0) > 1 {
+                        Button("Combine with another route…", systemImage: "arrow.triangle.merge") { combining = route }
                     }
                     Button("Delete route", systemImage: "trash", role: .destructive) { workspace.deleteRoute(route.id) }
                 }

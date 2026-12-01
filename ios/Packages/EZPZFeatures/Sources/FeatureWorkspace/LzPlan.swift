@@ -15,6 +15,7 @@ public struct LzPlan: View {
     @State private var askClear = false
     @State private var aircraftOpen = false
     @Environment(\.palette) private var palette
+    @Environment(\.undoAcross) private var undoAcross
 
     public init(workspace: LzWorkspace, crosshair: @escaping () -> LatLon?) {
         self.workspace = workspace
@@ -139,26 +140,28 @@ public struct LzPlan: View {
         if let why = workspace.boundary.start() { workspace.error = why }
     }
 
-    private var undoRow: some View {
-        HStack {
-            Button {
-                editor.undo()
-            } label: {
-                Label(
-                    workspace.session.undoLabel.map { "Undo \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "Undo",
-                    systemImage: "arrow.uturn.backward")
+    @ViewBuilder private var undoRow: some View {
+        if let undoAcross {
+            UndoRow(undo: undoAcross)
+        } else {
+            HStack {
+                Button {
+                    editor.undo()
+                } label: {
+                    Label(UndoRow.words("Undo", workspace.session.undoLabel), systemImage: "arrow.uturn.backward")
+                }
+                .disabled(workspace.session.undoDepth == 0)
+                Spacer()
+                Button {
+                    editor.redo()
+                } label: {
+                    Label("Redo", systemImage: "arrow.uturn.forward")
+                }
+                .disabled(workspace.session.redoDepth == 0)
             }
-            .disabled(workspace.session.undoDepth == 0)
-            Spacer()
-            Button {
-                editor.redo()
-            } label: {
-                Label("Redo", systemImage: "arrow.uturn.forward")
-            }
-            .disabled(workspace.session.redoDepth == 0)
+            .buttonStyle(.bordered)
+            .font(.callout)
         }
-        .buttonStyle(.bordered)
-        .font(.callout)
     }
 }
 
@@ -349,33 +352,44 @@ struct NudgePad: View {
     let move: (Double, Double) -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            Grid(horizontalSpacing: 4, verticalSpacing: 4) {
-                GridRow {
-                    Color.clear.frame(width: 48, height: 48)
-                    arrow("arrow.up", "North") { move(step, 0) }
-                    Color.clear.frame(width: 48, height: 48)
-                }
-                GridRow {
-                    arrow("arrow.left", "West") { move(0, -step) }
-                    Color.clear.frame(width: 48, height: 48)
-                    arrow("arrow.right", "East") { move(0, step) }
-                }
-                GridRow {
-                    Color.clear.frame(width: 48, height: 48)
-                    arrow("arrow.down", "South") { move(-step, 0) }
-                    Color.clear.frame(width: 48, height: 48)
-                }
+        // The step beside the arrows where they leave it room, else under them: the iPad's 320-point inspector, with its padding and
+        // a card's, cannot hold the bordered arrows and the wheel side by side (the wheel was cut off on the iPad mini).
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                arrows
+                Picker("Step", selection: $step) { steps }.pickerStyle(.inline).labelsHidden().frame(width: 110)
             }
-            Picker("Step", selection: $step) {
-                Text("10 ft").tag(10.0)
-                Text("50 ft").tag(50.0)
-                Text("200 ft").tag(200.0)
+            VStack(alignment: .leading, spacing: 8) {
+                arrows
+                Picker("Step", selection: $step) { steps }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 240)
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            .frame(maxWidth: 110)
         }
+    }
+
+    private var arrows: some View {
+        Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+            GridRow {
+                Color.clear.frame(width: 48, height: 48)
+                arrow("arrow.up", "North") { move(step, 0) }
+                Color.clear.frame(width: 48, height: 48)
+            }
+            GridRow {
+                arrow("arrow.left", "West") { move(0, -step) }
+                Color.clear.frame(width: 48, height: 48)
+                arrow("arrow.right", "East") { move(0, step) }
+            }
+            GridRow {
+                Color.clear.frame(width: 48, height: 48)
+                arrow("arrow.down", "South") { move(-step, 0) }
+                Color.clear.frame(width: 48, height: 48)
+            }
+        }
+    }
+
+    @ViewBuilder private var steps: some View {
+        Text("10 ft").tag(10.0)
+        Text("50 ft").tag(50.0)
+        Text("200 ft").tag(200.0)
     }
 
     private func arrow(_ symbol: String, _ name: String, _ action: @escaping () -> Void) -> some View {
@@ -393,18 +407,38 @@ struct TurnRow: View {
     let turn: (Double) -> Void
 
     var body: some View {
+        // The heading beside the buttons where they fit, else above them: a button's words are never broken (in the iPad's narrow
+        // inspector "−15°" stood one character to a line).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                heading
+                Spacer(minLength: 0)
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                heading
+                HStack(spacing: 6) { buttons }
+            }
+        }
+    }
+
+    private var heading: some View {
         HStack(spacing: 6) {
             Image(systemName: "safari").accessibilityHidden(true)
             Text("\(Int(((rotation.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)))°").font(
                 .callout.monospacedDigit()
             )
             .frame(minWidth: 44, alignment: .leading)
-            Spacer(minLength: 0)
-            ForEach([-15.0, -1, 1, 15], id: \.self) { d in
-                Button(d > 0 ? "+\(Int(d))°" : "−\(Int(-d))°") { turn(d) }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel(d > 0 ? "Turn right \(Int(d)) degrees" : "Turn left \(Int(-d)) degrees")
-            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        ForEach([-15.0, -1, 1, 15], id: \.self) { d in
+            Button(d > 0 ? "+\(Int(d))°" : "−\(Int(-d))°") { turn(d) }
+                .buttonStyle(.bordered)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(d > 0 ? "Turn right \(Int(d)) degrees" : "Turn left \(Int(-d)) degrees")
         }
     }
 }

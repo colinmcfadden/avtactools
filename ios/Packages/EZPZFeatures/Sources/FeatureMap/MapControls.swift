@@ -112,7 +112,7 @@ private struct GridPill: View {
     }
 }
 
-/// The Layers button's menu: the base maps that can be drawn now, and the MGRS grid.
+/// The Layers button's menu: the base maps that can be drawn now, the MGRS grid, and a doghouse on each route leg.
 public struct LayersButton: View {
     let store: MapStore
     @Environment(\.palette) private var palette
@@ -126,6 +126,9 @@ public struct LayersButton: View {
             }
             .pickerStyle(.inline)
             Toggle("MGRS grid", systemImage: "grid", isOn: Binding(get: { store.gridShown }, set: { _ in store.toggleGrid() }))
+            Toggle(
+                "Route doghouses", systemImage: "house",
+                isOn: Binding(get: { store.routeDoghousesShown }, set: { _ in store.toggleRouteDoghouses() }))
         } label: {
             Image(systemName: "square.3.layers.3d")
                 .font(.system(size: 19, weight: .semibold))

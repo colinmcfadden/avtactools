@@ -37,6 +37,7 @@ struct RootView: View {
                 // The dim goes over the grid's labels too (Android's order): bright pills would light a cockpit at night.
                 GridLabels(store: map).frame(width: full.width, height: full.height)
                 LzOverlay(store: map).frame(width: full.width, height: full.height)
+                RouteDoghouseOverlay(store: map).frame(width: full.width, height: full.height)
                 RouteOverlay(store: map).frame(width: full.width, height: full.height)
                 MeasuresOverlay(store: map).frame(width: full.width, height: full.height)
                 PointNamesOverlay(store: map).frame(width: full.width, height: full.height)
@@ -49,6 +50,8 @@ struct RootView: View {
             }
             .frame(width: full.width, height: full.height)
             .background(palette.background)
+            .background(UndoKeys(services.undo))
+            .environment(\.undoAcross, services.undo)
             .ignoresSafeArea()
         }
         .task { await services.planningOpened() }
@@ -76,10 +79,17 @@ struct RootView: View {
         }
         .onChange(of: services.lz.mapContent(), initial: true) { _, content in map.lz = content }
         .onChange(of: services.routes.scene, initial: true) { _, scene in map.routes = scene }
+        .onChange(of: services.routes.doghouses, initial: true) { _, doghouses in map.routeDoghouses = doghouses }
         .onChange(of: services.routes.notice) { _, words in
             if let words {
                 map.toast = words
                 services.routes.notice = nil
+            }
+        }
+        .onChange(of: services.undo.notice) { _, words in
+            if let words {
+                map.toast = words
+                services.undo.notice = nil
             }
         }
         .onChange(of: services.lz.notice) { _, words in

@@ -29,6 +29,8 @@ final class AppServices {
     /// The local points: the Library's sets, this session's, and the point held.
     let points: PointsWorkspace
     let measures: MeasuresWorkspace
+    /// One undo across the LZ/PZ open and the set of routes open: the last thing done, wherever it was.
+    let undo: UndoAcross
     /// The map overlays brought in for this session.
     let overlays: OverlayWorkspace
     /// The files brought in, waiting for the review.
@@ -89,6 +91,13 @@ final class AppServices {
         self.points = points
         routes.localNames = { MainActor.assumeIsolated { points.names } }
         measures = MeasuresWorkspace(repository: routeRepository, mode: lz.drawing)
+        undo = UndoAcross(
+            sources: { [lz, routes] in [lz.undoSource, routes.undoSource] },
+            draft: { [lz, routes] in
+                if let draft = routes.sketching.draft { return UndoDraft(points: draft.points.count) { routes.undoPoint() } }
+                if let draft = lz.boundary.draft { return UndoDraft(points: draft.points.count) { lz.boundary.removeLast() } }
+                return nil
+            })
         overlays = OverlayWorkspace()
         imports = ImportQueue()
         mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, map: map)

@@ -15,14 +15,18 @@ public struct RoutePlanView: View {
     @Bindable var workspace: RouteWorkspace
     let route: SketchRoute
     let crosshair: () -> LatLon?
+    /// The iPad inspector's nav-log table in place of a card for each point.
+    let table: Bool
     @State private var step = 50.0
     @State private var typedPlace = ""
     @State private var placeRefusal: String?
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
 
-    public init(workspace: RouteWorkspace, route: SketchRoute, crosshair: @escaping () -> LatLon?) {
+    public init(workspace: RouteWorkspace, route: SketchRoute, table: Bool = false, crosshair: @escaping () -> LatLon?) {
         self.workspace = workspace
         self.route = route
+        self.table = table
         self.crosshair = crosshair
     }
 
@@ -55,15 +59,19 @@ public struct RoutePlanView: View {
                     systemImage: "plus.circle")
             }
             .buttonStyle(.bordered)
-            ForEach(Array(RouteCalc.planPoints(route.points).enumerated()), id: \.element.id) { index, point in
-                if let id = point.id {
-                    PointCard(
-                        workspace: workspace, route: route, point: point, pointId: id, first: index == 0,
-                        planned: result.points.first { $0.id == id })
+            if table && !textSize.isAccessibilitySize {
+                NavLogTable(workspace: workspace, route: route, result: result)
+            } else {
+                ForEach(Array(RouteCalc.planPoints(route.points).enumerated()), id: \.element.id) { index, point in
+                    if let id = point.id {
+                        PointCard(
+                            workspace: workspace, route: route, point: point, pointId: id, first: index == 0,
+                            planned: result.points.first { $0.id == id })
+                    }
                 }
             }
         }
-        .padding(14)
+        .padding(table ? 8 : 14)
         .background(palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 16))
     }
 

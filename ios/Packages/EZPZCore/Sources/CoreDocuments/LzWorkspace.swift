@@ -569,6 +569,13 @@ public final class LzWorkspace {
         }
     }
 
+    /// The open LZ/PZ as one history among the others (`UndoAcross`).
+    public var undoSource: UndoSource {
+        UndoSource(
+            undoTop: { [session] in session.undoTop }, redoTop: { [session] in session.redoTop }, undo: { [editor] in editor.undo() },
+            redo: { [editor] in editor.redo() })
+    }
+
     private enum Keys {
         static let opacity = "ezpz.slopeOpacity"
         static let last = "ezpz.lastDiagram"

@@ -620,14 +620,127 @@ public final class RouteWorkspace {
         selection.holdPoint(id)
     }
 
+    /// Takes back the set's last edit. A route moved to another set is taken back out of it too: one step in both.
     public func undo() {
+        let link = session.undoTop?.link
         _ = session.undoLast()
+        if let link, let move = moves[link] { writeMove(move, back: true) }
         dropStaleSelection()
     }
 
     public func redo() {
+        let link = session.redoTop?.link
         _ = session.redoLast()
+        if let link, let move = moves[link] { writeMove(move, back: false) }
         dropStaleSelection()
+    }
+
+    /// The set on the map as one history among the others (`UndoAcross`).
+    public var undoSource: UndoSource {
+        UndoSource(
+            undoTop: { [session] in session.undoTop }, redoTop: { [session] in session.redoTop }, undo: { [weak self] in self?.undo() },
+            redo: { [weak self] in self?.redo() })
+    }
+
+    // MARK: Moving and combining
+
+    /// Where a route of the set on the map can go: a set of sketched routes open now, or a new one by name (the web's
+    /// `moveRouteToSet`).
+    public enum MoveDestination: Hashable, Sendable {
+        case set(String)
+        case newSet(String)
+    }
+
+    /// The other open sets a route can be moved to: sets of sketched routes, never a mission (its routes are its file's).
+    public var moveDestinations: [OpenRouteSet] { openList.filter { $0.id != session.activeId && !$0.isMission } }
+
+    /// The route moved, and the set it went to, by the link its step carries.
+    @ObservationIgnored private var moves: [String: (route: SketchRoute, to: String)] = [:]
+    @ObservationIgnored private var moveWrites: Task<Void, Never>?
+
+    /// Files `routeId` of the set on the map under another set: one step to undo, in both. The route goes out of sight with this set's
+    /// map; the toast says where. A route whose id the other set has already takes a new one.
+    public func moveRoute(_ routeId: String, to destination: MoveDestination) async {
+        guard let from = session.active else { return fail("Open a set of routes first.") }
+        if from.mission != nil { return fail(Self.missionRoutesAreTheFiles) }
+        guard let route = from.route(routeId) else { return fail("That route is no longer here.") }
+        if case .newSet(let typed) = destination, RouteSetNames.clean(typed).isEmpty { return fail("Give the new set a name.") }
+        _ = await run("The route could not be moved.") {
+            var to: RouteSet
+            switch destination {
+            case .set(let id):
+                guard self.moveDestinations.contains(where: { $0.id == id }), let stored = try await self.repository.read(id),
+                    stored.mission == nil
+                else {
+                    self.error = "That set can't take a route now."
+                    return false
+                }
+                to = stored
+            case .newSet(let typed):
+                let title = RouteSetNames.free(RouteSetNames.clean(typed), self.library.map(\.name))
+                to = try await self.repository.create(name: title)
+                self.open.add(to.id)
+            }
+            var moved = route
+            if to.routes.contains(where: { $0.id == moved.id }) { moved.id = self.sketching.routeId() }
+            to.routes.append(moved)
+            _ = try await self.repository.save(to)
+            let link = UUID().uuidString
+            self.moves[link] = (moved, to.id)
+            if self.selection.held?.routeId == routeId { self.selection.clear() }
+            self.session.edit("Move route", link: link) { $0.without(routeId) }
+            await self.reload()
+            self.notice = "Moved \(route.name) to \(to.name)."
+            return true
+        }
+    }
+
+    // A move taken back takes the route out of the set it went to; made again, puts it back. One write after another, in order.
+    private func writeMove(_ move: (route: SketchRoute, to: String), back: Bool) {
+        let previous = moveWrites
+        moveWrites = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            do {
+                guard var to = try await self.repository.read(move.to), to.mission == nil else { return }
+                let there = to.routes.contains { $0.id == move.route.id }
+                if back, there {
+                    to = to.without(move.route.id)
+                } else if !back, !there {
+                    to.routes.append(move.route)
+                } else {
+                    return
+                }
+                _ = try await self.repository.save(to)
+                await self.reload()
+            } catch {
+                self.error =
+                    back
+                    ? "\(move.route.name) could not be taken back out of the set it was moved to."
+                    : "\(move.route.name) could not be moved again."
+            }
+        }
+    }
+
+    /// Waits for the other sets' writes a move's undo or redo made (a test, or the app going to the back).
+    public func settleMoves() async { await moveWrites?.value }
+
+    /// Why `secondId` cannot be added to the end of `firstId`, or nil.
+    public func whyNotCombined(_ firstId: String, _ secondId: String) -> String? {
+        if isMission { return Self.missionRoutesAreTheFiles }
+        return RouteSetOps.whyNot(session.active?.route(firstId), session.active?.route(secondId))
+    }
+
+    /// Adds `secondId` to the end of `firstId` (the web's `combineRoutes`): one route, `firstId`'s, and one step to undo.
+    public func combineRoutes(_ firstId: String, _ secondId: String) {
+        if let why = whyNotCombined(firstId, secondId) { return fail(why) }
+        guard let first = session.active?.route(firstId), let second = session.active?.route(secondId) else { return }
+        let newId = newPointId
+        let one = RouteSetOps.combine(first, second, newPointId: newId)
+        session.edit("Combine routes") { set in set.without(secondId).mapRoute(firstId) { _ in one } }
+        error = nil
+        selection.select(firstId)
+        notice = "Added \(second.name) to the end of \(first.name)."
     }
 
     private func dropStaleSelection() {
@@ -825,6 +938,9 @@ public final class RouteWorkspace {
     private func endDrag() { drag = nil }
 
     /// What the map draws for the open set.
+    /// A doghouse on each leg of the set's routes shown, from each route's plan.
+    public var doghouses: [RouteDoghouses.Doghouse] { RouteDoghouses.of(session.active?.routes ?? []) }
+
     public var scene: RouteScene {
         RouteScene.of(
             session.active, selectedRouteId: selection.held?.routeId, selectedPointId: selection.held?.pointId,
@@ -837,6 +953,8 @@ public final class RouteWorkspace {
         selection.clear()
         endDrag()
         try? await session.close()
+        await moveWrites?.value
+        moves = [:]
         repository.release()
         library = []
     }

@@ -1,6 +1,7 @@
 import CoreGeo
 import CoreMap
 import CoreModel
+import CorePlanning
 import Foundation
 import MapLibre
 import Observation
@@ -27,6 +28,9 @@ public final class MapStore {
 
     /// The MGRS grid over the map: off until turned on, then remembered on the device, never saved with a plan.
     public private(set) var gridShown: Bool
+    /// A doghouse on each leg of the routes shown (the web's *Route doghouses*): on until turned off, then remembered on the device,
+    /// never saved with a plan.
+    public private(set) var routeDoghousesShown: Bool
     /// The grid fitted to the view as it last settled; its lines are on the map, its labels drawn over it.
     public private(set) var grid: GridResult = .empty
 
@@ -52,6 +56,8 @@ public final class MapStore {
     /// The overlays brought in and shown, under everything planned.
     /// The FLOTs and phase lines, drawn over the map in screen space (`MeasuresOverlay`).
     public var measures = MeasuresScene()
+    /// The legs' doghouses of the set of routes on the map (`RouteDoghouseOverlay`).
+    public var routeDoghouses: [RouteDoghouses.Doghouse] = []
     public var overlays = OverlayScene() { didSet { if overlays != oldValue { overlaysChanged?(overlays) } } }
     @ObservationIgnored var overlaysChanged: ((OverlayScene) -> Void)?
     /// Asked about a tap, a press and a drag before the map does anything of its own.
@@ -75,6 +81,7 @@ public final class MapStore {
         chosenStyleId = defaults.string(forKey: Keys.style) ?? MapStyles.defaultId
         mapboxToken = defaults.string(forKey: Keys.token).flatMap { $0.hasPrefix("pk.") ? $0 : nil }
         gridShown = defaults.bool(forKey: Keys.grid)
+        routeDoghousesShown = defaults.string(forKey: Keys.routeDoghouses) != "off"
     }
 
     // -- What the server says -------------------------------------------------------------------------------------
@@ -99,6 +106,15 @@ public final class MapStore {
         gridShown.toggle()
         defaults.set(gridShown, forKey: Keys.grid)
         if gridShown { settleGrid() } else { showGrid(.empty) }
+    }
+
+    public func toggleRouteDoghouses() {
+        routeDoghousesShown.toggle()
+        if routeDoghousesShown {
+            defaults.removeObject(forKey: Keys.routeDoghouses)
+        } else {
+            defaults.set("off", forKey: Keys.routeDoghouses)
+        }
     }
 
     /// Flies the map to `at` (a search's choice, a diagram's target), at `zoom` or where it is now.
@@ -230,10 +246,16 @@ public final class MapStore {
     @ObservationIgnored var gridLines: ((GridResult) -> Void)?
 
     /// The map's zoom now (MapLibre's), for what is drawn to scale over it.
-    public var zoom: Double { view?.zoomLevel ?? 0 }
+    public var zoom: Double {
+        _ = drawn
+        return view?.zoomLevel ?? 0
+    }
 
-    /// The screen point of `at` in the map's view, as the map is drawn now (for labels over it).
+    /// The screen point of `at` in the map's view, as the map is drawn now (for labels over it). It reads `drawn`, so whatever asks
+    /// (a `ForEach` row, a `GeometryReader`'s content, each followed by Observation on its own) is drawn again as the map moves: asked
+    /// from such a closure without it, a leg's doghouse and the FLOTs stayed where they were first drawn (tried on the iPad mini).
     public func point(of at: LatLon) -> CGPoint? {
+        _ = drawn
         guard let view else { return nil }
         return view.convert(CLLocationCoordinate2D(latitude: at.lat, longitude: at.lon), toPointTo: view)
     }
@@ -260,6 +282,7 @@ public final class MapStore {
         static let style = "ezpz.baseMap"
         static let token = "ezpz.mapboxToken"
         static let grid = "ezpz.mgrsGrid"
+        static let routeDoghouses = "ezpz.routeDoghouses"
     }
 }
 
