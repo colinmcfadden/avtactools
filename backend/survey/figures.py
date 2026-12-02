@@ -215,6 +215,10 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
     # it is the page's title, and its box covered the LZ).
     tx, ty = frame.project(*target)
     taken = [(tx - 18, ty - 18, tx + 18, ty + 18)]
+    if spec.get("slopeKey"):
+        # The north arrow and, under it, the slope key on the right edge (the template's .slope-key: 0.6 in down, about 0.45 in by
+        # 0.7 in at 200 px to the inch), so no height is printed under them.
+        taken.append((frame.width - 100, 0, frame.width, 270))
 
     def clear(box):
         return all(box[2] < t[0] or box[0] > t[2] or box[3] < t[1] or box[1] > t[3] for t in taken)

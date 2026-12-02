@@ -20,7 +20,7 @@ MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", 
 DASH = "—"
 FEET_PER_METRE = 3.28084
 STATUS_MARKS = {"draft": "DRAFT", "in_review": "IN REVIEW"}
-# The slope map's bands and their colours, as terrain_provider._render_slope_png draws them: the key beside the plan's tag (the
+# The slope map's bands and their colours, as terrain_provider._render_slope_png draws them: the key on the plan's right edge (the
 # owner, 2026-12-02: a key, low profile, in place of the colours in words in the notes).
 SLOPE_KEY = (
     {"colour": "#5ec522", "words": "<3"},
