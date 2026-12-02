@@ -1,6 +1,6 @@
 # Documents — plan
 
-Status: **decided** (2026-11-22; the owner's answers are §13). D1, the server, is built; D2, the web, is next. The owner asked for a place to keep the OPORD and the other papers of a mission
+Status: **decided** (2026-11-22; the owner's answers are §13). D1 to D3 (the server, the web, Android) are built and D4 (iOS) is planned. **Two follow-ups are proposed (2026-12-02), not decided**: D5, more formats with the original kept for download (§16), and D6, a Google Drive folder in a pack (§17); their questions for the owner are §18. The owner asked for a place to keep the OPORD and the other papers of a mission
 beside its plan, to look through quickly while planning: a document is uploaded to a person's **Library** or into a **Mission Pack**,
 where it sits in the Pack panel's **Items** beside the LZ/PZs, route sets and point sets. Word, Excel, PowerPoint and PDF are taken, and
 every one is **shown as a PDF**, on the web, Android and later iOS. It is **not an editor**: a document is read, never changed, with a
@@ -420,6 +420,8 @@ updated in the same commit, a PR to `develop`.
 | **D3 Android** | core-network, `RecordKind.DOCUMENT`, `DocumentFiles`, `feature-documents`, the Library tab, the Pack panel's group, Import and the share target, `FileKinds`, the ports held to the fixtures, `ezpz.apiMajors`; AGENTS.md §17, `docs/HANDOFF.md`. **Built** (`feat/documents-android`), with database version 6 and the upload's priority by method (§9.2); not yet run on a device | D1 (D2 for the fixtures it writes) |
 | **D4 iOS** | The section of §9.4 in `docs/IOS_PLAN.md`. **Planned** (its §1.5, 2026-11-30); built as the iOS plan's step ID | the iOS plan on `develop` |
 | launch | Take `documents` out of `DEFAULT_OFF` (the owner) | D2, D3 tried on a device |
+| **D5** | More formats and the original kept (§16). **Proposed**, waiting on §18 | D1 to D3 |
+| **D6** | A Google Drive folder in a pack (§17). **Proposed**, waiting on §18 | D5 for B and C (their files are made PDFs as §16 makes them) |
 
 ---
 
@@ -464,3 +466,232 @@ pack copy-in); the pack kind is a kind like `threatset`, smaller since a documen
 the largest new piece (pdf.js adds about 1.5 MB, loaded only when a document opens). Android is a module and a cache on the brief's renderer.
 Storage is the new running cost: at the limits, a busy account is 1 GB, so the VM's disk wants watching (the admin's Data tab shows each
 volume's free space).
+
+---
+
+## 16. D5: more formats, the original kept (proposed 2026-12-02)
+
+The owner, after D1 to D3: *"Let's make sure I can open PowerPoint, Excel sheets, etc. in the documents area as well. They can be
+converted to a PDF or use native Android/iOS/browser based tools for previewing. But I want to be able to at least view and download
+popular formats."* Nothing here is built; §18 holds the questions it asks.
+
+### 16.1 What works where today
+
+- **A PDF** is taken on every server and read on every client.
+- **Word, Excel and PowerPoint are taken only where `/api/config`'s `services.documentConversion` is true**, which needs a Gotenberg
+  the API has asked its version of and found 8.34.0 or later (§4.1). No server has one yet (§10's first owner step: the brief's Gotenberg
+  is not deployed either), so today staging and production refuse an Office file and every client offers *PDF* alone in its picker.
+  **The first half of what the owner asked is that deploy, not code**: once it is up, Office files are taken, shown as PDFs and found
+  in, on the web and Android, with nothing more built.
+- Gotenberg's releases are now 9.x (9.11.1, 2026-12-01). The API's check takes any version from 8.34.0, so a 9.x passes it, but the
+  brief and the survey pages were tried on 8.21.1 only: the flags of §4.1 and both prints are checked against the exact version chosen
+  before it goes on the VM.
+- **Downloading** gives the PDF. The original Office file is not kept (§4.3, the owner's decision of 2026-11-22), so there is nothing
+  else to download.
+
+### 16.2 Formats
+
+What *popular formats* means is the owner's (§18, question 1). Proposed, each read from its content as `documents/core.kind_of` reads a
+PDF or a `.docx` (§12: a file from someone else is hostile input):
+
+| Format | Told by | Made into a PDF by | Needs Gotenberg |
+|---|---|---|---|
+| PDF | `%PDF-` in its first KB | kept as sent | no |
+| Word, Excel, PowerPoint (`.docx` `.xlsx` `.pptx`, `.doc` `.xls` `.ppt`) | as today | LibreOffice | yes |
+| The same with macros (`.docm` `.xlsm` `.pptm`; a legacy file with a `Macros`, `VBA` or `_VBA_PROJECT_CUR` storage) | as above, plus `vbaProject.bin` among an OOXML zip's parts | LibreOffice, which runs no macro (today such a file is already taken, as the type without them) | yes |
+| OpenDocument (`.odt` `.ods` `.odp`) | a zip whose `mimetype` entry is `application/vnd.oasis.opendocument.text`, `.spreadsheet` or `.presentation` (read before a zip is taken for a mission, as Office's parts are) | LibreOffice, a spreadsheet one page a sheet | yes |
+| Rich text (`.rtf`) | `{\rtf` at its start | LibreOffice | yes |
+| Plain text and CSV (`.txt` `.csv`) | no other format's mark, at most 5 MB, and it decodes as UTF-8 (or UTF-16 with its byte order mark) with no NUL; a name ending `.csv` makes it a spreadsheet, anything else text | LibreOffice (CSV through Calc, one page a sheet) | yes |
+| Images (JPEG, PNG) | their own marks, opened by Pillow with its size limit | **Pillow, on the API** (a dependency already): the survey's `prepare_photo` (turned upright, at most its long side, **no metadata**, so a phone's GPS position goes), laid on one page the image's shape | **no** |
+
+**Left out, each a line of `kind_of` to add later**: HEIC, an iPhone camera's own format (Pillow reads it only with `pillow-heif`, a new
+dependency; iOS turns a photo into JPEG before it uploads it, D4); TIFF, which is how a GeoTIFF overlay arrives, and the import still
+says image overlays are not supported; Apple's Pages, Numbers and Keynote, Visio, Publisher, HTML, SVG and EPUB. Gotenberg's LibreOffice
+route takes some 130 extensions (its source's `Extensions()`), but each is more of LibreOffice's import code open to a hostile file, for
+a format crews rarely send; HTML and SVG would also fetch what they link to.
+
+### 16.3 The original kept
+
+**This reverses decision 2 of 2026-11-22** (§4.3, §13), so it is the owner's to make (§18, question 2). Proposed: keep it, and download
+both.
+
+- **What changes.** `source.sha256` in the JSON of §2 (an optional field), a column `source_sha256` on `saved_document` (added by
+  `schema_sync`, as the saved records' other columns were), counted with the PDF and the text wherever a file is released or swept
+  (§5.3), and a route beside `…/pdf` in the Library and a pack: **`GET …/original`**, always an attachment, its type the format's media
+  type, with the file routes' `private, no-cache`, `ETag`, `nosniff` and `sandbox`. A PDF's original is its PDF (one file, one hash).
+  An image's original is the image as kept, without its metadata, not the bytes sent; the review says so.
+- **What a download serves: both, named.** *Download PDF* and *Download original (Word)*, on every client. The viewer still shows the
+  PDF, so search and the page count are the same everywhere; the original is for editing elsewhere and for the native previews of
+  §16.4.
+- **What the original carries that the PDF does not**, which is why decision 2 was made: tracked changes and comments, hidden sheets and
+  slides, speaker notes, the author and revision history. The upload review says it in one line: *The file is kept as sent, with anything
+  hidden in it; the PDF shows what prints.* The rule of §3 (unclassified only) is unchanged.
+- **A file with macros keeps its PDF only.** Its original, downloaded and opened, would ask to run its macros on a crew's computer; the
+  review says *Kept as a PDF only: this file has macros.* (Refusing it, so the person saves it as `.docx` first, is the stricter choice.)
+- **Storage.** An Office document keeps up to 25 MB more than today. The Library's and a pack's 1 GB count every file a document keeps;
+  the rest of §5.4 stands. A real OPORD's `.docx` is a few hundred KB; a briefing deck 10 to 25 MB, its PDF often smaller.
+- **Documents uploaded before D5 have no original**: their JSON has no `source.sha256`, and every client offers the PDF alone for them.
+  A new version adds one.
+
+### 16.4 Native previews
+
+Every client keeps showing the PDF. The kept original adds the platform's own look where there is one:
+
+| | What | Notes |
+|---|---|---|
+| iOS | **QuickLook** (`QLPreviewController`, in the SDK): *Open original* in the viewer's menu | Word, Excel, PowerPoint, Apple's formats, images and text, offline, no dependency. A spreadsheet keeps its columns and sheet tabs, which the PDF's page a sheet does not |
+| Android | ***Open in another app***: the original handed to an app the person has (Microsoft 365, Google's Docs, Sheets and Slides, WPS) with `ACTION_VIEW` on a `FileProvider` URI and a read grant for that one file, as *Share PDF* hands the PDF to the share sheet | The platform has no Office renderer. With no such app installed the system says so. The file leaves EZ/PZ for that app, as a share does |
+| Web | The PDF, and *Download original*, which the browser hands to the person's own Office | Browsers have no Office viewer. **Microsoft's Office Online viewer and Google's Docs viewer are ruled out**: both render a file on their own servers from a public URL of it, so the file would go to a third party and need an address anyone can open, against §3 and the file routes' sign-in. A spreadsheet's grid drawn in the page (SheetJS, or a `.docx` renderer) is a new dependency and a partial renderer, and not proposed |
+
+### 16.5 Where there is no converter
+
+- **A (proposed): as today.** A format that needs LibreOffice is refused where there is none (503 `conversion_unavailable`), and each
+  client offers only what the server takes: PDF, JPEG and PNG everywhere, the rest where `services.documentConversion` is true (the flag
+  stays; the clients' lists grow with it).
+- **B: keep the original anyway, with no PDF until a converter answers.** The document is listed, downloaded and previewed natively
+  (QuickLook, Android's hand-off; the web downloads only), with no search, and the server converts it in the background once Gotenberg is
+  there. It costs a JSON whose `pdf` may be null (breaking for every client, so a major of its own), a *not converted yet* state in every
+  viewer and list, and a background converter with its retries, for a gap the deploy closes.
+
+### 16.6 The API
+
+`source.type` and the summaries' `source_type` are enums in responses (`contracts/openapi.yaml`), and widening one is breaking (AGENTS.md
+§6): D5 is **API 4.0.0**, with majors 1 to 4 served. Nothing a client already does breaks on a type it does not know: the web's and
+Android's `sourceWords` say nothing for one. `source.sha256` and the `…/original` routes are additive.
+
+### 16.7 Steps
+
+| Step | What |
+|---|---|
+| **D5a Server** | `kind_of` for the new formats and the macro mark; images through Pillow; the original kept, its column, its routes in the Library and a pack, its hash in the release and the sweep; the API at 4.0.0 with recorded responses; tests for each format's sniff and each hostile case (an ODF zip that is not one, a CSV that is binary, an image bomb, a macro file's original not kept) |
+| **D5b Web** | `detectImport` for the new formats (ODF's `mimetype` before Office's parts and the mission's; JPEG and PNG out of the image-overlay refusal, TIFF left in it), the accept lists, the review's lines (hidden content, macros, no metadata), *Download original* in the viewer and every document's menu, the source words (*from OpenDocument*, *image*), `apiSupport.json` 4 |
+| **D5c Android** | `FileKinds`, `DocumentPick`'s and the SEND filter's types (JPEG and PNG in the SEND filter put EZ/PZ in every photo's share sheet: §18, question 4), the original kept by hash when first asked for, *Open in another app* and *Save original to device*, the source words, `ezpz.apiMajors` 4 |
+| **iOS** | `docs/IOS_PLAN.md` §1.5 gains QuickLook of the original, HEIC to JPEG on the device and the new formats in its document types |
+
+---
+
+## 17. D6: a Google Drive folder in a pack (proposed 2026-12-02)
+
+The owner: *"Since we are already connected to Google with the sign in, in the documents area on Mission Packs, allow a Drive folder to
+be selected so that everyone has view/edit/download access to Drive files, viewable inside EZ/PZ."* Nothing here is built; §18 holds
+the questions. Google's terms below were read from its own pages on 2026-12-02 (each page's own date in brackets); where Google says
+nothing, this says so.
+
+### 17.1 What the sign-in gives today, and what Drive asks
+
+- **The Google sign-in is identity only.** The web's `@react-oauth/google` button and Android's Credential Manager hand the server an ID
+  token, which `routes/auth.py` checks against `GOOGLE_CLIENT_ID(S)`. No access token, no scope beyond `openid`, `email` and `profile`, no
+  refresh token: EZ/PZ cannot read anyone's Drive, and a person signed in with a password has no Google account in EZ/PZ at all.
+- **Many members have no Google account.** A `.mil` address is not one (it can be made one at Google's *sign up without Gmail*, which is
+  the member's organisation's to allow). So "everyone has access" cannot mean everyone signs in to Google.
+- **Drive's scopes** ([Choose Drive API scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), 2026-09-03):
+  - **`drive.file`** is non-sensitive. It reaches only files the person picked in Google's Picker, or the app made. No verification
+    is required (brand verification only to show EZ/PZ's name and logo on the consent screen).
+  - **`drive.readonly`, `drive` and `drive.metadata.readonly`** are *restricted*. They read or change the person's whole Drive.
+    - Allowed only for some kinds of app (backup and sync, productivity, reporting and security).
+    - They need verification: a demo video, a justification, and the Limited Use rules.
+    - They need **an annual security assessment by a Google-approved lab** (CASA). Google charges nothing; the lab sets the price, which could not be confirmed. Google's estimate is about 6 weeks.
+    - **Exemption: an unverified app used by fewer than 100 people over the project's whole life**, each of whom clicks through Google's *Google hasn't verified this app* screen. The cap cannot be reset. A project in *Testing* status loses every grant after 7 days, refresh tokens included.
+- **Picking a folder with `drive.file` does not reach what is in it.** Google's documentation does not say it does. Two tests published
+  this autumn found that a folder picked under `drive.file` lists only files the app already had, and no subfolder
+  ([calibre-cloud #156](https://github.com/shitikanth/calibre-cloud/issues/156), 2026-10-30;
+  [Uppy #6385](https://github.com/transloadit/uppy/pull/6385), 2026-11-25). So the plan assumes it gives nothing: not the files already
+  there, not files added later, not subfolders. A forum post of 2026-11-24 reports
+  `drive.item` scopes in the Cloud Console for "specific folders… including their contents"; Google lists no such scope yet. If it
+  becomes a published non-sensitive scope, it is the one this feature wants (17.4).
+- **Editing happens in Google's own apps.** Google documents no way to embed its editors in another site (only *Publish to the web*,
+  read only). EZ/PZ links to the file in Drive; whoever has access there edits it there.
+- **Viewing inside EZ/PZ** is either:
+  - Drive's own preview in a frame. That needs the file to be readable by "anyone with the link", or the viewer signed in to a Google account with access, in a browser that lets the frame have Google's cookies. Undocumented as an embed.
+  - The file fetched through the API and shown as a document. Google's formats are exported to PDF by Google (`files.export`, at most 10 MB); every other file is downloaded as it is (`files.get?alt=media`), then made a PDF as §16 makes it.
+- **On a phone** there is no native Picker: Android's `AuthorizationClient` (`play-services-auth`, on the app's classpath already at 21.1.1 through the
+  Credential Manager sign-in; the Picker's trigger needs 21.6.0 or later, so it would be named directly at a newer version) opens it in the browser and hands back the files picked, under `drive.file` alone; iOS has the same browser
+  flow and no Google document of its own. A server can be given offline access from Android (`requestOfflineAccess`), the web (the code
+  flow `@react-oauth/google` already has, `useGoogleLogin({flow: 'auth-code'})`) and iOS (`ASWebAuthenticationSession` with Google's
+  authorization URL, or GoogleSignIn-iOS, a dependency).
+
+### 17.2 Four ways to do it
+
+| | **A. A link** | **B. Picked files kept in step** | **C. The folder kept in step** | **D. The folder shared with members** |
+|---|---|---|---|---|
+| What a member gets | A *Drive folder* row in the pack; a tap opens it in Drive (a browser, or the Drive app) | Every file someone *added from Drive* is a document in the pack: read, found in and downloaded in EZ/PZ by every member, Google account or not, offline on Android; *Open in Drive* to edit | Every file in the folder (and its subfolders, to a depth) is a document in the pack, as B, and follows the folder: added, changed, renamed and removed in Drive, so here within minutes | Drive shares the folder with each member's address; each opens and edits it in Drive with their own Google account |
+| Members without Google | Only if the folder is shared "anyone with the link" | Yes, through EZ/PZ | Yes, through EZ/PZ | **No** (Drive's sharing with people who have no Google account is Workspace's *visitor sharing*: an organisation's admin setting, a PIN, 7 days at a time, no phones, so not a personal Gmail Drive) |
+| Edit | In Drive, if Drive lets them | In Drive, for whoever Drive lets; the change reaches EZ/PZ at the next look (17.3) | As B | In Drive |
+| Scope | None | `drive.file` (non-sensitive) | `drive.readonly`, restricted: the unverified screen and at most 100 people ever connecting a Drive, or verification and the yearly assessment | `drive` (restricted), or `drive.file` on a folder EZ/PZ made; changes the owner's sharing in Drive from EZ/PZ |
+| What EZ/PZ holds | A link | A refresh token per connected person that reaches only the files they picked; the files' PDFs | A refresh token that **reads the whole of that person's Drive**, not only the folder; the files' PDFs | A refresh token that changes the person's sharing |
+| New dependency | None | Google's Picker script on the web (`apis.google.com/js/api.js`, loaded only when it opens); `cryptography` on the server, to keep the token encrypted as Google requires | `cryptography` | `cryptography` |
+| Size | Days | Weeks | Weeks, plus verification | Weeks, plus verification |
+
+**Proposed: A now, then B**, with C if the owner wants the folder followed and accepts what it costs.
+
+- A is the folder itself, at no cost and no risk, for the members Drive already lets in.
+- B gives every member, Google account or not, the files inside EZ/PZ under the one scope that needs no audit. The cost is that *new* files in the folder come in when someone adds them from Drive, not by themselves.
+- C is exactly what was asked. But its token is a key to someone's whole Drive, kept on a home server, and it brings the audit or the 100-person cap.
+- D leaves out the members without Google, who are most of them.
+
+**A, as built.** A pack gains an optional `drive_folder` (`{url, name}`), set and cleared by an editor through the pack's own update (an
+event, *Sam B. linked the Drive folder "OP DK"*), shown at the head of the Pack panel's *Documents* with *Open in Drive*. Only a link
+to a Drive folder is taken (`https://drive.google.com/drive/folders/<id>`, with or without `/u/<n>/`), so a pack carries no other
+address. It is a field a client does not know until it does (additive, no API major), and Android and iOS show it as a row that opens
+the link.
+
+### 17.3 How B and C would work
+
+Most of it is the documents machinery already built:
+
+- **Connecting a Drive.** A member with Google opens the pack's *Documents* and chooses *Add from Drive* (B) or *Link a Drive folder*
+  (C). Google's consent screen asks once. The server exchanges the code for a refresh token with Google's token endpoint (`requests`,
+  no client library) and keeps it encrypted (`cryptography`'s AES-GCM, under a key of its own, `DRIVE_TOKEN_KEY`). The web client's
+  secret becomes a server secret, `GOOGLE_CLIENT_SECRET`. A person's token is theirs: one connection serves every pack they add from.
+- **What is chosen.** In B the Picker's selection: files, several at once. In C a folder, chosen from a list the server reads of that
+  person's folders, or its link pasted. The dialog says, before anything is fetched: *Everyone in OP DK will be able to read and download
+  these files in EZ/PZ. Unclassified only (§3).*
+- **Each file becomes a pack document the server made** (§7), with `source.drive`: `{file, name, mime, modified, link}`. Its PDF is
+  made as §16 makes one: Google's formats exported to PDF by Google (at most 10 MB), Office and the rest through Gotenberg, PDFs and
+  images as they are. A file Drive will not let be downloaded (`capabilities.canDownload` false) is listed with why and no PDF.
+  The pack's limits of §5.4 stand: past 100 documents or 1 GB the rest are listed as left out.
+- **Kept in step.** The server looks again every 15 minutes while anyone has the pack open, and at once on *Refresh from Drive*. Only a
+  file whose `modifiedTime` moved is fetched again (in B, each picked file; in C, the folder's list too). A change is the server's
+  `item.replace`, logged *Sam B.'s Drive: OPORD 24-03 changed*. A file from Drive is renamed and removed in Drive, not in EZ/PZ:
+  *Rename* and *Remove* answer *It comes from Drive: change it there* (B can also *stop following* a file).
+- **Ending it.**
+  - **Unlinking** revokes the token at Google and forgets it. It can be done by whoever connected it, or by the pack's owner for the pack. The documents stay, as they were last fetched (§18, question 6).
+  - **Whoever connected it leaves the pack or deletes their account**: the same.
+  - **A member who leaves the pack** loses the documents at once, as every item. Drive's own sharing is untouched.
+  - **The token stops working** (the person revoked EZ/PZ in their Google account, six months unused, Google's `invalid_grant`): the documents are frozen as they were and the person who connected is told to connect again.
+- **Not in v1**: anything written back to Drive (an upload from EZ/PZ into the folder), Drive's comments, a shared drive's own
+  permissions model, and the pack's Drive on Android and iOS beyond reading its documents (which they already do: they are documents).
+  Connecting a Drive from a phone is a later step on each.
+
+### 17.4 Google's own steps (the owner's)
+
+- **For every option but A:**
+  - In the Google Cloud project that holds the sign-in client: enable the Drive API (and the Picker API for B), and make an API key restricted to `ezpztac.app` (B's Picker).
+  - Add the scopes to the consent screen.
+  - Put the project **in production**, or every grant ends after 7 days.
+  - Verify the brand: a homepage on a verified domain (Search Console) describing EZ/PZ, a privacy policy on the same domain saying what EZ/PZ does with Drive files, and the logo. Google says 2 to 3 business days.
+- **For C, in addition:** either stay unverified (every person connecting a Drive sees Google's warning, and no more than 100 ever can), or apply for restricted-scope verification: a demo video, a justification, and the yearly assessment by a lab of Google's list, at the lab's price. Google estimates about 6 weeks.
+- **Drive's API quota** is free at the Standard tier; Google begins billing its Scaled tier on 2027-04-01, which a pack's few files a
+  quarter hour are far below.
+
+---
+
+## 18. Questions for the owner (D5 and D6)
+
+1. **Which formats** (§16.2)? Proposed: Word, Excel and PowerPoint (with macros, kept as a PDF only), OpenDocument, RTF, TXT and CSV
+   through LibreOffice, and JPEG and PNG through Pillow, which work without Gotenberg. HEIC would need `pillow-heif`.
+2. **Keep the original** (§16.3), reversing decision 2 of 2026-11-22? Proposed: yes, with *Download PDF* and *Download original* on
+   every client, a file with macros kept as a PDF only, and the Library's and a pack's 1 GB counting both.
+3. **Where there is no converter** (§16.5): A, as today (deploying Gotenberg is what makes Office files work), or B, the original kept
+   with no PDF until one answers. Proposed: A.
+4. **Photos shared from another app on Android** (§16.7, D5c): JPEG and PNG in the share target put EZ/PZ in every photo's share sheet.
+   Proposed: yes, since a photo of a whiteboard or a printed annex is the likely image document; the picker takes them either way.
+5. **Drive** (§17.2): A (a link), B (picked files kept in step, `drive.file`), C (the folder kept in step, a restricted scope) or D (the
+   folder shared with members). Proposed: A now, then B.
+6. **When a Drive connection ends** (§17.3): its documents stay as last fetched (proposed), or go with it.
+7. **New dependencies** (AGENTS.md §2): for B, C or D, `cryptography` on the server (to keep the Google token encrypted, as Google's
+   policy requires); for B, Google's Picker script on the web, loaded only when it opens. A and D5 need none (Pillow, LibreOffice and
+   `@react-oauth/google` are here already).
+
+Taken as defaults, for the owner to overturn: API 4.0.0 for D5's new types (§16.6); a Drive file renamed and removed in Drive, not in
+EZ/PZ; the 15-minute look while a pack is open; nothing written back to Drive in v1; connecting a Drive on the web first.
