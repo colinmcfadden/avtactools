@@ -21,8 +21,9 @@ stands 2 m or more above its own ground (grass, a crop or a low bush is none). F
   and the steepest of thousands of them a centimetre out once read 86-89° on flat ground). Each is measured from the touchdown point's
   ground on its own line across the lane, so a slope across it takes nothing from the angle. With it: the track's ground and what
   stands highest in each of the lane's 10 m steps, from which the page works out the approach flown over the trees and where its
-  descent begins (``descent_point``; the plan itself, at this shallowest clear angle, is survey/flightpath.py's), and how many of the
-  steps the survey has returns in;
+  descent begins (``descent_point``; the plan itself is survey/flightpath.py's), and how many of the steps the survey has returns in;
+  and beside the shallowest clear angle, the shallowest that passes ``CLEAR_BY_FT`` over everything standing in the lane (the ground by
+  no margin), which is the angle the approach is planned at (the owner, 2026-12-02);
 - the tallest obstacle inside the boundary, and within 100 m round it, with its bearing and distance from the touchdown point;
 - the points standing more than 2 m inside the boundary, counted;
 - the trees inside the boundary, one by one: the canopy's highest point within 3 m round, standing 5 m or more (a building, a wire, a
@@ -67,6 +68,10 @@ BIN_M = 10.0
 # leave out too (2 m read 9.3° from the field's angle, 5 m 7.3°). What the survey marks as built is in the way from ``STANDING_M``: few
 # buildings, wires, towers or bridges stand taller, and a wire seldom shows at all.
 LANE_LEAST_M = 5.0
+# How far over everything standing in the lane the approach is planned to pass (the owner, 2026-12-02: the shallowest clear angle,
+# with no margin, buzzed the trees): its own angle, ``cleared``, beside the shallowest clear angle with none. The ground where it rises
+# keeps no margin, since the ground at the touchdown point is where the aircraft lands.
+CLEAR_BY_FT = 25.0
 # The slope profile's treetop line is what stands within this of its line.
 PROFILE_HALF_WIDTH_M = 30.0
 # §4: round the LZ.
@@ -533,6 +538,7 @@ def descent_point(angle_deg, start_ft, ground_ft, above_ft, bin_m=BIN_M):
 def lane(frame, points, ring, heading_deg):
     """The approach, from the touchdown point: ``heading_deg`` is the way the aircraft flies in, towards the LZ, so the lane lies behind
     the touchdown point. Its ``clearance`` is the shallowest angle that clears everything in the way with no margin, and what sets it;
+    ``cleared`` the shallowest that clears what stands by ``CLEAR_BY_FT`` (``byFt``), the angle the approach is planned at;
     ``bins`` the track's ground and what stands highest in the way, each 10 m out, for the page's figure and the approach planned over
     it (``descent_point``, survey/flightpath.py)."""
     bearing = (heading_deg + 180.0) % 360.0
@@ -589,12 +595,17 @@ def lane(frame, points, ring, heading_deg):
     t_along = (t_keys // squares + 0.5) * BIN_M
     t_offset = -LANE_HALF_WIDTH_M + (t_keys % squares + 0.5) * BIN_M
 
-    def steepest():
-        """The shallowest angle that clears everything in the way, and what sets it: {angleDeg, obstacle} (no obstacle where nothing
-        rises above the touchdown point's ground, at 0°). None where no ground near the touchdown point is known."""
+    def steepest(over_m=0.0):
+        """The shallowest angle that clears everything in the way, what stands by ``over_m`` and the ground by nothing, and what sets
+        it: {angleDeg, obstacle} (no obstacle where nothing rises above the touchdown point's ground, at 0°). None where no ground near
+        the touchdown point is known. With a margin the angle is rounded up to its tenth, so the margin is never cut by the rounding."""
+        def tenth(radians):
+            degrees = math.degrees(float(radians))
+            return math.ceil(degrees * 10.0 - 1e-9) / 10.0 if over_m > 0 else round(degrees, 1)
+
         if not (np.isfinite(s_base).any() or t_rise.size or math.isfinite(start)):
             return None
-        s_angle = np.where(np.isfinite(s_rise), np.arctan2(np.nan_to_num(s_rise, nan=0.0), s_along), -np.inf)
+        s_angle = np.where(np.isfinite(s_rise), np.arctan2(np.nan_to_num(s_rise, nan=0.0) + over_m, s_along), -np.inf)
         t_angle = np.where(t_rise > GROUND_RISE_M, np.arctan2(t_rise, t_along), -np.inf)
         best_s = int(np.argmax(s_angle)) if s_angle.size else None
         best_t = int(np.argmax(t_angle)) if t_angle.size else None
@@ -605,12 +616,12 @@ def lane(frame, points, ring, heading_deg):
         if top_s >= top_t:
             extra = {"fromTargetM": round(float(s_along[best_s]), 1), "offsetM": round(float(s_offset[best_s]), 1),
                      "riseFt": _ft(float(s_rise[best_s])), "baseFt": _ft(float(s_base[best_s]))}
-            return {"angleDeg": round(math.degrees(float(top_s)), 1), "obstacle": _spot(frame, points, int(s[best_s]), extra)}
+            return {"angleDeg": tenth(top_s), "obstacle": _spot(frame, points, int(s[best_s]), extra)}
         east = direction[0] * t_along[best_t] + right[0] * t_offset[best_t]
         north = direction[1] * t_along[best_t] + right[1] * t_offset[best_t]
         extra = {"fromTargetM": round(float(t_along[best_t]), 1), "offsetM": round(float(t_offset[best_t]), 1),
                  "riseFt": _ft(float(t_rise[best_t])), "baseFt": _ft(float(t_top[best_t] - t_rise[best_t]))}
-        return {"angleDeg": round(math.degrees(float(top_t)), 1),
+        return {"angleDeg": tenth(top_t),
                 "obstacle": _ground_spot(frame, east, north, float(t_top[best_t]), extra)}
 
     # Each 10 m step for the descent and the page's figure: the track's ground, and over it the highest thing in the way as the angle sees
@@ -641,6 +652,7 @@ def lane(frame, points, ring, heading_deg):
         "bins": rows,
         "covered": int(covered.sum()),
         "clearance": None,
+        "cleared": None,
         "missing": None,
     }
     if not index.size:
@@ -649,6 +661,8 @@ def lane(frame, points, ring, heading_deg):
     result["clearance"] = steepest()
     if result["clearance"] is None:
         result["missing"] = "no_target_ground"
+    else:
+        result["cleared"] = {**steepest(CLEAR_BY_FT / FEET_PER_METRE), "byFt": CLEAR_BY_FT}
     return result
 
 

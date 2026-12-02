@@ -1,5 +1,5 @@
-"""How the approach to an LZ is planned (survey/flightpath.py; docs/LZ_SURVEYS.md §16): at the LiDAR's shallowest clear angle (3° at
-the least), or at the angle the survey's editor typed; flown until its descent on a smooth line about 50 ft over the treetops (the ground
+"""How the approach to an LZ is planned (survey/flightpath.py; docs/LZ_SURVEYS.md §16): at the shallowest angle that passes 25 ft over
+everything standing in the lane (3° at the least), or at the angle the survey's editor typed; flown until its descent on a smooth line about 50 ft over the treetops (the ground
 where nothing stands), never up and down over each rise or tree."""
 
 import math
@@ -15,16 +15,18 @@ TAN_8_5 = math.tan(math.radians(8.5))
 OVER_M = 50.0 * 0.3048
 
 
-def lane(angle=8.5, start=1000.0, trees=None, ground=None):
+def lane(angle=8.5, start=1000.0, trees=None, ground=None, cleared=True):
     """A way's lane as survey/obstacles.py keeps it: open ground at ``start`` ft (or ``ground(k)`` in step ``k``), with a tree
-    ``trees(k)`` ft tall standing in step ``k`` where that is not None."""
+    ``trees(k)`` ft tall standing in step ``k`` where that is not None; ``cleared``, the angle 25 ft over what stands, ``angle`` too
+    (False: a lane measured before it)."""
     bins = []
     for k in range(100):
         under = ground(k) if ground else start
         tree = trees(k) if trees else None
         bins.append({"groundFt": under, "topFt": under + (tree or 0.0), "tallestFt": tree})
     return {"headingDeg": 360.0, "bearingDeg": 180.0, "start": {"groundFt": start}, "binM": 10.0, "bins": bins, "covered": 100,
-            "clearance": {"angleDeg": angle, "obstacle": None}, "missing": None}
+            "clearance": {"angleDeg": angle, "obstacle": None}, "missing": None,
+            **({"cleared": {"angleDeg": angle, "obstacle": None, "byFt": 25.0}} if cleared else {})}
 
 
 def measured(approach=None):
@@ -69,6 +71,34 @@ class PlanTests(unittest.TestCase):
         steep = flightpath.plan(lane(41.0))
         self.assertEqual((steep["angleDeg"], steep["minimumDeg"], steep["raised"]), (41.0, 41.0, False))
         self.assertAlmostEqual(steep["descent"]["fromTargetM"], OVER_M / math.tan(math.radians(41.0)), delta=0.1)
+
+    def test_25_ft_over_what_stands(self):
+        # The owner's (2026-12-02): at the LiDAR's shallowest clear angle the path grazed the trees; it is planned 25 ft over them, the
+        # LiDAR's own angle beside it, and the thing it passes over.
+        tree = {"kind": "vegetation", "heightFt": 106.0, "fromTargetM": 148.0, "riseFt": 106.0}
+        measured_lane = lane(12.4)
+        measured_lane["cleared"] = {"angleDeg": 15.1, "obstacle": tree, "byFt": 25.0}
+        planned = flightpath.plan(measured_lane)
+        self.assertEqual({k: planned[k] for k in ("angleDeg", "minimumDeg", "clearedDeg", "clearByFt", "obstacle", "raised")},
+                         {"angleDeg": 15.1, "minimumDeg": 12.4, "clearedDeg": 15.1, "clearByFt": 25.0, "obstacle": tree,
+                          "raised": False})
+        # Never shallower than the LiDAR's own, whatever the lane says.
+        measured_lane["cleared"]["angleDeg"] = 10.0
+        self.assertEqual(flightpath.plan(measured_lane)["angleDeg"], 12.4)
+
+    def test_25_ft_over_what_stands_in_a_lane_measured_before_it(self):
+        # From the lane's steps: what stands highest in each, as near as its step reaches, so never shallower than the returns' own.
+        old = lane(8.5, trees=lambda k: 98.4 if k == 20 else None, cleared=False)          # a 98 ft tree 200-210 m out
+        planned = flightpath.plan(old)
+        expected = math.degrees(math.atan2((98.4 + 25.0) * 0.3048, 200.0))
+        self.assertAlmostEqual(planned["angleDeg"], round(expected, 1), delta=0.05)
+        self.assertEqual(planned["obstacle"], {"kind": "other", "heightFt": 98.4, "fromTargetM": 200.0, "riseFt": 98.4})
+        # The path at that angle passes at least 25 ft over the tree's top wherever it stands in its step.
+        for at in (200.0, 205.0, 210.0):
+            self.assertGreaterEqual(at * math.tan(math.radians(planned["angleDeg"])) * 3.28084, 98.4 + 25.0 - 0.3)
+        # Nothing standing: the LiDAR's own angle (the ground keeps no margin), never under 3°.
+        bare = flightpath.plan(lane(1.2, cleared=False))
+        self.assertEqual((bare["angleDeg"], bare["clearedDeg"], bare["raised"]), (flightpath.MIN_PLAN_DEG, 1.2, True))
 
     def test_never_shallower_than_the_least_planned(self):
         for least in (-2.0, 0.0, 1.2, 3.0):                                          # nothing above the touchdown point: 0°
