@@ -1,6 +1,6 @@
 # Documents — plan
 
-Status: **decided** (2026-11-22; the owner's answers are §13). D1 to D3 (the server, the web, Android) are built and D4 (iOS) is planned. **Two follow-ups are proposed (2026-12-02), not decided**: D5, more formats with the original kept for download (§16), and D6, a Google Drive folder in a pack (§17); their questions for the owner are §18. The owner asked for a place to keep the OPORD and the other papers of a mission
+Status: **decided** (2026-11-22; the owner's answers are §13). D1 to D3 (the server, the web, Android) are built and D4 (iOS) is planned. **Two follow-ups are decided (the owner, 2026-12-02), not built**: D5, more formats with the original kept for download (§16), and D6, a Google Drive folder in a pack, as a link and then as files picked from Drive (§17); the questions are §18 and the answers §19. The owner asked for a place to keep the OPORD and the other papers of a mission
 beside its plan, to look through quickly while planning: a document is uploaded to a person's **Library** or into a **Mission Pack**,
 where it sits in the Pack panel's **Items** beside the LZ/PZs, route sets and point sets. Word, Excel, PowerPoint and PDF are taken, and
 every one is **shown as a PDF**, on the web, Android and later iOS. It is **not an editor**: a document is read, never changed, with a
@@ -420,8 +420,8 @@ updated in the same commit, a PR to `develop`.
 | **D3 Android** | core-network, `RecordKind.DOCUMENT`, `DocumentFiles`, `feature-documents`, the Library tab, the Pack panel's group, Import and the share target, `FileKinds`, the ports held to the fixtures, `ezpz.apiMajors`; AGENTS.md §17, `docs/HANDOFF.md`. **Built** (`feat/documents-android`), with database version 6 and the upload's priority by method (§9.2); not yet run on a device | D1 (D2 for the fixtures it writes) |
 | **D4 iOS** | The section of §9.4 in `docs/IOS_PLAN.md`. **Planned** (its §1.5, 2026-11-30); built as the iOS plan's step ID | the iOS plan on `develop` |
 | launch | Take `documents` out of `DEFAULT_OFF` (the owner) | D2, D3 tried on a device |
-| **D5** | More formats and the original kept (§16). **Proposed**, waiting on §18 | D1 to D3 |
-| **D6** | A Google Drive folder in a pack (§17). **Proposed**, waiting on §18 | D5 for B and C (their files are made PDFs as §16 makes them) |
+| **D5** | More formats and the original kept (§16): D5a server, D5b web, D5c Android, then iOS's §1.5. **Decided** (§19), not built | D1 to D3 |
+| **D6** | A Google Drive folder in a pack (§17): A, the link, then B, files picked from Drive kept in step; server and web first, then Android, then iOS. **Decided** (§19), not built | D5 for B (its files are made PDFs as §16 makes them) |
 
 ---
 
@@ -469,11 +469,11 @@ volume's free space).
 
 ---
 
-## 16. D5: more formats, the original kept (proposed 2026-12-02)
+## 16. D5: more formats, the original kept (decided 2026-12-02)
 
 The owner, after D1 to D3: *"Let's make sure I can open PowerPoint, Excel sheets, etc. in the documents area as well. They can be
 converted to a PDF or use native Android/iOS/browser based tools for previewing. But I want to be able to at least view and download
-popular formats."* Nothing here is built; §18 holds the questions it asks.
+popular formats."* Nothing here is built. The questions it asked are §18; the owner's answers, which take every proposal here, are §19.
 
 ### 16.1 What works where today
 
@@ -570,11 +570,10 @@ Android's `sourceWords` say nothing for one. `source.sha256` and the `…/origin
 
 ---
 
-## 17. D6: a Google Drive folder in a pack (proposed 2026-12-02)
+## 17. D6: a Google Drive folder in a pack (decided 2026-12-02)
 
 The owner: *"Since we are already connected to Google with the sign in, in the documents area on Mission Packs, allow a Drive folder to
-be selected so that everyone has view/edit/download access to Drive files, viewable inside EZ/PZ."* Nothing here is built; §18 holds
-the questions. Google's terms below were read from its own pages on 2026-12-02 (each page's own date in brackets); where Google says
+be selected so that everyone has view/edit/download access to Drive files, viewable inside EZ/PZ."* Nothing here is built. The owner chose A, then B (§19). Google's terms below were read from its own pages on 2026-12-02 (each page's own date in brackets); where Google says
 nothing, this says so.
 
 ### 17.1 What the sign-in gives today, and what Drive asks
@@ -695,3 +694,18 @@ Most of it is the documents machinery already built:
 
 Taken as defaults, for the owner to overturn: API 4.0.0 for D5's new types (§16.6); a Drive file renamed and removed in Drive, not in
 EZ/PZ; the 15-minute look while a pack is open; nothing written back to Drive in v1; connecting a Drive on the web first.
+
+---
+
+## 19. The owner's decisions (2026-12-02)
+
+1. **Formats** (§16.2): **the proposed set**: Word, Excel and PowerPoint (with macros kept as a PDF only), OpenDocument, RTF, TXT and
+   CSV through LibreOffice, and JPEG and PNG through Pillow with their metadata dropped. No HEIC.
+2. **The original** (§16.3): **kept, with both downloads** on every client. This reverses decision 2 of 2026-11-22 (§13).
+3. **Drive** (§17.2): **A now, then B**: the pack's link to its folder, then files picked from Drive kept in step under `drive.file`.
+4. **New dependencies**: **`cryptography`** on the server and **Google's Picker script** on the web are approved, for B.
+
+Not asked, taken as proposed, for the owner to overturn: no converter means today's refusal (§16.5, A); JPEG and PNG in Android's share
+target (§16.7); a Drive connection's documents stay as last fetched when it ends (§17.3); and the defaults listed under §18.
+
+Order: the server and the web first (D5a and D5b, then D6 A and B), then Android, then iOS in `docs/IOS_PLAN.md`.
