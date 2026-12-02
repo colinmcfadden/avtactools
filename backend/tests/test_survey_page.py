@@ -157,7 +157,7 @@ def test_measured_values_are_unmarked_and_the_terrain_table_says_max(snapshot):
 
 
 def test_the_plan_has_a_key_to_the_slope_map_s_colours(snapshot):
-    # The owner's (2026-12-02): a key, low profile, beside the plan's tag, in place of the colours in words in the notes. Its colours
+    # The owner's (2026-12-02): a key, low profile, upright on the plan's right edge, in place of the colours in words in the notes. Its colours
     # are the raster's own, band by band.
     import base64
     import io
@@ -176,7 +176,18 @@ def test_the_plan_has_a_key_to_the_slope_map_s_colours(snapshot):
     assert any(note.startswith('Plan: ') and 'LZ boundary dashed' in note for note in model['notes'])
     with patch('brief.figures._fetch_tile', _tile):
         html, _files = pages.build(model, lambda _id: None)
-    assert 'class="tag key"' in html and 'background: #ef4444' in html and '15+°' in html
+    assert 'class="slope-key"' in html and 'background: #ef4444' in html and '15+°' in html
+    # No contour height is printed under the key, in the plan's top right corner.
+    spec = {**model['plan'], 'contours': {'lines': [{'points': [[34.6, -84.2], [34.5, -84.0]], 'elevationFt': 2250, 'major': True,
+                                                     'inside': True, 'label': [34.6, -84.2]}]}}
+    with patch('brief.figures._fetch_tile', _tile):
+        frame = figures.brief_figures.Frame(figures.brief_figures.bounds_around(
+            [tuple(p) for p in spec['boundary']] + [(spec['target']['lat'], spec['target']['lon'])], pad_m=90.0), 'satellite', 783, 786)
+        corner = figures.plan({**spec, 'contours': {'lines': [{**spec['contours']['lines'][0],
+                                                                'label': list(figures._unproject(frame, 760, 180))}]}})
+        without = figures.plan({**spec, 'slopeKey': None, 'contours': {'lines': [{**spec['contours']['lines'][0],
+                                                                                   'label': list(figures._unproject(frame, 760, 180))}]}})
+    assert '2250′' not in corner['svg'] and '2250′' in without['svg']
     # No slope map drawn, no key.
     bare = json.loads(json.dumps(snapshot))
     bare['terrain']['overlay'] = None
