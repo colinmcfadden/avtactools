@@ -7,6 +7,10 @@ two lists cannot drift apart unseen (contracts/fixtures/surveys/donovan.json is 
 """
 
 FIELD_KEYS = (
+    # Whether a crew may land: "unauthorized" (the editor's mark, the owner's, 2026-12-02: the page still prints, under an alert), else
+    # blank; and why, as the editor wrote it
+    "landing",
+    "landingReason",
     # Where it is
     "grid",
     "latLong",

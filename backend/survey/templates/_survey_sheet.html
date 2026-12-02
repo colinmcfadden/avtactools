@@ -1,6 +1,7 @@
 {#- One survey's sheet, as survey.html prints it alone and book.html prints it in the book: m (the page model, survey/compile.py),
     plan, view3d, photos, graphs, compass, survey_profile and clearance (survey/pages.py). -#}
-{%- macro src(fact) -%}{% if fact.from == 'computed' %}<span class="src">LZ/PZ</span>{% elif fact.from == 'field' %}<span class="src field">FIELD</span>{% endif %}{%- endmacro -%}
+{#- What was measured is unmarked (the owner, 2026-12-02: "we know what this is"); what the field survey gave in its place is marked FIELD. -#}
+{%- macro src(fact) -%}{% if fact.from == 'field' %}<span class="src field">FIELD</span>{% endif %}{%- endmacro -%}
 <div class="sheet">
   {% if m.mark %}<div class="watermark">{{ m.mark }}</div>{% endif %}
   <header class="head">
@@ -10,7 +11,14 @@
     </div>
     <div class="title"><div class="kicker">HLZ SURVEY</div><div class="name{% if (m.name or '')|length > 32 %} long{% elif (m.name or '')|length > 20 %} mid{% endif %}">{{ m.name }}</div></div>
   </header>
-  <main class="frame">
+  <main class="frame{% if m.alert %} alerted{% endif %}">
+    {% if m.alert %}
+    <section class="alert" role="alert">
+      <svg class="alert-mark" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="#fff"/><path d="M11 8h2l-.4 7h-1.2ZM12 16.6a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z" fill="#b3121f"/></svg>
+      <div class="alert-words"><b>WARNING · {{ m.alert.title }}</b>{% if m.alert.reason %}<span>{{ m.alert.reason }}</span>{% endif %}</div>
+      <svg class="alert-mark" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="#fff"/><path d="M11 8h2l-.4 7h-1.2ZM12 16.6a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z" fill="#b3121f"/></svg>
+    </section>
+    {% endif %}
     <section class="facts">
       <div class="cells">
         <div class="cell" style="flex: 1.05"><label>MGRS · WGS 84{{ src(m.facts.grid) }}</label><b>{{ m.facts.grid.value }}</b></div>
@@ -22,12 +30,12 @@
           <div class="cells">
             <div class="cell"><label>Best Apch</label><b>{{ m.facts.approach }}</b></div>
             <div class="cell"><label>Best Exit</label><b>{{ m.facts.exit }}</b></div>
-            <div class="cell"><label>LZ Axis{% if m.facts.axis != '—' %}<span class="src">LZ/PZ</span>{% endif %}</label><b>{{ m.facts.axis }}</b></div>
+            <div class="cell"><label>LZ Axis</label><b>{{ m.facts.axis }}</b></div>
             <div class="cell" style="flex: 1.6"><label>Max A/C</label><b>{{ m.facts.maxAc }}</b></div>
             <div class="cell"><label>Elev{{ src(m.facts.elevation) }}</label><b>{{ m.facts.elevation.value }}</b></div>
           </div>
           <div class="hazards"><b>HAZARDS:</b>
-            {% for h in m.hazards %}{{ h.text }}{% if h.from == 'computed' %} (LZ/PZ){% endif %} {% else %}None listed in the field survey.{% endfor %}
+            {% for h in m.hazards %}{{ h.text }} {% else %}None listed in the field survey.{% endfor %}
           </div>
           <div class="line">
             <span>Surface: {{ m.facts.surface }}</span>
@@ -49,7 +57,7 @@
     </section>
     <section class="pics">
       <div class="fig plan">
-        <div class="tag">PLAN · LZ/PZ</div>
+        <div class="tag">PLAN</div>
         {% if plan %}<img src="{{ plan.file }}" alt="">{{ plan.svg }}{% else %}<div class="none">Set the LZ's target and measure it to draw the plan.</div>{% endif %}
       </div>
       <div class="right">
@@ -74,14 +82,14 @@
     <section class="tables">
       <div class="terrain">
         {% if m.terrain %}
-        <h3><span class="tag">LZ/PZ</span>{{ m.terrain.title }}</h3>
+        <h3>{{ m.terrain.title }}</h3>
         <table>
           <tr><th>{{ m.terrain.heading }}</th>{% for c in m.terrain.columns %}<th>{{ c }}</th>{% endfor %}</tr>
           {% for row in m.terrain.rows %}<tr{% if row.strong %} class="strong"{% endif %}><td>{{ row.label }}</td>{% for c in row.cells %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}
         </table>
         {% if m.terrain.rise %}<div class="rise">{{ m.terrain.rise }}</div>{% endif %}
         {% else %}
-        <h3><span class="tag">LZ/PZ</span>TERRAIN</h3><div class="none">Not measured.</div>
+        <h3>TERRAIN</h3><div class="none">Not measured.</div>
         {% endif %}
       </div>
       {%- set c = m.clearance -%}
@@ -96,7 +104,6 @@
         <div class="clearance-fig">{{ clearance or '' }}</div>
         <div class="lidar-line">LZ: {{ c.inside or 'NOTHING STANDING' }}{% if c.trees %} · {{ c.trees }} TREE{{ '' if c.trees == 1 else 'S' }}{% endif %}</div>
         <div class="lidar-line">100 M: {{ c.around or 'NOTHING STANDING' }}</div>
-        <div class="lidar-caveat">{{ c.caveat }}</div>
       </div>
       {% else %}
       <div class="field">

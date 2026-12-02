@@ -197,8 +197,6 @@ def _slope_fact(rows, field, snapshot):
 KIND_WORDS = {"vegetation": "TREE", "building": "BUILDING", "tower": "TOWER", "wire": "WIRE", "bridge": "BRIDGE",
               "unclassified": "OBSTACLE", "other": "OBSTACLE", "terrain": "GROUND"}
 TREE_MIN_FT = round(obstacles.TREE_MIN_M * FEET_PER_METRE, 1)
-LIDAR_CAVEAT = ("25 ft over what stands 5 m or more (2 m built) 10 m each side of the track; clear of the ground. "
-                "Not every obstacle: trees grow and fall, wires and poles seldom show, treetops read up to a metre low.")
 # Why a way has no angle (survey/obstacles.py's ``missing``); "earlier", a snapshot from before the lane (version 4 and older).
 MISSING_WORDS = {"no_returns": "NO LIDAR RETURNS", "no_target_ground": "NO GROUND AT THE TOUCHDOWN POINT",
                  "earlier": "MEASURED BY AN EARLIER EZ/PZ"}
@@ -374,7 +372,7 @@ def _terrain_table(snapshot, profiles):
     if not slope or not isinstance(slope.get("overall"), dict):
         return None
     heading = heading_words(slope.get("headingDeg"))
-    columns = [("noseUp", "Nose up"), ("noseDown", "Nose down"), ("cross", "Cross"), ("overall", "Any way")]
+    columns = [("noseUp", "Nose up"), ("noseDown", "Nose down"), ("cross", "Cross"), ("overall", "Max")]   # the steepest any way: a slope's maximum
 
     def cell(key, stat):
         value = _get(slope, key, stat)
@@ -624,7 +622,6 @@ def _clearance(rows, field, snapshot, profiles):
         "alongTreetopsFt": _along_tops(found.get("profileTops"), profiles),
         "alongFlightFt": _along_flight(profiles, _along_tops(found.get("profileTops"), profiles), planned)
         if out["printed"] != "field" else None,
-        "caveat": LIDAR_CAVEAT,
     })
     return out
 
@@ -638,6 +635,17 @@ def _signoff_words(signoff):
     if not who:
         return None
     return "APPROVED: " + ", ".join(t for t in (who, title) if t) + (f" · {when}" if when else "")
+
+
+UNAUTHORIZED = "unauthorized"
+
+
+def landing_alert(field):
+    """The alert the page prints across its top where the editor marked the LZ unauthorized for landing (the owner, 2026-12-02: the
+    survey still prints, but a crew is told before anything else): {title, reason}; else None."""
+    if _one_line(field.get("landing")).lower() != UNAUTHORIZED:
+        return None
+    return {"title": "UNAUTHORIZED FOR LANDING", "reason": _one_line(field.get("landingReason")).upper()}
 
 
 def compile_page(source, *, book, page=None, version="", printed_on=None, opacity=55):
@@ -675,6 +683,7 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
         "book": {"name": _one_line(book.get("name")).upper(), "unitLine": _one_line(book.get("unitLine")).upper()},
         "status": status,
         "mark": STATUS_MARKS.get(status),
+        "alert": landing_alert(field),
         "revision": f"REV {revision}" if isinstance(revision, int) and revision > 0 else None,
         "printedOn": short_date(printed_on),
         "printedLong": long_date(printed_on),
