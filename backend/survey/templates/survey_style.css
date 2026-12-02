@@ -44,7 +44,7 @@
   .line span { overflow: hidden; text-overflow: ellipsis; }
   .notes { flex: 1; padding: 3pt 5pt; font-size: 7.4pt; line-height: 1.22; overflow: hidden; }
   .notes .problem { color: #8a1c1c; font-weight: 700; }
-  .pics { height: 4.2in; display: flex; border-bottom: 1.3pt solid #111417; }
+  .pics { height: 3.95in; display: flex; border-bottom: 1.3pt solid #111417; }
   .fig { position: relative; overflow: hidden; background: #d7d3c8; }
   .fig img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .fig svg.fig-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -65,7 +65,7 @@
   .graph.across { width: 38%; }
   .graph .none { color: #555b62; padding-top: 0.35in; text-align: center; }
   .tables { flex: 1; display: flex; min-height: 0; }
-  .terrain { width: 62%; border-right: 1.3pt solid #111417; padding: 3pt 5pt; }
+  .terrain { width: 56%; border-right: 1.3pt solid #111417; padding: 3pt 5pt; }
   .terrain h3, .field h3 { margin: 0 0 2pt; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.03em; }
   .terrain h3 .tag, .field h3 .tag { background: #111417; color: #fff; padding: 0.5pt 4pt; margin-right: 4pt; }
   table { width: 100%; border-collapse: collapse; font-size: 7.6pt; }
@@ -73,15 +73,17 @@
   th:first-child, td:first-child { text-align: left; }
   tr.strong td { font-weight: 800; }
   .terrain .call, .terrain .rise { font-size: 7.2pt; margin-top: 2pt; }
-  .field { width: 38%; padding: 3pt 5pt; }
+  .field { width: 44%; padding: 3pt 5pt; }
   .field svg { width: 100%; height: 0.62in; display: block; }
   .field .who { font-family: "Courier New", Courier, monospace; font-size: 6.8pt; margin-top: 1pt; }
   .field .none { color: #555b62; padding-top: 0.2in; }
-  .field.lidar { overflow: hidden; }
-  .field.lidar h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .field.lidar svg.clearance { height: 0.58in; }
-  .field .lidar-line { font-size: 6.6pt; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .field .lidar-caveat { font-size: 5.4pt; line-height: 1.15; color: #3b4148; margin-top: 1pt; }
+  .field.lidar { overflow: hidden; display: flex; flex-direction: column; }
+  .field.lidar h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+  .field.lidar .clearance-fig { flex: 1; min-height: 0; margin: 1pt 0; }
+  .field.lidar svg.clearance { width: 100%; height: 100%; }
+  .field .lidar-line { flex: none; font-size: 6.6pt; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .field .lidar-line b { font-weight: 800; }
+  .field .lidar-caveat { flex: none; font-size: 5.4pt; line-height: 1.15; color: #3b4148; margin-top: 1pt; }
   .foot { height: 0.38in; display: flex; justify-content: space-between; gap: 10pt; padding-top: 3pt; font-size: 7.6pt; }
   .foot .changes { flex: 1; min-width: 0; }
   .foot .signoff { font-weight: 800; margin-top: 1pt; }

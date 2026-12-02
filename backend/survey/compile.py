@@ -197,8 +197,8 @@ def _slope_fact(rows, field, snapshot):
 KIND_WORDS = {"vegetation": "TREE", "building": "BUILDING", "tower": "TOWER", "wire": "WIRE", "bridge": "BRIDGE",
               "unclassified": "OBSTACLE", "other": "OBSTACLE", "terrain": "GROUND"}
 TREE_MIN_FT = round(obstacles.TREE_MIN_M * FEET_PER_METRE, 1)
-LIDAR_CAVEAT = ("From the touchdown point, no margin, over 10 m each side of the track: what stands 5 m or more (2 m built) and the "
-                "ground. Not every obstacle: trees grow and fall, wires and poles seldom show, treetops read up to a metre low.")
+LIDAR_CAVEAT = ("No margin, 10 m each side of the track: what stands 5 m or more (2 m built) and the ground. Not every obstacle: "
+                "trees grow and fall, wires and poles seldom show, treetops read up to a metre low.")
 # Why a way has no angle (survey/obstacles.py's ``missing``); "earlier", a snapshot from before the lane (version 4 and older).
 MISSING_WORDS = {"no_returns": "NO LIDAR RETURNS", "no_target_ground": "NO GROUND AT THE TOUCHDOWN POINT",
                  "earlier": "MEASURED BY AN EARLIER EZ/PZ"}
@@ -426,10 +426,10 @@ def _survey_profile(field):
 def _lane(lane, planned=None):
     """The approach as the clearance box draws it, from the touchdown point: the track's ground and the highest thing in the way every
     10 m out; the angle it is ``planned`` at (survey/flightpath.py: the LiDAR's shallowest clear angle, or the editor's), its ``path``
-    from the touchdown point to where its descent begins and the ``level`` it is flown at past that: a smooth line at least the survey's
-    height above the tallest thing in the lane (flightpath's ``contourFt``), loosely following the ground, never up and down over each
-    rise or tree; and what sets the LiDAR's angle; or why there is none. ``partial`` says how
-    much of the lane the survey has returns in, where it is not all of it: an angle over a part is not the lane's."""
+    from the touchdown point to where its descent begins and the ``level`` it is flown at past that: a smooth line about 50 ft over the
+    treetops (flightpath's ``contourFt``), loosely following them, never up and down over each rise or tree; and what sets the LiDAR's
+    angle; or why there is none. ``partial`` says how much of the lane the survey has returns in, where it is not all of it: an angle
+    over a part is not the lane's."""
     if not isinstance(lane, dict):
         return None
     bins = [b if isinstance(b, dict) else {} for b in lane.get("bins") or []]
@@ -473,17 +473,17 @@ def _lane(lane, planned=None):
     angle, least, height = planned["angleDeg"], planned["minimumDeg"], planned["heightFt"]
     out.update({"angleDeg": angle, "minimumDeg": least, "typed": planned["typed"], "raised": planned["raised"], "heightFt": height,
                 "angle": f"{label} {heading} · {profile.to_fixed(angle, 1)}°"})
-    above = f"{profile.js_round(height):,}′ AHO"
+    above = f"{profile.js_round(height):,}′ OVER TREES"
     descent = planned["descent"]
     if isinstance(descent, dict) and not _finite(descent.get("fromTargetM")):
         past = descent["pastM"]
-        out["climb"] = f"DESCEND FROM {above} PAST {profile.js_round(past):,} M"
+        out["climb"] = f"DESCEND {above} PAST {profile.js_round(past):,} M"
         if out["startFt"] is not None:
             out["path"] = [[0.0, out["startFt"]], [past, out["startFt"] + past * math.tan(math.radians(angle)) * FEET_PER_METRE]]
     elif isinstance(descent, dict):
         at = descent["fromTargetM"]
         out["descentM"] = at
-        out["climb"] = f"DESCEND FROM {above} AT {profile.js_round(at):,} M"
+        out["climb"] = f"DESCEND {above} AT {profile.js_round(at):,} M"
         out["aboveGroundFt"] = planned["aboveGroundFt"]
         out["path"] = [[0.0, out["startFt"]], [at, descent["heightFt"]]]
         out["level"] = [[at, descent["heightFt"]]] + [[(k + 0.5) * step, h] for k, h in enumerate(planned.get("contourFt") or [])
@@ -518,7 +518,8 @@ TREETOP_MIN_FT = 3.3
 def _along_tops(tops, profiles):
     """The treetop line of the profile along the best approach: in each step where something stands a metre or more, the ground the
     profile draws and the LiDAR's tallest height above its own ground there, the way the page draws that profile (a heading of 180 or
-    more is its line read backwards); None where the profile is not the line they were read along."""
+    more is its line read backwards); None where the profile is not the line they were read along. Nothing inside the LZ (the owner,
+    2026-12-01): the profile depicts the ground, and what stands in the LZ is the hazards' and the LiDAR box's to say."""
     if not isinstance(tops, dict) or not profiles:
         return None
     nearest = profiles["along"]["heading"]
@@ -528,21 +529,27 @@ def _along_tops(tops, profiles):
     if tops.get("heading") != base or len(above) != len(ground):
         return None
     above = list(reversed(above)) if nearest >= 180 else above
-    return [g + a if g is not None and a is not None and a >= TREETOP_MIN_FT else None for g, a in zip(ground, above)]
+    lz = profiles["along"].get("lz")
+
+    def inside(d):
+        return lz is not None and lz[0] <= d <= lz[1]
+
+    return [g + a if g is not None and a is not None and a >= TREETOP_MIN_FT and not inside(d) else None
+            for d, g, a in zip(profiles["along"]["distancesFt"], ground, above)]
 
 
 def _along_flight(profiles, tops, planned):
     """The approach as the profile along it draws it, [[distanceFt, heightFt], …] from its approach end to the touchdown point: the
-    line it is flown along (survey/flightpath.py's ``contour``: the plan's height over the ground and the survey's over each treetop,
-    smoothed, never under either), then down at the planned angle from where that path meets it. The profile is drawn through the LZ's
+    line it is flown along (survey/flightpath.py's ``contour``: the plan's height over the treetops, or the ground where nothing stands,
+    smoothed, never under it), then down at the planned angle from where that path meets it. The profile is drawn through the LZ's
     middle, so the touchdown point is taken there. None without a plan or ground at the middle."""
     if not profiles or not isinstance(planned, dict) or not _finite(planned.get("angleDeg")):
         return None
     line = profiles["along"]
     distances, ground = line["distancesFt"], line["elevationsFt"]
     tops = tops if isinstance(tops, list) and len(tops) == len(ground) else [None] * len(ground)
-    above, height = planned["aboveGroundFt"], planned["heightFt"]
-    floor = [None if g is None else max(g + above, t + height if t is not None else g + above) for g, t in zip(ground, tops)]
+    height = planned["heightFt"]
+    floor = [None if g is None else max(g, t if t is not None else g) + height for g, t in zip(ground, tops)]
     flown = flightpath.contour([d / FEET_PER_METRE for d in distances], floor)
     middle = None
     for (d0, g0), (d1, g1) in zip(zip(distances, ground), zip(distances[1:], ground[1:])):
@@ -653,7 +660,6 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
     stale = [] if status == "published" else [f"{reason} Measure it again." for reason in measure.stale(snapshot, diagram, field)]
     clearance = _clearance(rows, field, snapshot, profiles)
     name = _one_line(source.get("name")).upper()
-    short_name = re.sub(r"^(LZ|PZ|HLZ)\s+", "", name) or name
 
     return {
         "format": PAGE_FORMAT,
@@ -696,8 +702,6 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
             "overlay": _get(snapshot, "terrain", "overlay"),
             "overlayBounds": _get(snapshot, "terrain", "bounds"),
             "opacity": max(10, min(100, int(opacity))) / 100 if _finite(opacity) else 0.55,
-            "label": short_name,
-            "sublabel": " ".join(t for t in (_one_line(source.get("hlzId")).upper(), elevation["value"] if elevation["value"] != DASH else "") if t),
         } if target else None,
         "view3d": _view3d(assets),
         "photos": _photos(assets, field),

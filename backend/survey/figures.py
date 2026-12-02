@@ -90,12 +90,6 @@ def _text(x, y, words, size, colour=WHITE, anchor="start", weight=700, halo=INK,
             f'stroke-width="{halo_w}" paint-order="stroke" font-weight="{weight}">{escape(str(words))}</text>')
 
 
-def _fit(words, most):
-    """``words`` cut to at most ``most`` characters, the last of them "…", where they are longer."""
-    most = max(most, 2)
-    return words if len(words) <= most else words[:most - 1].rstrip() + "…"
-
-
 def _box_label(x, y, words, size=20, anchor="start"):
     """A word on a white box, as the draft's contour and arrow labels are."""
     words = str(words)
@@ -213,16 +207,11 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
                      f'stroke-linejoin="round"/>'
                      f'<polyline points="{d}" fill="none" stroke="{CONTOUR}" stroke-width="{width}" stroke-opacity="{opacity:.2f}" '
                      f'stroke-linejoin="round"/>')
-    # The name's box and the target are kept clear; a contour's number that would sit on them, or on a number already placed, is left
-    # out (the server spaces them 40 m apart, which at a page's zoom can be a label's width), majors first.
+    # The target is kept clear: a contour's number that would sit on it, or on a number already placed, is left out (the server spaces
+    # them 40 m apart, which at a page's zoom can be a label's width), majors first. The LZ's name is not drawn (the owner, 2026-12-01:
+    # it is the page's title, and its box covered the LZ).
     tx, ty = frame.project(*target)
-    # A name too long for the room on either side of the target is cut to the wider side, never drawn off the picture.
-    room = max(frame.width - 10 - (tx + 26), tx - 26 - 10)
-    name = _fit(spec.get("label") or "", int((room - 16) // 16))
-    sub = _fit(spec.get("sublabel") or "", int((room - 16) // 12))
-    name_w = max(len(name) * 16 + 16, len(sub) * 12 + 16)
-    name_x = tx + 26 if tx + 26 + name_w < frame.width - 10 else tx - 26 - name_w
-    taken = [(tx - 18, ty - 18, tx + 18, ty + 18), (name_x, ty - 34, name_x + name_w, ty + 22)]
+    taken = [(tx - 18, ty - 18, tx + 18, ty + 18)]
 
     def clear(box):
         return all(box[2] < t[0] or box[0] > t[2] or box[3] < t[1] or box[1] > t[3] for t in taken)
@@ -268,11 +257,6 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
 
     parts.append(f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="15" fill="{WHITE}" stroke="{INK}" stroke-width="3"/>'
                  f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="6" fill="{INK}"/>')
-    if name:
-        parts.append(f'<rect x="{name_x:.1f}" y="{ty - 34:.1f}" width="{name_w:.1f}" height="{56 if sub else 36}" fill="{WHITE}" stroke="{INK}" stroke-width="2"/>'
-                     f'<text x="{name_x + 8:.1f}" y="{ty - 9:.1f}" font-size="26" font-weight="800" fill="{INK}">{escape(name)}</text>'
-                     + (f'<text x="{name_x + 8:.1f}" y="{ty + 15:.1f}" font-size="18" fill="{INK}">{escape(sub)}</text>' if sub else ""))
-
     parts.append(_ticks(frame))
     parts.append(_north(frame))
     parts.append(_scale_bar(frame))
@@ -506,17 +490,16 @@ def _up(x, y_low, y_high, number, unit):
             f'<text x="{x + 5:.1f}" y="{middle + 10:.1f}" font-size="10">{escape(unit)}</text>')
 
 
-def clearance(spec, width=512, height=104):
+def clearance(spec, width=512, height=128):
     """The LiDAR's approach (step L4) as the page's clearance box draws it, close in as the old book's survey profile was (the owner,
     2026-10-27): the LZ at the left and the approach coming in from the right, from the touchdown point out to a little past where its
     descent begins (``close_range``). The track's ground (thicker over the LZ) and the trees standing over it in each 10 m, shaded green;
     the helicopter where the descent begins, its path down to the touchdown point an arrow (survey/flightpath.py's plan), and the approach
-    before it, the smooth line flown at least the survey's height above the tallest in the lane (both green); how far out the descent
-    begins and how high over the ground the approach is flown there, measured as the old profile measured its distance and height; the
-    thing that sets the LiDAR's
-    shallowest clear angle (a triangle) where it falls in the box; and its words over the sky the path leaves at the upper left (how much
-    of the lane the survey covers in the corner, where it is not all of it). None where the approach was not measured. The box prints it
-    0.58 in high and its full width, about 0.40 pt to a unit: its words are 10 to 15 units, 4 to 6 pt."""
+    before it, the smooth line flown about 50 ft over the treetops (both green); how far out the descent begins and how high over the
+    ground the approach is flown there, measured as the old profile measured its distance and height; and the thing that sets the
+    LiDAR's shallowest clear angle (a triangle) where it falls in the box. Its words are the page's, in lines above it, never over the
+    drawing (the owner, 2026-12-01: they ran over the path); only how much of the lane the survey covers is in its corner, where it is
+    not all of it. None where the approach was not measured. The box prints it its full width, about 0.47 pt to a unit."""
     side = (spec or {}).get("approach")
     if not isinstance(side, dict):
         return None
@@ -541,7 +524,7 @@ def clearance(spec, width=512, height=104):
     low, high = min(values), max(values)
     span = max(high - low, 60.0)
     floor = low - span * 0.04
-    top, bottom, pad, gap, room = 14.0, 80.0, 4.0, 30.0, 36.0
+    top, bottom, pad, gap, room = 12.0, height - 32.0, 4.0, 30.0, 36.0
     left, right = pad + gap, width - pad - room
 
     def sx(metres):
@@ -582,7 +565,7 @@ def clearance(spec, width=512, height=104):
     # The LZ at the left, on the touchdown point's ground, and the ground over it ahead of the touchdown point thicker.
     lz_y = sy(start) - 3 if start is not None else bottom - 6
     parts.append(f'<rect x="{pad:.1f}" y="{lz_y:.1f}" width="{gap:.1f}" height="6" fill="{INK}"/>'
-                 f'<text x="{pad + gap / 2:.1f}" y="{height - 3:.1f}" font-size="12" font-weight="800" text-anchor="middle">LZ</text>')
+                 f'<text x="{pad + gap / 2:.1f}" y="{bottom + 23:.1f}" font-size="12" font-weight="800" text-anchor="middle">LZ</text>')
     if _num(side.get("edgeM")) and start is not None:
         parts.append(line([(0.0, start)] + [(m, v) for m, v in ground if m < side["edgeM"]], INK, 3.2))
     parts.append(line(level, FLIGHT, 1.8))
@@ -609,18 +592,13 @@ def clearance(spec, width=512, height=104):
             scale = 1.15
             parts.append(f'<g transform="translate({x1 + art_w / 2 * scale:.1f} {y1 - art_h / 2 * scale:.1f}) scale({-scale} {scale})" '
                          f'fill="{INK}">' + "".join(f'<path d="{d}"/>' for d in paths) + "</g>")
-            parts.append(_across(x0, x1, 88.0, f"{_js_round(at):,} M"))
+            parts.append(_across(x0, x1, bottom + 10.0, f"{_js_round(at):,} M"))
     if level:
         # How high over the ground the approach is flown at the box's end, measured as the old profile measured its height.
         m_end, h_end = level[-1]
         g_end = next((g for m, g in ground if m == m_end), None)
         if _num(g_end) and _num(h_end) and h_end > g_end:
             parts.append(_up(right + 4, sy(g_end), sy(h_end), f"{_js_round(h_end - g_end):,}′", "AGL"))
-    for y, size, weight, words in ((13, 15, 800, side.get("angle") or side["label"] + " " + (side.get("heading") or "")),
-                                   (27, 13, 400, side.get("climb")),
-                                   (40, 11.5, 800, side.get("what"))):
-        if words:
-            parts.append(f'<text x="{pad + 2:.1f}" y="{y}" font-size="{size}" font-weight="{weight}">{escape(words)}</text>')
     if side.get("partial"):
         parts.append(f'<text x="{width - pad:.1f}" y="{height - 3:.1f}" font-size="10" font-weight="800" text-anchor="end">'
                      f'{escape(side["partial"])}</text>')
