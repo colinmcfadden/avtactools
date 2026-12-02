@@ -1,5 +1,7 @@
-"""How the approach is planned (docs/LZ_SURVEYS.md §16; the owners, 2026-12-01): at the LiDAR's shallowest clear angle, the shallowest
-that keeps over the tree line with no margin (never under ``MIN_PLAN_DEG``), or at the angle the survey's editor typed. Until its descent
+"""How the approach is planned (docs/LZ_SURVEYS.md §16; the owners, 2026-12-01 and 2026-12-02): at the shallowest angle that passes
+``CLEAR_BY_FT`` over everything standing in the lane (the trees, and what is built; the ground where it rises with no margin), never
+under ``MIN_PLAN_DEG``, or at the angle the survey's editor typed. At the LiDAR's shallowest clear angle, with no margin, the path
+grazed the tree line. Until its descent
 the approach is flown about ``OVER_TREES_FT`` over what stands along the lane, the treetops where there are trees and the ground where
 there are none, on a smooth line that only loosely follows them, as a crew flies it (``contour``), never up and down over each rise or
 tree; its descent begins where the path meets that line (``descent_point``), which is at the tree line round the LZ, about 50 ft over
@@ -18,6 +20,8 @@ from survey import compare, obstacles
 MIN_PLAN_DEG = 3.0
 # How high over the treetops (the ground, where nothing stands) the approach is flown until its descent.
 OVER_TREES_FT = 50.0
+# How far over everything standing in the lane the approach passes (survey/obstacles.py's, kept with the lane it measured).
+CLEAR_BY_FT = obstacles.CLEAR_BY_FT
 # How loosely the line flown follows the ground: each height is the highest floor within twice this, averaged twice over this.
 SMOOTH_M = 75.0
 
@@ -58,10 +62,38 @@ def _ground_at(positions_m, ground, at_m):
     return min(steps, key=lambda s: abs(s[0] - at_m))[1] if steps else None
 
 
+def cleared(lane):
+    """The shallowest angle that passes ``CLEAR_BY_FT`` over everything standing in the lane, and what sets it: {angleDeg, obstacle,
+    byFt}. The lane's own (``cleared``, measured from every return), else, for a lane measured before it, worked out from its 10 m
+    steps: what stands highest in each, as near the touchdown point as its step reaches (half a step at the least), which can only be
+    steeper than the returns' own, never shallower. None where the lane has no clearance."""
+    clear = lane.get("clearance") if isinstance(lane, dict) else None
+    if not isinstance(clear, dict) or not _finite(clear.get("angleDeg")):
+        return None
+    own = lane.get("cleared")
+    if isinstance(own, dict) and _finite(own.get("angleDeg")):
+        return {"angleDeg": float(own["angleDeg"]), "obstacle": own.get("obstacle"), "byFt": own.get("byFt", CLEAR_BY_FT)}
+    start = (lane.get("start") or {}).get("groundFt")
+    step = lane.get("binM") if _finite(lane.get("binM")) else obstacles.BIN_M
+    best, obstacle = max(float(clear["angleDeg"]), 0.0), clear.get("obstacle")
+    if _finite(start):
+        for k, b in enumerate(lane.get("bins") or []):
+            if not isinstance(b, dict) or not _finite(b.get("tallestFt")) or not _finite(b.get("topFt")):
+                continue
+            near = max(k * step, step / 2.0)
+            angle = math.degrees(math.atan2((b["topFt"] - start + CLEAR_BY_FT) / obstacles.FEET_PER_METRE, near))
+            if angle > best:
+                best = angle
+                obstacle = {"kind": "other", "heightFt": b["tallestFt"], "fromTargetM": round(near, 1),
+                            "riseFt": round(b["topFt"] - start, 1)}
+    return {"angleDeg": math.ceil(best * 10.0 - 1e-9) / 10.0, "obstacle": obstacle, "byFt": CLEAR_BY_FT}   # up: the margin whole
+
+
 def plan(lane, over_ft=OVER_TREES_FT, typed=None):
-    """The approach's plan, from its lane as the snapshot keeps it: {angleDeg, minimumDeg, typed, raised, heightFt, tallestFt,
-    aboveGroundFt, contourFt, descent}. ``angleDeg`` is the LiDAR's shallowest clear angle (``minimumDeg``), ``MIN_PLAN_DEG`` where that
-    is less (``raised``), or the editor's ``typed`` angle; ``contourFt`` the line it is flown along in each of the lane's steps until
+    """The approach's plan, from its lane as the snapshot keeps it: {angleDeg, minimumDeg, clearedDeg, clearByFt, obstacle, typed,
+    raised, heightFt, tallestFt, aboveGroundFt, contourFt, descent}. ``angleDeg`` is the shallowest angle that passes ``clearByFt``
+    over what stands in the lane (``clearedDeg``, ``cleared``; ``obstacle`` what sets it), ``MIN_PLAN_DEG`` where that is less
+    (``raised``), or the editor's ``typed`` angle; ``minimumDeg`` is the LiDAR's shallowest clear angle, with no margin; ``contourFt`` the line it is flown along in each of the lane's steps until
     its descent, ``over_ft`` (``heightFt``) over what stands highest in that step (its treetops, else its ground), smoothed
     (``contour``); ``descent`` where a path at the angle meets that line (``descent_point``), with ``heightFt`` the line's height there
     and ``aboveGroundFt`` its height over the ground there; ``tallestFt`` the tallest thing standing in the lane. None where the LiDAR
@@ -72,7 +104,11 @@ def plan(lane, over_ft=OVER_TREES_FT, typed=None):
     if not isinstance(clear, dict) or not _finite(clear.get("angleDeg")):
         return None
     least = max(float(clear["angleDeg"]), 0.0)
-    angle = typed if typed is not None else max(least, MIN_PLAN_DEG)
+    over = cleared(lane)
+    if over["angleDeg"] < least:                       # passing over by nothing is never steeper: kept apart, the LiDAR's stands
+        over = {"angleDeg": least, "obstacle": clear.get("obstacle"), "byFt": 0.0}
+    clears = over["angleDeg"]
+    angle = typed if typed is not None else max(clears, MIN_PLAN_DEG)
     bins = [b if isinstance(b, dict) else {} for b in lane.get("bins") or []]
     step = lane.get("binM") if _finite(lane.get("binM")) else obstacles.BIN_M
     tallest = max((b["tallestFt"] for b in bins if _finite(b.get("tallestFt"))), default=None)
@@ -91,7 +127,8 @@ def plan(lane, over_ft=OVER_TREES_FT, typed=None):
         height = round(descent["groundFt"] + over_ft, 1)
         descent = {"fromTargetM": at, "groundFt": under, "heightFt": height}
         above = round(height - under, 1)
-    return {"angleDeg": angle, "minimumDeg": least, "typed": typed is not None, "raised": typed is None and least < MIN_PLAN_DEG,
+    return {"angleDeg": angle, "minimumDeg": least, "clearedDeg": clears, "clearByFt": over["byFt"], "obstacle": over["obstacle"],
+            "typed": typed is not None, "raised": typed is None and clears < MIN_PLAN_DEG,
             "heightFt": over_ft, "tallestFt": tallest, "aboveGroundFt": above, "contourFt": line, "descent": descent}
 
 

@@ -204,14 +204,18 @@ class SceneTests(ObstacleCase):
         for k in (25, 26):                                                       # the tree line, 258-262 m
             self.assertAlmostEqual(approach["bins"][k]["tallestFt"], 30.0 * FEET, delta=0.5)
         self.assertAlmostEqual(approach["bins"][0]["groundFt"], 300.0 * FEET, delta=0.2)
+        # Planned 25 ft over the tree line: from the touchdown point, over the nearest tree's top with 7.62 m to spare.
+        over = approach["cleared"]
+        self.assertAlmostEqual(over["angleDeg"], math.degrees(math.atan2(30.0 + 25.0 * 0.3048, 258.0)), delta=0.1)
         # The steps hold what a descent is planned over: the approach is flown 50 ft over the treetops, the tree line's 30 m, and over
-        # the ground past it, smoothed; at the LiDAR's angle the path meets that line past the tree line. The bird is no tree. The lane
+        # the ground past it, smoothed; at the planned angle the path meets that line past the tree line. The bird is no tree. The lane
         # keeps no descent of its own: the page plans it.
         planned = flightpath.plan(approach)
-        self.assertEqual((planned["angleDeg"], planned["raised"], planned["heightFt"]), (clear["angleDeg"], False, 50.0))
+        self.assertEqual((planned["angleDeg"], planned["raised"], planned["heightFt"]), (over["angleDeg"], False, 50.0))
+        self.assertEqual(planned["minimumDeg"], clear["angleDeg"])
         self.assertEqual(planned["tallestFt"], approach["bins"][25]["tallestFt"])
         descent = planned["descent"]
-        tangent = math.tan(math.radians(clear["angleDeg"]))
+        tangent = math.tan(math.radians(over["angleDeg"]))
         self.assertGreater(descent["fromTargetM"], 262.0)
         self.assertLess(descent["fromTargetM"], (30.0 + 15.24) / tangent)
         start = approach["start"]["groundFt"]
@@ -513,6 +517,17 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(shed["clearance"]["obstacle"]["kind"], "building")
         tree = approach(points_over(flat, extra=[stand(30.0, 6.0, cls=5)]))
         self.assertAlmostEqual(tree["clearance"]["angleDeg"], math.degrees(math.atan2(6.0, 30.0)), delta=0.2)
+
+    def test_the_approach_is_planned_25_ft_over_what_stands_and_clear_of_the_ground(self):
+        tree = approach(points_over(flat, extra=[stand(30.0, 6.0, cls=5)]))
+        over = tree["cleared"]
+        self.assertEqual(over["byFt"], 25.0)
+        self.assertAlmostEqual(over["angleDeg"], math.degrees(math.atan2(6.0 + 25.0 * 0.3048, 30.0)), delta=0.3)
+        self.assertEqual(over["obstacle"]["kind"], "vegetation")
+        # The ground where it rises keeps no margin: a path 25 ft over a hillside it already clears would only be steeper.
+        ridge = approach(points_over(lambda e, n: 300.0 + 20.0 * np.exp(-((e + 360.0) / 40.0) ** 2), noise=0.05))
+        self.assertAlmostEqual(ridge["cleared"]["angleDeg"], ridge["clearance"]["angleDeg"], delta=0.05)
+        self.assertEqual(ridge["cleared"]["obstacle"]["kind"], "terrain")
 
     def test_what_stands_in_the_way_in_the_lz_is_in_the_way(self):
         found = approach(points_over(flat, extra=[stand(30.0, 10.0)]))          # 30 m out, inside the LZ's 60 m

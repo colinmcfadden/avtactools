@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { typedAngle } from "./Disagreements";
-import Obstacles, { descentWords, obstacleWords, spotWords } from "./Obstacles";
+import Obstacles, { descentWords, obstacleWords, passedWords, spotWords } from "./Obstacles";
 import SurveyMap from "./SurveyMap";
 
 vi.mock("react-leaflet", () => ({
@@ -40,11 +40,12 @@ const MEASURED = {
   trees: [{ ...SPOT, heightFt: 39.4 }],
   heightMap: { overlay: "data:image/png;base64,AAAA", bounds: [[34.59, -84.13], [34.6, -84.12]] },
 };
-// The approach as the server plans it (survey/flightpath.py): at the LiDAR's shallowest clear angle, flown 100 ft above the tallest
-// in the lane (here nothing stands in it).
+// The approach as the server plans it (survey/flightpath.py): at the shallowest angle that passes 25 ft over what stands (the 98 ft
+// tree's 8.5° with no margin, 10.7° with it), flown 50 ft over the treetops until its descent.
 const PLAN = {
-  angleDeg: 8.5, minimumDeg: 8.5, typed: false, raised: false, heightFt: 50, tallestFt: null, aboveGroundFt: 50,
-  descent: { fromTargetM: 203.9, groundFt: 2200, heightFt: 2250 },
+  angleDeg: 10.7, minimumDeg: 8.5, clearedDeg: 10.7, clearByFt: 25, typed: false, raised: false, heightFt: 50, tallestFt: 98.4,
+  aboveGroundFt: 146.9, obstacle: MEASURED.approach.clearance.obstacle,
+  descent: { fromTargetM: 236.9, groundFt: 2200, heightFt: 2346.9 },
 };
 const APPROACH_ROW = {
   key: "approach", label: "Approach angle", field: "8.7° (100 ft at 200 m)", computed: "8.5° (LiDAR: 98 ft tree 200 m out)",
@@ -59,7 +60,8 @@ describe("what the LiDAR found", () => {
       .toEqual(["Way", "Planned", "Descent", "Shallowest clear"]);
     const approach = within(group).getByRole("row", { name: /Approach 090°/ });
     expect(within(approach).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
-      "8.5°", "50 ft over the trees: 204 m out, 50 ft above the ground", "8.5°: 98 ft tree 200 m out, 4 m left of the track"]);
+      "10.7°25 ft over 98 ft tree 200 m out, 4 m left of the track", "50 ft over the trees: 237 m out, 147 ft above the ground",
+      "8.5°: 98 ft tree 200 m out, 4 m left of the track"]);
     expect(within(group).getAllByRole("row")).toHaveLength(2);                 // the heading and the approach: no exit, though measured
     expect(within(group).queryByText(/Exit/)).toBeNull();
     expect(within(group).queryByText(/Nothing clears less/)).toBeNull();
@@ -68,6 +70,17 @@ describe("what the LiDAR found", () => {
     expect(within(group).getByText("1,234 LiDAR points")).toBeInTheDocument();
     expect(within(group).getByText("1 of 5 m or more, the tallest 39 ft")).toBeInTheDocument();
     expect(within(group).getByText(/wires and poles seldom show in it/)).toBeInTheDocument();
+  });
+
+  it("says what the plan passes 25 ft over, the ground with no margin, and nothing for a raised or typed angle", () => {
+    expect(passedWords(PLAN)).toBe("25 ft over 98 ft tree 200 m out, 4 m left of the track");
+    const ridge = { kind: "terrain", fromTargetM: 360, riseFt: 65.6 };
+    expect(passedWords({ ...PLAN, obstacle: ridge })).toBe("Clears the ground 360 m out, 66 ft above the touchdown point");
+    expect(passedWords({ ...PLAN, clearByFt: 0 })).toBe("Clears 98 ft tree 200 m out, 4 m left of the track");
+    expect(passedWords({ ...PLAN, raised: true })).toBeNull();
+    expect(passedWords({ ...PLAN, typed: true })).toBeNull();
+    expect(passedWords({ ...PLAN, obstacle: null })).toBeNull();
+    expect(passedWords(null)).toBeNull();
   });
 
   it("says where the descent from about 50 ft over the trees begins, and how high above the ground that is", () => {
@@ -137,7 +150,7 @@ describe("what the LiDAR found", () => {
       <Obstacles obstacles={MEASURED} plan={PLAN} approach={APPROACH_ROW} onDecide={onDecide} onUndecide={onUndecide} />);
     fireEvent.click(screen.getByRole("button", { name: "Type the approach's angle…" }));
     const dialog = screen.getByRole("dialog", { name: "Type the approach's angle" });
-    expect(dialog).toHaveTextContent("Planned at 8.5°. Shallowest clear: 8.5° (LiDAR: 98 ft tree 200 m out)");
+    expect(dialog).toHaveTextContent("Planned at 10.7°, 25 ft over what stands. Shallowest clear: 8.5° (LiDAR: 98 ft tree 200 m out)");
     fireEvent.change(within(dialog).getByLabelText("Angle (°)"), { target: { value: "90" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Print this angle" }));
     expect(within(dialog).getByText(/over 0 and under 90/)).toBeInTheDocument();

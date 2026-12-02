@@ -120,8 +120,9 @@ ground returns), and the pieces are cached on the server (`LIDAR_STREAM_CACHE_DI
   the touchdown point, a lane 10 m each side of the track out to 1,000 m (§11, R5), drawn close in as the old book's profile was
   (from the touchdown point to a little past where the descent begins: the LZ at the left, the helicopter there and its path down an
   arrow, the trees over the ground shaded green, the distance out and the height over the ground measured), with the shallowest angle
-  that clears everything in the way with no margin (no margin until doctrine gives one) and what sets it; the approach planned at that
-  shallowest angle (3° at the least; the owner's, 2026-12-01), flown until its descent on a smooth line about 50 ft over the treetops (the
+  that clears everything in the way with no margin and what sets it; the approach planned at the shallowest angle that passes **25 ft
+  over everything standing** in the lane and clears the ground where it rises (3° at the least; the owner's, 2026-12-02: at the
+  shallowest clear angle, 2026-12-01, the path grazed the trees), flown until its descent on a smooth line about 50 ft over the treetops (the
   ground where nothing stands), loosely following them, never up and down over each rise or tree, so that its descent begins at the
   tree line (the owners', 2026-10-27 and 2026-12-01; §16). The editor may type the approach's angle in place of the plan, with a reason: the page
   prints it as the editor's. The exit's angle is neither measured nor shown (the owner, 2026-10-27); the best exit itself, the
@@ -269,7 +270,7 @@ The owner took the recommended answer to each (2026-10-26).
 | R2 | The sign-off | Recorded by the publishing admin: approver's name, rank, title and date, printed; the approver need not have an account, and the publishing admin may be the approver |
 | R3 | Which values "computed" covers | The measured ones only (grid, lat/long, elevation, size, axis, slope, obstacles); max A/C, best approach and exit, surface, hazards and remarks stay the admin's, from the field |
 | R4 | Elevation | The touchdown point's height in the slope's DEM, not SRTM30 (§2) |
-| R5 | The approach corridor and the clearance | 30 m each side of the approach line, out to 1,000 m; print the angle that clears the tallest obstacle with no margin and the obstacle's height and distance, until doctrine gives a margin (AGENTS.md §13: do not invent separation values). **Decided again 2026-10-27**, after the old book showed the edge's angle unusable (§16): from the touchdown point along a lane 10 m each side of the track, out to 1,000 m, what stands 5 m or more (2 m built) and the ground where it rises; print the shallowest angle that clears it with no margin and where a descent from 100 ft AGL must begin to fly it, flag what stands over 100 ft past that, and let the editor type the angle over the LiDAR's, with a reason, printed as theirs. **And again later that day**: the 100 ft over the highest obstacle, not the ground (in the old book's timber an approach at 100 ft AGL was at or under the canopy on every LZ); then each way planned at 30° where what stands allows it, else at the shallowest clear angle, said to be steeper, the shallowest shown beside it, flown along the ground at each survey's own profile height above the tallest in the lane, never up and down over each tree, and descending from there (75-150 ft in the old book; 100 ft where it gives none); the editor's angle is typed in place of the plan; and the exit's lane and angle neither measured nor shown (the best exit, the departure heading, stays the field's: R3). **And on 2026-12-01**: planned at the shallowest clear angle (3° at the least), flown on a smooth line about 50 ft over the treetops, its descent at the tree line (§16) |
+| R5 | The approach corridor and the clearance | 30 m each side of the approach line, out to 1,000 m; print the angle that clears the tallest obstacle with no margin and the obstacle's height and distance, until doctrine gives a margin (AGENTS.md §13: do not invent separation values). **Decided again 2026-10-27**, after the old book showed the edge's angle unusable (§16): from the touchdown point along a lane 10 m each side of the track, out to 1,000 m, what stands 5 m or more (2 m built) and the ground where it rises; print the shallowest angle that clears it with no margin and where a descent from 100 ft AGL must begin to fly it, flag what stands over 100 ft past that, and let the editor type the angle over the LiDAR's, with a reason, printed as theirs. **And again later that day**: the 100 ft over the highest obstacle, not the ground (in the old book's timber an approach at 100 ft AGL was at or under the canopy on every LZ); then each way planned at 30° where what stands allows it, else at the shallowest clear angle, said to be steeper, the shallowest shown beside it, flown along the ground at each survey's own profile height above the tallest in the lane, never up and down over each tree, and descending from there (75-150 ft in the old book; 100 ft where it gives none); the editor's angle is typed in place of the plan; and the exit's lane and angle neither measured nor shown (the best exit, the departure heading, stays the field's: R3). **And on 2026-12-01**: planned at the shallowest clear angle (3° at the least), flown on a smooth line about 50 ft over the treetops, its descent at the tree line (§16). **And on 2026-12-02**: planned 25 ft over what stands (the ground with no margin), the no-margin angle still shown beside it (§16) |
 | R6 | Backups | Back up `SURVEY_ASSETS_DIR` off the VM (photos cannot be measured again), and watch the disk |
 | R7 | The LZ/PZ panel's slope tile judges the steepest slope; the survey the 95th percentile | Keep them apart for now; bring the panel to the 95th percentile on the web first if wanted |
 | R8 | One book, or many (asked while L5 was built) | **Many**: a book may be for a team (an organization's, once they exist). A team's owner and admins make, edit and publish its books; its members with `lz_surveys` read them; a book for no team is read by everyone with the key. Site admins do everything (§7) |
@@ -511,12 +512,19 @@ snapshot's `obstacles` (`measure.py`), the page's `clearance` (`compile.py`, `fi
   counted, in the LZ or out of it. In the way is what stands 5 m or more above its own ground (the tree line, not the brush round an LZ,
   which the field's surveys leave out too), 2 m for what the survey marks as built (a building, a wire, a tower, a bridge), and the
   ground where it rises. **The LiDAR's angle is the shallowest that clears all of it with no margin**, each thing measured from the
-  touchdown point's ground on its own line across the lane. A lane keeps what stands highest in each of its 10 m steps (`bins`: the
+  touchdown point's ground on its own line across the lane; beside it the lane keeps `cleared`, the shallowest that passes 25 ft over
+  what stands (the ground with no margin), which the approach is planned at. A lane keeps what stands highest in each of its 10 m steps (`bins`: the
   track's ground, and over it the rise as the angle sees it), how many of them the survey has returns in, and why it has no angle where
   it has none (no returns; no ground at the touchdown point).
-- **The approach is planned** (`survey/flightpath.py`; the owner's, 2026-12-01, in place of 30° where what stands allowed it): **at
-  the LiDAR's shallowest clear angle**, the shallowest that keeps over the tree line with no margin, and never under 3°
-  (`MIN_PLAN_DEG`: open ground clears at 0°; the LiDAR's own is then said beside it). Until its descent it is **flown about 50 ft over the
+- **The approach is planned** (`survey/flightpath.py`; the owner's, 2026-12-02): **at the shallowest angle that passes 25 ft over
+  everything standing in the lane** (`CLEAR_BY_FT`; the lane's `cleared`, measured from every return as the clearance is, its angle
+  rounded up to the tenth so the rounding never eats the margin) and clears the ground where it rises with none (a hillside it clears
+  needs no more), and never under 3° (`MIN_PLAN_DEG`: open ground clears at 0°; the LiDAR's own is then said beside it). On 2026-12-01
+  it was planned at the LiDAR's shallowest clear angle itself, with no margin, which on LZ TWO MILE brushed its 106 ft tree 148 m
+  out; before that, at 30° where what stood allowed it. **A lane measured before the margin** has no `cleared`, and until it is
+  measured again its angle is worked out from its 10 m steps: what stands highest in each, taken at the step's near edge (half a step at
+  the least), which can only be steeper than the returns' own. The LiDAR's shallowest clear angle, with no margin, is still kept
+  and shown beside the plan, and is what the field's profile is held against. Until its descent it is **flown about 50 ft over the
   treetops** (`OVER_TREES_FT`; the owner's, 2026-12-01, second round: "start the descent at the treeline or about 50 ft AGL of the
   treeline"): over each step's treetops where something stands, over its ground where nothing does, **on a smooth line that only
   loosely follows them**
@@ -562,9 +570,9 @@ snapshot's `obstacles` (`measure.py`), the page's `clearance` (`compile.py`, `fi
   (only where something stands above the track's ground, never ground rising to one side), the helicopter where the descent begins,
   nose to the LZ, its path down to the touchdown point a green arrow, the smooth line flown before it (green), how far out the descent
   begins under it and how high over the ground the approach is flown at the box's end, measured as the old profile measured its
-  distance and height (105 M, 219′ AGL), and what sets the LiDAR's shallowest angle (a triangle) where it falls in the box. **Its words are
+  distance and height (105 M, 219′ AGL), and what the planned angle passes 25 ft over (a triangle) where it falls in the box. **Its words are
   above the drawing, never over it** (the owner, 2026-12-01: they ran over the path, and the drawing was cramped): two lines (APCH
-  360° · 8.5° · CLEARS 98′ TREE AT 200 M, or LIDAR MIN 0.0°: NOTHING IN THE WAY where it is raised to 3°, or EDITOR'S · LIDAR MIN 8.5°;
+  360° · 10.7° · 25′ OVER 98′ TREE AT 200 M (CLEARS THE GROUND AT … where rising ground sets it), or LIDAR MIN 0.0°: NOTHING IN THE WAY where it is raised to 3°, or EDITOR'S · LIDAR MIN 8.5°;
   then DESCEND 50′ OVER TREES AT 105 M), the drawing filling the box's width under them; only where the survey covers part of the lane
   is how much in its corner. The box is wider than the terrain table beside it (44% of the page) and the pictures above a little
   shorter, so the drawing has room. Then the tallest in the LZ (LZ: …) and within 100 m (100 M: …), and what the LiDAR cannot see. Something

@@ -197,8 +197,8 @@ def _slope_fact(rows, field, snapshot):
 KIND_WORDS = {"vegetation": "TREE", "building": "BUILDING", "tower": "TOWER", "wire": "WIRE", "bridge": "BRIDGE",
               "unclassified": "OBSTACLE", "other": "OBSTACLE", "terrain": "GROUND"}
 TREE_MIN_FT = round(obstacles.TREE_MIN_M * FEET_PER_METRE, 1)
-LIDAR_CAVEAT = ("No margin, 10 m each side of the track: what stands 5 m or more (2 m built) and the ground. Not every obstacle: "
-                "trees grow and fall, wires and poles seldom show, treetops read up to a metre low.")
+LIDAR_CAVEAT = ("25 ft over what stands 5 m or more (2 m built) 10 m each side of the track; clear of the ground. "
+                "Not every obstacle: trees grow and fall, wires and poles seldom show, treetops read up to a metre low.")
 # Why a way has no angle (survey/obstacles.py's ``missing``); "earlier", a snapshot from before the lane (version 4 and older).
 MISSING_WORDS = {"no_returns": "NO LIDAR RETURNS", "no_target_ground": "NO GROUND AT THE TOUCHDOWN POINT",
                  "earlier": "MEASURED BY AN EARLIER EZ/PZ"}
@@ -425,7 +425,7 @@ def _survey_profile(field):
 
 def _lane(lane, planned=None):
     """The approach as the clearance box draws it, from the touchdown point: the track's ground and the highest thing in the way every
-    10 m out; the angle it is ``planned`` at (survey/flightpath.py: the LiDAR's shallowest clear angle, or the editor's), its ``path``
+    10 m out; the angle it is ``planned`` at (survey/flightpath.py: the shallowest that passes 25 ft over what stands, or the editor's), its ``path``
     from the touchdown point to where its descent begins and the ``level`` it is flown at past that: a smooth line about 50 ft over the
     treetops (flightpath's ``contourFt``), loosely following them, never up and down over each rise or tree; and what sets the LiDAR's
     angle; or why there is none. ``partial`` says how much of the lane the survey has returns in, where it is not all of it: an angle
@@ -489,24 +489,31 @@ def _lane(lane, planned=None):
         out["level"] = [[at, descent["heightFt"]]] + [[(k + 0.5) * step, h] for k, h in enumerate(planned.get("contourFt") or [])
                                                        if h is not None and (k + 0.5) * step > at]
     clear = lane.get("clearance") if isinstance(lane.get("clearance"), dict) else {}
-    obstacle = clear.get("obstacle") if isinstance(clear.get("obstacle"), dict) else None
-    what = "NOTHING IN THE WAY"
-    if obstacle and least > 0 and _finite(obstacle.get("fromTargetM")):
-        if _finite(obstacle.get("riseFt")):
-            out["obstacle"] = {"fromTargetM": obstacle["fromTargetM"], "riseFt": obstacle["riseFt"], "kind": obstacle.get("kind")}
+
+    def named(obstacle):
         at = f"AT {profile.js_round(obstacle['fromTargetM'])} M"
         if obstacle.get("kind") == "terrain":
-            what = f"THE GROUND {at}"
-        else:
-            what = f"{profile.js_round(obstacle.get('heightFt') or 0)}′ {_kind_words(obstacle.get('kind'), obstacle.get('heightFt'))} {at}"
-    # What the angle clears; beside the editor's angle, or one raised to the least planned, the LiDAR's own.
+            return f"THE GROUND {at}"
+        return f"{profile.js_round(obstacle.get('heightFt') or 0)}′ {_kind_words(obstacle.get('kind'), obstacle.get('heightFt'))} {at}"
+
+    def usable(obstacle, angle_deg):
+        return isinstance(obstacle, dict) and _finite(angle_deg) and angle_deg > 0 and _finite(obstacle.get("fromTargetM"))
+
+    # What the planned angle passes over by ``clearByFt`` (the ground by nothing), drawn as a triangle in the box; and the LiDAR's own
+    # shallowest clear angle's, beside an angle typed or raised to the least planned.
+    passed = planned.get("obstacle")
+    if usable(passed, planned.get("clearedDeg")) and _finite(passed.get("riseFt")):
+        out["obstacle"] = {"fromTargetM": passed["fromTargetM"], "riseFt": passed["riseFt"], "kind": passed.get("kind")}
+    least_what = named(clear["obstacle"]) if usable(clear.get("obstacle"), least) else "NOTHING IN THE WAY"
     minimum = f"MIN {profile.to_fixed(least, 1)}°"
     if out["typed"]:
         out["what"] = f"EDITOR'S · LIDAR {minimum}"
-    elif out["raised"]:
-        out["what"] = f"LIDAR {minimum}: {what}"
+    elif out["raised"] or not usable(passed, planned.get("clearedDeg")):
+        out["what"] = f"LIDAR {minimum}: {least_what}" if out["raised"] else least_what
+    elif passed.get("kind") == "terrain" or not planned.get("clearByFt"):
+        out["what"] = f"CLEARS {named(passed)}"
     else:
-        out["what"] = what if what == "NOTHING IN THE WAY" else f"CLEARS {what}"
+        out["what"] = f"{profile.js_round(planned.get('clearByFt') or 0)}′ OVER {named(passed)}"
     out["words"] = " · ".join(t for t in (out["angle"], out["climb"], out["what"]) if t)
     return out
 
