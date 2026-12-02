@@ -17,8 +17,11 @@ from PIL import Image
 
 from brief import figures as brief_figures
 
-# The plan's image, at the brief's 200 pixels to the printed inch: about 3.9 by 4.2 inches.
-PLAN_W, PLAN_H = 780, 840
+# The plan's image, at the brief's 200 pixels to the printed inch: its box on the page (survey_style.css: half the frame less its
+# rule, 3.91 in, by the pictures' row less its rule, 3.93 in; 3.51 in under the alert of an LZ unauthorized for landing), so the image,
+# stretched to the box, and the overlay over it, fitted to it, are the same shape and lie on each other.
+PLAN_W, PLAN_H = 783, 786
+PLAN_H_ALERTED = 702
 WHITE = "#ffffff"
 INK = "#101317"
 BOUNDARY = "#ffd166"

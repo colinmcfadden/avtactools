@@ -159,6 +159,12 @@ figures, lays the page out as HTML and has Gotenberg print it (`GOTENBERG_URL`, 
 - **Header:** HLZ ID and book, the date and the revision, the LZ's name; DRAFT across the page until published. The plate takes the
   page's whole width and height (the owner, 2026-12-01): no UNCLASSIFIED lines, side bands, page number or EZ/PZ marks on it (the
   book's cover and index keep their UNCLASSIFIED lines).
+- **Unauthorized for landing** (the owner, 2026-12-02): an editor may mark the LZ unauthorized in the survey's *Landing* section
+  (the field's `landing`, `unauthorized` or blank, and `landingReason`, kept, published and compared as every field value is). The
+  page still prints, under a red alert across the top of its frame: WARNING · UNAUTHORIZED FOR LANDING, and the reason under it
+  (`compile.landing_alert`). The alert's room is taken from the pictures' row, and the plan is drawn for that shorter box
+  (`figures.PLAN_H_ALERTED`). The book's list and the editor show an *Unauthorized* chip, and the CHANGES line of a later revision
+  says when it was marked or lifted.
 - **Facts:** grid, lat/long, PPR; best approach, best exit, LZ axis, max A/C, elevation; hazards (the computed slope call first, then the
   field's); surface, slope at the best approach, altimeter source; the numbered notes; a compass rose with the boundary's shape, its size
   and area.
@@ -326,8 +332,9 @@ What L5 had to decide that the plan did not, each with its reason. The code is `
 (`BooksPage`, `SurveyBookPage`, `SurveyReader`, `Publishing`, `PagePreview`).
 
 - **The page is your LZ DONOVAN draft's layout** (§1), printed by Gotenberg as the brief is, one Letter page with its own UNCLASSIFIED
-  lines, header and footer (Chromium's are not used). Each measured value says where it came from, a small **LZ/PZ** or **FIELD** tag
-  beside its label (§2: the page never hides which it printed). A draft and a survey under review carry a DRAFT or IN REVIEW mark, in
+  lines, header and footer (Chromium's are not used). What the field gave in place of a measured value has a small **FIELD** tag
+  beside its label (§2: the page never hides which it printed); what was measured is unmarked (the owner, 2026-12-02: the **LZ/PZ**
+  tags went, "we know what this is"). A draft and a survey under review carry a DRAFT or IN REVIEW mark, in
   the header and faintly across the page.
 - **The preview is the same page as HTML** (`GET …/page`), its pictures in it, shown in a frame that runs nothing (sandboxed, and a
   `Content-Security-Policy` of `default-src 'none'`). So the page can be read where the server has no Gotenberg yet; the PDF answers
@@ -343,7 +350,7 @@ What L5 had to decide that the plan did not, each with its reason. The code is `
 - **The slope opacity** is the publisher's (the browser's `ezpz.slopeOpacity`), kept with the revision; a draft's preview takes the
   viewer's. **The profiles** are drawn in Python from `profile.py`, the web's `groundProfile.js` ported and held to
   `contracts/fixtures/planning/profile.json`; the slope table gives the 95th percentile, average and steepest cell of each way (nose up,
-  nose down, cross, any way) at the best approach, with the UH-60 limits.
+  nose down, cross, and the steepest any way, headed **Max** since 2026-12-02) at the best approach, with the UH-60 limits.
 - **Maximum weight** is a field of its own (`maxWeight`): the old book has one, and the draft printed it as a note.
 - **Readers** see, in each book open to them, the published surveys only, each on its latest revision's page (any revision can be
   chosen), and its PDF. A survey being edited after it was published is a draft its readers never see; the last REV stays theirs.
@@ -575,7 +582,8 @@ snapshot's `obstacles` (`measure.py`), the page's `clearance` (`compile.py`, `fi
   360° · 10.7° · 25′ OVER 98′ TREE AT 200 M (CLEARS THE GROUND AT … where rising ground sets it), or LIDAR MIN 0.0°: NOTHING IN THE WAY where it is raised to 3°, or EDITOR'S · LIDAR MIN 8.5°;
   then DESCEND 50′ OVER TREES AT 105 M), the drawing filling the box's width under them; only where the survey covers part of the lane
   is how much in its corner. The box is wider than the terrain table beside it (44% of the page) and the pictures above a little
-  shorter, so the drawing has room. Then the tallest in the LZ (LZ: …) and within 100 m (100 M: …), and what the LiDAR cannot see. Something
+  shorter, so the drawing has room. Then the tallest in the LZ (LZ: …) and within 100 m (100 M: …); the fine print under them, what the LiDAR cannot see, went on 2026-12-02 (the owner: too wordy for the
+  plate; the editor's LiDAR panel still says it). Something
   standing over 2 m in the LZ is a hazard line of its own. The profile along the best approach has its trees shaded: the LiDAR's
   height above its own ground laid on the ground the profile draws, so a DEM a little off the LiDAR's moves no tree; **none within
   the LZ's span** (the owner, 2026-12-01: the profile is for the terrain, and the trees drawn into the LZ read as if they were in it;

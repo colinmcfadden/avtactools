@@ -138,6 +138,44 @@ def test_the_first_changes_line_is_against_the_old_book(snapshot):
     assert changes.first(DONOVAN['field'], None, {}) == 'New format.'
 
 
+def test_measured_values_are_unmarked_and_the_terrain_table_says_max(snapshot):
+    # The owner's (2026-12-02): no LZ/PZ boxes ("we know what this is"), no fine print under the clearance, and the steepest any way
+    # is the slope's maximum.
+    model = page.compile_page(source(snapshot), book=BOOK)
+    assert model['terrain']['columns'] == ['Nose up', 'Nose down', 'Cross', 'Max']
+    assert 'caveat' not in (model['clearance'] or {})
+    with patch('brief.figures._fetch_tile', _tile):
+        html, _files = pages.build(model, lambda _id: None)
+    assert 'LZ/PZ</span>' not in html and '(LZ/PZ)' not in html and 'PLAN · LZ/PZ' not in html and 'Any way' not in html
+    assert 'Not every obstacle' not in html and 'wires and poles' not in html
+    rows = {r['key']: r for r in page.compare.compare(DONOVAN['field'], snapshot, {})}
+    choice = {'elevation': {'choice': 'field', 'reason': 'GPS', 'field': rows['elevation']['field'], 'computed': rows['elevation']['computed']}}
+    field = page.compile_page(source(snapshot, overrides=choice), book=BOOK)
+    with patch('brief.figures._fetch_tile', _tile):
+        html, _files = pages.build(field, lambda _id: None)
+    assert '<span class="src field">FIELD</span>' in html                         # what the field gave in its place is still marked
+
+
+def test_an_lz_marked_unauthorized_still_prints_under_an_alert(snapshot):
+    assert page.compile_page(source(snapshot), book=BOOK)['alert'] is None
+    marked = {**DONOVAN['field'], 'landing': 'unauthorized', 'landingReason': 'Landowner withdrew permission, Nov 2026'}
+    model = page.compile_page(source(snapshot, field=marked), book=BOOK)
+    assert model['alert'] == {'title': 'UNAUTHORIZED FOR LANDING', 'reason': 'LANDOWNER WITHDREW PERMISSION, NOV 2026'}
+    assert model['facts']['grid']['value'] == snapshot['grid']                     # the rest of the page as ever
+    with patch('brief.figures._fetch_tile', _tile):
+        html, _files = pages.build(model, lambda _id: None)
+    assert 'class="frame alerted"' in html and 'WARNING · UNAUTHORIZED FOR LANDING' in html
+    assert 'LANDOWNER WITHDREW PERMISSION, NOV 2026' in html and 'PROFILE 360°' in html
+    # With no reason the alert still stands; anything but "unauthorized" is no mark.
+    bare = page.compile_page(source(snapshot, field={**DONOVAN['field'], 'landing': ' Unauthorized '}), book=BOOK)
+    assert bare['alert'] == {'title': 'UNAUTHORIZED FOR LANDING', 'reason': ''}
+    assert page.compile_page(source(snapshot, field={**DONOVAN['field'], 'landing': 'yes'}), book=BOOK)['alert'] is None
+    # The CHANGES line says it, and says when it is lifted.
+    before, after = source(snapshot, status='published', revision=1), source(snapshot, field=marked, status='published', revision=2)
+    assert changes.later(before, after, BOOK).startswith('Unauthorized for landing')
+    assert changes.later(after, before, BOOK).startswith('Authorized for landing again')
+
+
 def test_the_plan_figure_is_drawn_over_the_map(snapshot):
     model = page.compile_page(source(snapshot), book=BOOK)
     with patch('brief.figures._fetch_tile', _tile):

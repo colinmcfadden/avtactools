@@ -87,4 +87,13 @@
   .foot { height: 0.38in; display: flex; justify-content: space-between; gap: 10pt; padding-top: 3pt; font-size: 7.6pt; }
   .foot .changes { flex: 1; min-width: 0; }
   .foot .signoff { font-weight: 800; margin-top: 1pt; }
+  /* Unauthorized for landing (the owner, 2026-12-02): an alert across the frame's top, as a warning box on a chart, its height taken from
+     the pictures so the rest of the plate stands where it always does. */
+  .alert { height: 0.42in; flex: none; display: flex; align-items: center; justify-content: center; gap: 8pt; background: #b3121f; color: #fff;
+    border-bottom: 1.3pt solid #111417; padding: 0 8pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .alert-mark { width: 0.27in; height: 0.25in; flex: none; }
+  .alert-words { min-width: 0; text-align: center; line-height: 1.1; }
+  .alert-words b { display: block; font-size: 14pt; font-weight: 800; letter-spacing: 0.06em; white-space: nowrap; }
+  .alert-words span { display: block; font-size: 7.6pt; font-weight: 700; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frame.alerted .pics { height: 3.53in; }   /* the plan is drawn for it: figures.PLAN_H_ALERTED */
   .watermark { position: absolute; left: 0; right: 0; top: 46%; text-align: center; font-size: 72pt; font-weight: 800; letter-spacing: 0.08em; color: rgba(190, 30, 30, 0.2); transform: rotate(-32deg); pointer-events: none; z-index: 5; }

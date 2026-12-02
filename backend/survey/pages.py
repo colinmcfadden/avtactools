@@ -52,7 +52,8 @@ def _figures(model, asset_bytes, prefix=""):
     another's in the book."""
     files = {}
     shown = {"plan": None, "view3d": None, "photos": []}
-    plan = figures.plan(model.get("plan")) if model.get("plan") else None
+    height = figures.PLAN_H_ALERTED if model.get("alert") else figures.PLAN_H     # the alert takes its room from the pictures
+    plan = figures.plan(model.get("plan"), height_px=height) if model.get("plan") else None
     if plan:
         files[f"{prefix}plan.jpg"] = plan["jpeg"]
         shown["plan"] = {"file": f"{prefix}plan.jpg", "svg": Markup(plan["svg"])}
