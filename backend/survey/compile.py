@@ -20,8 +20,15 @@ MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", 
 DASH = "—"
 FEET_PER_METRE = 3.28084
 STATUS_MARKS = {"draft": "DRAFT", "in_review": "IN REVIEW"}
-# The slope map's bands, as terrain_provider._render_slope_png draws them.
-SLOPE_LEGEND = "green under 3°, blue 3–6°, amber 6–10°, orange 10–15°, red 15° and over"
+# The slope map's bands and their colours, as terrain_provider._render_slope_png draws them: the key beside the plan's tag (the
+# owner, 2026-12-02: a key, low profile, in place of the colours in words in the notes).
+SLOPE_KEY = (
+    {"colour": "#5ec522", "words": "<3"},
+    {"colour": "#3b63eb", "words": "3–6"},
+    {"colour": "#f8bd38", "words": "6–10"},
+    {"colour": "#ff7716", "words": "10–15"},
+    {"colour": "#ef4444", "words": "15+°"},
+)
 # A phone number in a PPR line: "706-864-3327 x5233", "(706) 864-3327", "DSN 312-367-1234".
 _PHONE = re.compile(r"(?:DSN\s*)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?", re.IGNORECASE)
 _NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
@@ -271,7 +278,7 @@ def _notes(field, snapshot):
     interval = _get(snapshot, "terrain", "contours", "intervalFt")
     if snapshot.get("terrain"):
         contours = f"{interval:g}′ contours; " if _finite(interval) else ""
-        notes.append(f"Plan: slope {SLOPE_LEGEND}; {contours}LZ boundary dashed.")
+        notes.append(f"Plan: {contours}LZ boundary dashed.")
     return notes
 
 
@@ -718,6 +725,7 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
             "overlay": _get(snapshot, "terrain", "overlay"),
             "overlayBounds": _get(snapshot, "terrain", "bounds"),
             "opacity": max(10, min(100, int(opacity))) / 100 if _finite(opacity) else 0.55,
+            "slopeKey": list(SLOPE_KEY) if _get(snapshot, "terrain", "overlay") else None,
         } if target else None,
         "view3d": _view3d(assets),
         "photos": _photos(assets, field),

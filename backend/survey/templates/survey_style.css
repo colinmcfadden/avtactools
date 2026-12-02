@@ -49,6 +49,12 @@
   .fig img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .fig svg.fig-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
   .fig .tag { position: absolute; left: 0; top: 0; background: #fff; border-right: 0.8pt solid #111417; border-bottom: 0.8pt solid #111417; font-weight: 800; font-size: 7.5pt; padding: 1.5pt 4pt; letter-spacing: 0.03em; z-index: 2; }
+  /* The plan's tag and, beside it, the slope map's key: as small as the tag, so the map keeps its room. */
+  .fig .tags { position: absolute; left: 0; top: 0; display: flex; z-index: 2; }
+  .fig .tags .tag { position: static; }
+  .fig .tag.key { border-left: 0; font-size: 6.2pt; font-weight: 700; padding: 2pt 4pt 1.5pt; display: flex; align-items: center; gap: 4pt; }
+  .fig .tag.key span { display: inline-flex; align-items: center; gap: 1.5pt; font-weight: 600; }
+  .fig .tag.key i { width: 7pt; height: 5pt; border: 0.4pt solid #111417; display: inline-block; }
   .fig .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #555b62; font-size: 8pt; padding: 8pt; text-align: center; }
   .plan { width: 50%; border-right: 1.3pt solid #111417; }
   .plan img { object-fit: fill; }
