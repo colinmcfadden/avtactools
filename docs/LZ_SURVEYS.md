@@ -169,7 +169,9 @@ figures, lays the page out as HTML and has Gotenberg print it (`GOTENBERG_URL`, 
   field's); surface, slope at the best approach, altimeter source; the numbered notes; a compass rose with the boundary's shape, its size
   and area.
 - **Plan:** satellite tiles stitched as the brief's figures are (`brief/figures.base_image`), the slope map at the person's opacity, the
-  contours with their labels, the boundary dashed, the approach and exit arrows, the name, lat/long ticks and a scale in metres.
+  contours with their labels, the boundary dashed, the approach and exit arrows, lat/long ticks and a scale in metres. Beside its PLAN
+  tag, as small as the tag, a key to the slope map's colours (SLOPE <3, 3–6, 6–10, 10–15, 15+°: `compile.SLOPE_KEY`, held to the
+  raster's own colours by a test), in place of the colours in words in the notes (the owner, 2026-12-02).
 - **3D:** the admin's capture (below), captioned with its heading (3D · HEADING 163°T · LIDAR 2018).
 - **Photos:** the field's north and best-approach photos with their dates.
 - **Profiles:** along the best approach (PROFILE 180° · UP 2.3°) and across it as the crew sees it coming in (INBOUND · RIGHT LOW 9.5°),

@@ -57,7 +57,7 @@
     </section>
     <section class="pics">
       <div class="fig plan">
-        <div class="tag">PLAN</div>
+        <div class="tags"><div class="tag">PLAN</div>{% if m.plan and m.plan.slopeKey %}<div class="tag key" aria-label="Slope key, degrees">SLOPE{% for k in m.plan.slopeKey %}<span><i style="background: {{ k.colour }}"></i>{{ k.words }}</span>{% endfor %}</div>{% endif %}</div>
         {% if plan %}<img src="{{ plan.file }}" alt="">{{ plan.svg }}{% else %}<div class="none">Set the LZ's target and measure it to draw the plan.</div>{% endif %}
       </div>
       <div class="right">
