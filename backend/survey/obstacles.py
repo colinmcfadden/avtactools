@@ -20,9 +20,9 @@ stands 2 m or more above its own ground (grass, a crop or a low bush is none). F
   square of the lane, where that is more than 0.3 m over the touchdown point's ground (a ground return scatters by a few centimetres,
   and the steepest of thousands of them a centimetre out once read 86-89° on flat ground). Each is measured from the touchdown point's
   ground on its own line across the lane, so a slope across it takes nothing from the angle. With it: the track's ground and what
-  stands highest in each of the lane's 10 m steps, from which the page works out the approach flown over the ground at the
-  survey's height above the tallest of them (``path_height``) and where its descent begins (``descent_point``; the plan itself, at
-  this shallowest clear angle, is survey/flightpath.py's), and how many of the steps the survey has returns in;
+  stands highest in each of the lane's 10 m steps, from which the page works out the approach flown over the trees and where its
+  descent begins (``descent_point``; the plan itself, at this shallowest clear angle, is survey/flightpath.py's), and how many of the
+  steps the survey has returns in;
 - the tallest obstacle inside the boundary, and within 100 m round it, with its bearing and distance from the touchdown point;
 - the points standing more than 2 m inside the boundary, counted;
 - the trees inside the boundary, one by one: the canopy's highest point within 3 m round, standing 5 m or more (a building, a wire, a
@@ -67,10 +67,6 @@ BIN_M = 10.0
 # leave out too (2 m read 9.3° from the field's angle, 5 m 7.3°). What the survey marks as built is in the way from ``STANDING_M``: few
 # buildings, wires, towers or bridges stand taller, and a wire seldom shows at all.
 LANE_LEAST_M = 5.0
-# The approach is flown this far above the tallest thing standing in its lane, along the ground's line, until its descent begins,
-# where the survey gives no height of its own (the owner, 2026-10-27: over the trees, not the ground, which in the old book's timber
-# put every approach at or under the canopy; and along the ground, not up and down over each tree: ``path_height``).
-AHO_FT = 100.0
 # The slope profile's treetop line is what stands within this of its line.
 PROFILE_HALF_WIDTH_M = 30.0
 # §4: round the LZ.
@@ -508,17 +504,8 @@ def _finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def path_height(bins, height_ft=AHO_FT):
-    """How high over the ground the approach is flown until its descent (the owner, 2026-10-27): ``height_ft`` above the tallest thing
-    standing anywhere in the lane out to 1,000 m (its steps' ``tallestFt``, each above its own ground), along the ground's line. So it
-    clears every tree by that much at least, and follows the ground rather than rising and falling over each tree. (tallestFt,
-    aboveFt): ``tallestFt`` None where nothing stands in the lane, the approach then ``height_ft`` over the ground."""
-    tallest = max((b["tallestFt"] for b in bins if isinstance(b, dict) and _finite(b.get("tallestFt"))), default=None)
-    return tallest, round((tallest or 0.0) + height_ft, 1)
-
-
 def descent_point(angle_deg, start_ft, ground_ft, above_ft, bin_m=BIN_M):
-    """Where a path at ``angle_deg`` from the touchdown point meets the approach flown ``above_ft`` over the ground (``path_height``):
+    """Where a path at ``angle_deg`` from the touchdown point meets the approach flown ``above_ft`` over ``ground_ft``:
     the outermost place, going out along the track, where the path stands no higher than that over the ground, so that past it the path
     is above the approach. Coming in at that height along the ground, the aircraft meets its path there and descends on it. The
     outermost, not the first going out: a dip in the ground nearer in is not where an aircraft flying the ground's line comes down.

@@ -148,7 +148,6 @@ const SurveyEditor = ({ surveys }) => {
             whyNot={why}
             onMeasure={surveys.measure}
             plan={survey.approach_plan ?? null}
-            heightDirty={(draft.field?.profileObstacleFt ?? "") !== (survey.field?.profileObstacleFt ?? "")}
             approach={(survey.comparisons ?? []).find((row) => row.key === "approach") ?? null}
             onDecide={archived ? undefined : surveys.decide}
             onUndecide={archived ? undefined : surveys.undecide}

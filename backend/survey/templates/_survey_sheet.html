@@ -88,7 +88,12 @@
       {% if c and c.status == 'measured' and c.printed != 'field' %}
       <div class="field lidar">
         <h3><span class="tag">LIDAR</span>CLEARANCE{% if c.year %} · {{ c.year }}{% endif %}{% if c.survey %} · {{ c.survey }}{% endif %}</h3>
-        {{ clearance or '' }}
+        {%- set a = c.approach -%}
+        {% if a %}
+        <div class="lidar-line"><b>{{ a.angle or (a.label ~ ' ' ~ (a.heading or '')) }}</b>{% if a.what %} · {{ a.what }}{% endif %}</div>
+        {% if a.climb %}<div class="lidar-line">{{ a.climb }}</div>{% endif %}
+        {% endif %}
+        <div class="clearance-fig">{{ clearance or '' }}</div>
         <div class="lidar-line">LZ: {{ c.inside or 'NOTHING STANDING' }}{% if c.trees %} · {{ c.trees }} TREE{{ '' if c.trees == 1 else 'S' }}{% endif %}</div>
         <div class="lidar-line">100 M: {{ c.around or 'NOTHING STANDING' }}</div>
         <div class="lidar-caveat">{{ c.caveat }}</div>

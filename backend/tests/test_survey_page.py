@@ -143,8 +143,10 @@ def test_the_plan_figure_is_drawn_over_the_map(snapshot):
     with patch('brief.figures._fetch_tile', _tile):
         drawn = figures.plan(model['plan'])
     assert drawn['jpeg'][:2] == b'\xff\xd8'
-    for words in ('APCH 360°', 'EXIT 360°', 'DONOVAN', 'stroke-dasharray="16 10"'):
+    for words in ('APCH 360°', 'EXIT 360°', 'stroke-dasharray="16 10"'):
         assert words in drawn['svg']
+    # The LZ's name is the page's title, not a box over the LZ (the owner, 2026-12-01).
+    assert 'DONOVAN' not in drawn['svg'] and 'label' not in model['plan']
     assert figures.plan({'target': None}) is None
 
 
@@ -199,13 +201,12 @@ def lidar(snapshot, **over):
     return {**snapshot, 'obstacles': {**found, **over}}
 
 
-def descent_of(lane, angle, height_ft=100.0):
-    """Where survey/obstacles.py puts the descent at ``angle`` for ``lane``'s steps, the approach flown along the ground ``height_ft``
-    above the tallest in the lane."""
-    from survey import obstacles
+def descent_of(lane, angle=None):
+    """Where survey/flightpath.py puts the descent at ``angle`` (the LiDAR's where None) for ``lane``'s steps, the approach flown about
+    50 ft over the treetops."""
+    from survey import flightpath
 
-    _tallest, above = obstacles.path_height(lane['bins'], height_ft)
-    return obstacles.descent_point(angle, lane['start']['groundFt'], [b['groundFt'] for b in lane['bins']], above)
+    return flightpath.plan(lane, typed=angle)['descent']
 
 
 def typed_over(found, value):
@@ -228,18 +229,21 @@ def test_the_approach_is_planned_at_the_lidar_s_shallowest_clear_angle(snapshot)
     assert (clearance['status'], clearance['survey'], clearance['printed']) == ('measured', 'GA_STATEWIDE_B3_2018', 'computed')
     approach = clearance['approach']
     # At the shallowest angle that clears the tree line (the owner, 2026-12-01): the 98 ft tree 200 m out sets the LiDAR's 8.5°. Flown
-    # 100 ft above the tallest in the lane, the 131 ft tree 600 m out, 231 ft over the open ground: the path at 8.5° meets it 472 m out.
-    assert abs(approach['descentM'] - 231.2 * 0.3048 / TAN_8_5) < 0.1
-    words = 'DESCEND FROM 100′ AHO AT 472 M'
+    # about 50 ft over the treetops (the ground where nothing stands), smoothed, the path at 8.5° meets that line just past the tree
+    # line, 281 m out, 138 ft over the ground: not out past the 131 ft tree 600 m out.
+    descent = descent_of(found['obstacles']['approach'])
+    assert approach['descentM'] == descent['fromTargetM'] == 280.5
+    words = 'DESCEND 50′ OVER TREES AT 281 M'
     assert (approach['angle'], approach['climb'], approach['what']) == ('APCH 360° · 8.5°', words, 'CLEARS 98′ TREE AT 200 M')
     assert approach['words'] == f'APCH 360° · 8.5° · {words} · CLEARS 98′ TREE AT 200 M'
     assert (approach['angleDeg'], approach['minimumDeg'], approach['typed'], approach['raised'], approach['heightFt']) == (
-        8.5, 8.5, False, False, 100.0)
-    # The path from the touchdown point to its descent, then along the ground 231 ft over it, over both trees and the open ground
-    # between them alike: not up and down over each tree.
-    assert approach['path'] == [[0.0, 2200.0], [approach['descentM'], 2431.2]]
-    assert approach['level'][0] == [approach['descentM'], 2431.2] and approach['level'][-1] == [995.0, 2431.2]
-    assert {height for _m, height in approach['level']} == {2431.2}
+        8.5, 8.5, False, False, 50.0)
+    assert approach['aboveGroundFt'] == 137.5
+    # The path from the touchdown point to its descent, then the line flown: up over the 131 ft tree and down to 50 ft over the
+    # ground past it, smoothly.
+    assert approach['path'] == [[0.0, 2200.0], [approach['descentM'], 2337.5]]
+    assert approach['level'][0] == [approach['descentM'], 2337.5] and approach['level'][-1] == [995.0, 2250.0]
+    assert max(height for _m, height in approach['level']) == 2381.2
     assert 'tall' not in approach
     assert approach['obstacle'] == {'fromTargetM': 200.0, 'riseFt': 98.4, 'kind': 'vegetation'}
     assert 'exit' not in clearance                                                 # the exit is neither measured nor shown
@@ -248,7 +252,7 @@ def test_the_approach_is_planned_at_the_lidar_s_shallowest_clear_angle(snapshot)
     assert (clearance['standing'], clearance['trees']) == (40, 1)
     assert model['hazards'][0] == {
         'text': 'LiDAR: 39 ft tree in the LZ, 36 m at 034° from the touchdown point; 1 tree of 5 m or more.', 'from': 'computed'}
-    # Flown 100 ft above the highest obstacle, nothing stands in the way past the descent: no note, no hazard says otherwise.
+    # Flown 50 ft over the treetops, nothing stands in the way past the descent: no note, no hazard says otherwise.
     assert not any('AHO' in n or 'AGL' in n for n in model['notes'])
     with patch('brief.figures._fetch_tile', _tile):
         html, _files = pages.build(model, lambda _id: None)
@@ -259,22 +263,17 @@ def test_the_approach_is_planned_at_the_lidar_s_shallowest_clear_angle(snapshot)
     assert 'LZ: 39′ TREE AT 034° 36 M · 1 TREE' in html and 'In the LZ' not in html
 
 
-def test_the_approach_descends_from_the_survey_s_own_height(snapshot):
-    # The old book's profiles give 75 to 150 ft: LZ DEERLICK's, 140 ft. The approach is flown 140 ft above the tallest in the lane.
-    # A snapshot measured with an exit keeps its lane, which nothing draws.
+def test_the_approach_descends_50_ft_over_the_trees_whatever_the_survey_s_height(snapshot):
+    # The owner's (2026-12-01): the descent starts at the tree line, about 50 ft over it, not at the survey's own height (LZ DEERLICK's
+    # 140 ft) above the tallest in the lane. A snapshot measured with an exit keeps its lane, which nothing draws.
     found = lidar(snapshot)
     found['obstacles']['exit'] = {**json.loads(json.dumps(found['obstacles']['approach'])), 'headingDeg': 180.0, 'bearingDeg': 180.0}
-    field = {**DONOVAN['field'], 'profileObstacleFt': '140 ft'}
-    model = page.compile_page(source(found, field=field), book=BOOK)
-    approach = model['clearance']['approach']
-    assert abs(approach['descentM'] - 271.2 * 0.3048 / TAN_8_5) < 0.1 and approach['heightFt'] == 140.0
-    assert approach['climb'] == 'DESCEND FROM 140′ AHO AT 553 M'
-    assert approach['path'][-1] == [approach['descentM'], 2471.2] and [605.0, 2471.2] in approach['level']
+    for typed in ('140 ft', '', 'about', '0', '-140'):
+        field = {**DONOVAN['field'], 'profileObstacleFt': typed}
+        model = page.compile_page(source(found, field=field), book=BOOK)
+        approach = model['clearance']['approach']
+        assert (approach['heightFt'], approach['climb']) == (50.0, 'DESCEND 50′ OVER TREES AT 281 M'), typed
     assert 'exit' not in model['clearance'] and 'EXIT 180°' not in figures.clearance(model['clearance'])
-    # With no height of its own (none, nothing to read, nothing over 0), 100 ft.
-    for typed in ('', 'about', '0', '-140'):
-        clearance = page.compile_page(source(found, field={**field, 'profileObstacleFt': typed}), book=BOOK)['clearance']
-        assert clearance['approach']['climb'] == 'DESCEND FROM 100′ AHO AT 472 M', typed
 
 
 def test_a_steep_way_is_planned_at_the_lidar_s_angle(snapshot):
@@ -288,7 +287,7 @@ def test_a_steep_way_is_planned_at_the_lidar_s_angle(snapshot):
     approach = model['clearance']['approach']
     assert (approach['angle'], approach['what']) == ('APCH 360° · 41.0°', 'CLEARS 171′ TREE AT 60 M')
     assert (approach['angleDeg'], approach['minimumDeg'], approach['typed'], approach['raised']) == (41.0, 41.0, False, False)
-    assert abs(approach['descentM'] - 270.6 * 0.3048 / math.tan(math.radians(41.0))) < 0.1    # 100 ft above the stand's 171 ft
+    assert approach['descentM'] == descent_of(lane)['fromTargetM'] == 77.3                        # 50 ft over the stand's 171 ft
     with patch('brief.figures._fetch_tile', _tile):
         html, _files = pages.build(model, lambda _id: None)
     assert 'APCH 360° · 41.0°' in html and 'STEEPER' not in html
@@ -302,17 +301,17 @@ def test_an_angle_the_editor_typed_is_planned_in_place_of_the_lidar_s(snapshot):
     model = page.compile_page(source(found, overrides=choice), book=BOOK)
     assert model['clearance']['printed'] == 'typed'
     approach = model['clearance']['approach']
-    descent = descent_of(found['obstacles']['approach'], 12.0)                  # 100 ft above the 131 ft tree, at 12.0°
-    assert abs(descent['fromTargetM'] - 231.2 * 0.3048 / math.tan(math.radians(12.0))) < 0.1
+    descent = descent_of(found['obstacles']['approach'], 12.0)                  # 50 ft over the 98 ft tree, at 12.0°
+    assert abs(descent['fromTargetM'] - (98.4 + 50.0) * 0.3048 / math.tan(math.radians(12.0))) < 0.1
     assert (approach['angle'], approach['climb'], approach['what']) == (
-        'APCH 360° · 12.0°', f'DESCEND FROM 100′ AHO AT {profile.js_round(descent["fromTargetM"])} M', "EDITOR'S · LIDAR MIN 8.5°")
+        'APCH 360° · 12.0°', f'DESCEND 50′ OVER TREES AT {profile.js_round(descent["fromTargetM"])} M', "EDITOR'S · LIDAR MIN 8.5°")
     assert (approach['angleDeg'], approach['minimumDeg'], approach['typed'], approach['raised']) == (12.0, 8.5, True, False)
     assert approach['descentM'] == descent['fromTargetM']
     assert approach['obstacle'] == {'fromTargetM': 200.0, 'riseFt': 98.4, 'kind': 'vegetation'}   # the LiDAR's still drawn
     assert 'set by the editor' in changes.first(DONOVAN['field'], found, choice)
     with patch('brief.figures._fetch_tile', _tile):
         html, _files = pages.build(model, lambda _id: None)
-    assert 'APCH 360° · 12.0°' in html and "EDITOR'S · LIDAR MIN 8.5°" in html and 'SURVEY PROFILE' not in html
+    assert '<b>APCH 360° · 12.0°</b> · EDITOR&#39;S · LIDAR MIN 8.5°' in html and 'SURVEY PROFILE' not in html
     # Measured again to another angle, the editor's no longer stands: the LiDAR's is printed, and it is to be looked at again.
     again = lidar(snapshot)
     again['obstacles']['approach']['clearance']['angleDeg'] = 9.0
@@ -322,10 +321,10 @@ def test_an_angle_the_editor_typed_is_planned_in_place_of_the_lidar_s(snapshot):
     assert (approach['angle'], approach['what']) == ('APCH 360° · 9.0°', 'CLEARS 98′ TREE AT 200 M')
 
 
-def test_the_approach_follows_the_ground_loosely_100_ft_above_the_tallest_tree_not_each_tree(snapshot):
+def test_the_approach_follows_the_treetops_loosely_50_ft_over_them_not_each_tree(snapshot):
     # The owners' (2026-10-27, 2026-12-01): a forest from 60 m out, 98 ft and 40 ft trees by turns with a gap at 80-90 m, over ground
-    # rising 1 ft every 10 m. The approach is flown at least 198 ft over the ground, 100 ft above the tallest tree, on a smooth line
-    # that rises with the ground: never up and down over each tree, nor down into the gap. The path at 26.6° meets it.
+    # rising 1 ft every 10 m. The approach is flown 50 ft over the treetops on a smooth line that rises with the ground: never up and
+    # down over each tree, nor down into the gap. The path at 26.6° meets it.
     found = lidar(snapshot)
     lane = found['obstacles']['approach']
     for k in range(100):
@@ -337,29 +336,29 @@ def test_the_approach_follows_the_ground_loosely_100_ft_above_the_tallest_tree_n
     tan = math.tan(math.radians(26.6))
     grounds = {(k + 0.5) * 10.0: 2200.0 + k for k in range(100)}
     level = approach['level']
-    # Over the ground by 198 ft at least, and as smooth as the ground: no step of it rises or falls more than a foot and a half.
-    assert all(height - grounds[m] >= 198.4 - 0.05 for m, height in level[1:])
+    # 50 ft over the tallest trees at least, and as smooth as the ground: no step of it rises or falls more than a foot and a half.
+    assert all(height - grounds[m] >= 148.4 - 0.05 for m, height in level[1:])
     assert all(abs(b[1] - a[1]) <= 1.5 for a, b in zip(level[1:], level[2:]))
     # The path at 26.6° from the touchdown point meets the line flown where the descent begins, and that is where the climb says.
     at, height = approach['path'][-1]
     assert (at, height) == tuple(level[0]) and abs(2200.0 + at * tan * 3.28084 - height) < 0.2
-    assert approach['climb'] == f'DESCEND FROM 100′ AHO AT {profile.js_round(at)} M'
+    assert approach['climb'] == f'DESCEND 50′ OVER TREES AT {profile.js_round(at)} M'
 
 
 def test_a_descent_past_the_lane_is_said_so(snapshot):
-    # Typed as shallow as 1.5°, the path is still within 100 ft of what stands at 1,000 m.
+    # Typed as shallow as 0.5°, the path is still within 50 ft of the ground at 1,000 m.
     found = lidar(snapshot)
     lane = found['obstacles']['approach']
-    choice = typed_over(found, 1.5)
+    choice = typed_over(found, 0.5)
     approach = page.compile_page(source(found, overrides=choice), book=BOOK)['clearance']['approach']
-    assert approach['climb'] == 'DESCEND FROM 100′ AHO PAST 1,000 M'
-    assert approach['path'] == [[0.0, 2200.0], [1000.0, 2200.0 + 1000.0 * math.tan(math.radians(1.5)) * 3.28084]]
+    assert approach['climb'] == 'DESCEND 50′ OVER TREES PAST 1,000 M'
+    assert approach['path'] == [[0.0, 2200.0], [1000.0, 2200.0 + 1000.0 * math.tan(math.radians(0.5)) * 3.28084]]
     assert (approach['level'], approach['descentM']) == ([], None)
     lane['covered'] = 31
     for k in range(31, 100):
         lane['bins'][k] = {'groundFt': None, 'topFt': None, 'tallestFt': None}
     approach = page.compile_page(source(found, overrides=choice), book=BOOK)['clearance']['approach']
-    assert approach['climb'] == 'DESCEND FROM 100′ AHO PAST 310 M'                  # the survey covers 310 m
+    assert approach['climb'] == 'DESCEND 50′ OVER TREES PAST 310 M'                 # the survey covers 310 m
 
 
 def test_a_lane_measured_by_an_earlier_ez_pz_is_not_printed_as_this_one(snapshot):
@@ -380,9 +379,16 @@ def test_the_profile_s_treetops_stand_on_the_ground_it_draws(snapshot):
     assert tops[3] == ground[3] + 98.4                                             # on the DEM's ground, whatever the LiDAR's is
     assert tops[4] is None and tops[0] is None                                     # under a metre, and nothing: no line
     backwards = page._along_tops({'heading': 0, 'aboveFt': [None, 50.0, None]},
-                                 {'along': {'heading': 180, 'elevationsFt': [10.0, 20.0, 30.0]}})
+                                 {'along': {'heading': 180, 'elevationsFt': [10.0, 20.0, 30.0], 'distancesFt': [-20.0, -10.0, 0.0],
+                                            'lz': None}})
     assert backwards == [None, 70.0, None]
-    assert page._along_tops({'heading': 2, 'aboveFt': [50.0]}, {'along': {'heading': 0, 'elevationsFt': [10.0]}}) is None
+    assert page._along_tops({'heading': 2, 'aboveFt': [50.0]},
+                            {'along': {'heading': 0, 'elevationsFt': [10.0], 'distancesFt': [0.0], 'lz': None}}) is None
+    # Nothing inside the LZ (the owner, 2026-12-01): the profile depicts the ground, and the trees in the LZ are the hazards' to say.
+    lz = page._along_tops({'heading': 0, 'aboveFt': [50.0] * 5},
+                          {'along': {'heading': 0, 'elevationsFt': [10.0] * 5, 'distancesFt': [-200.0, -100.0, 0.0, 100.0, 200.0],
+                                     'lz': [-100.0, 100.0]}})
+    assert lz == [60.0, None, None, None, 60.0]
     line = {'distancesFt': [0, 10, 20, 30, 40], 'elevationsFt': [100, 100, 100, 100, 100], 'lz': [10, 20], 'start': 'A', 'end': 'B'}
     drawn = figures.profile(line, 'side', treetops=[None, 150, 160, None, 140])
     assert drawn.count(f'fill="{figures.TREE_FILL}"') == 1                          # two stands, not one shade across the gap:
@@ -390,8 +396,8 @@ def test_the_profile_s_treetops_stand_on_the_ground_it_draws(snapshot):
 
 
 def test_the_profile_draws_the_approach_as_flown_over_the_trees(snapshot):
-    # The owner's (2026-12-01): not the treetops' line, too exact with the ground, but the approach a crew flies: a smooth line at
-    # least the survey's height over each treetop and the lane's over the ground, down at the planned angle to the LZ's middle.
+    # The owner's (2026-12-01): not the treetops' line, too exact with the ground, but the approach a crew flies: a smooth line about
+    # 50 ft over the treetops (the ground where nothing stands), down at the planned angle to the LZ's middle.
     found = json.loads(json.dumps(lidar(snapshot)))
     line = found['terrain']['profiles']['lines'][0]
     n = len(line['elevationsFt'])
@@ -406,8 +412,8 @@ def test_the_profile_draws_the_approach_as_flown_over_the_trees(snapshot):
     level = [(d, h) for d, h in flight[:-1] if d in ground]
     assert len(level) > 3                                                          # flown level for a while before the descent
     for d, h in level:
-        assert h >= ground[d] + 231.2 - 0.2                                        # the lane's 231 ft over the ground at least
-        assert tops[d] is None or h >= tops[d] + 100.0 - 0.2                       # and 100 ft over every treetop
+        assert h >= ground[d] + 50.0 - 0.2                                         # 50 ft over the ground at least
+        assert tops[d] is None or h >= tops[d] + 50.0 - 0.2                        # and over every treetop
     # Smooth: where the ground swings 30 ft each way between steps a few apart, the line flown changes far less.
     assert max(abs(b[1] - a[1]) for a, b in zip(level, level[1:])) < 6.0
     (d0, h0), (d1, h1) = flight[-2], flight[-1]
@@ -505,7 +511,7 @@ def test_nothing_in_the_way_is_said_and_held_against_the_field_s(snapshot):
     model = page.compile_page(source(found), book=BOOK)
     # Nothing clears at 0°: the approach is planned at 3°, and the LiDAR's own said beside it.
     assert model['clearance']['approach']['words'] == (
-        'APCH 360° · 3.0° · DESCEND FROM 100′ AHO AT 582 M · LIDAR MIN 0.0°: NOTHING IN THE WAY')
+        'APCH 360° · 3.0° · DESCEND 50′ OVER TREES AT 291 M · LIDAR MIN 0.0°: NOTHING IN THE WAY')
     assert model['clearance']['approach']['raised'] is True
     assert model['clearance']['approach']['obstacle'] is None
     row = next(r for r in compare.compare(DONOVAN['field'], found, {}) if r['key'] == 'approach')
@@ -527,8 +533,8 @@ def test_low_vegetation_is_brush_and_the_figure_draws_the_obstacle_s_rise(snapsh
     found['obstacles']['inside'].update({'heightFt': 9.8})
     obstacle = found['obstacles']['approach']['clearance']['obstacle']
     obstacle.update({'heightFt': 49.2, 'riseFt': 114.0, 'fromTargetM': 95.0, 'distanceM': 95.0})   # on ground 65 ft up, 95 m out
-    # Typed at 30°, so the box is drawn close in as before: the LiDAR's 8.5° would put the descent 472 m out.
-    choice = typed_over(found, 30.0)
+    # Typed at 20°, so the box is drawn close in: the LiDAR's 8.5° would put the descent 281 m out.
+    choice = typed_over(found, 20.0)
     model = page.compile_page(source(found, overrides=choice), book=BOOK)
     assert model['clearance']['inside'] == '10′ BRUSH AT 034° 36 M'
     spec = model['clearance']['approach']
@@ -536,17 +542,25 @@ def test_low_vegetation_is_brush_and_the_figure_draws_the_obstacle_s_rise(snapsh
     assert page.compile_page(source(found), book=BOOK)['clearance']['approach']['what'] == 'CLEARS 49′ TREE AT 95 M'
     assert spec['obstacle'] == {'fromTargetM': 95.0, 'riseFt': 114.0, 'kind': 'vegetation'}
     drawn = figures.clearance(model['clearance'])
-    # Close in, as the old book's survey profile: the LZ at the left, the approach in from the right, out to 160 m (1.3 times the
-    # descent's 122 m, 10 m at a time). Over it the ground (2,200 ft), the path up to 231 ft over it, and the level past it.
-    shown, left, right = 160.0, 4 + 30.0, 512 - 4 - 36.0
-    span = 231.2
-    floor = 2200.0 - span * 0.04
+    # Its words are the page's, above the box, never over the drawing (the owner, 2026-12-01).
+    assert 'APCH' not in drawn and 'DESCEND' not in drawn and 'CLEARS' not in drawn and "EDITOR'S" not in drawn
+    # Close in, as the old book's survey profile: the LZ at the left, the approach in from the right, out to 150 m (1.3 times the
+    # descent's 112 m, 10 m at a time). Over it the ground (2,200 ft), the path up to the line flown, and that line past it.
+    at = spec['descentM']
+    left, right, top, bottom = 4 + 30.0, 512 - 4 - 36.0, 12.0, 128 - 32.0
 
-    def sx(metres):
-        return left + metres / shown * (right - left)
+    def scale(spec):
+        """The box's metres and feet as the figure lays them out for ``spec``: how far out it reaches, x and y."""
+        shown = figures.close_range(spec, 1000.0)
+        inside = [v for k, v in enumerate(spec['groundFt'] + spec['topsFt']) if ((k % 100) + 0.5) * 10 <= shown]
+        values = inside + [h for m, h in spec['level'] if m <= shown] + [h for _m, h in spec['path']] + [2200.0]
+        span = max(max(values) - min(values), 60.0)
+        floor = min(values) - span * 0.04
+        return (shown, lambda metres: left + metres / shown * (right - left),
+                lambda height: bottom - (height - floor) / (span * 1.04) * (bottom - top))
 
-    def sy(height):
-        return 80 - (height - floor) / (span * 1.04) * (80 - 14)
+    shown, sx, sy = scale(spec)
+    assert (round(at), shown) == (112, 150.0)
 
     # The triangle's tip stands over the touchdown point's ground and the obstacle's rise (2314 ft), where the angle sees it.
     tips = [(float(x), float(y)) for x, y in re.findall(r'<polygon points="([-0-9.]+),([-0-9.]+) ', drawn)]
@@ -555,12 +569,14 @@ def test_low_vegetation_is_brush_and_the_figure_draws_the_obstacle_s_rise(snapsh
     assert (lz_x, round(lz_y, 1)) == (4.0, round(sy(2200.0) - 3, 1))
     ground = re.search(r'<polyline points="([^"]+)" fill="none" stroke="#[0-9a-f]+" stroke-width="1.6"', drawn).group(1).split()
     assert abs(float(ground[0].split(',')[0]) - left) < 0.1                                  # the touchdown point, by the LZ
-    assert abs(float(ground[-1].split(',')[0]) - sx(155.0)) < 0.1                           # the last step in the box, 155 m out
-    # The helicopter where the descent begins, nose to the LZ, and the old profile's distance and height: 122 m out, 231 ft AGL.
+    assert abs(float(ground[-1].split(',')[0]) - sx(145.0)) < 0.1                           # the last step in the box, 145 m out
+    # The helicopter where the descent begins, nose to the LZ, and the old profile's distance and height over the ground at the box's
+    # end.
     heli = re.search(r'<g transform="translate\(([-0-9.]+) ([-0-9.]+)\) scale\(-1.15 1.15\)"', drawn)
-    assert abs(float(heli.group(1)) - 14 * 1.15 - sx(231.2 * 0.3048 / TAN_30)) < 0.15
-    assert abs(float(heli.group(2)) + 8 * 1.15 - sy(2431.2)) < 0.15
-    assert '>122 M</text>' in drawn and '>231′</text>' in drawn and '>AGL</text>' in drawn
+    assert abs(float(heli.group(1)) - 14 * 1.15 - sx(at)) < 0.15
+    assert abs(float(heli.group(2)) + 8 * 1.15 - sy(spec['path'][-1][1])) < 0.15
+    end = [h for m, h in spec['level'] if m <= shown][-1]
+    assert f'>{round(at)} M</text>' in drawn and f'>{profile.js_round(end - 2200.0)}′</text>' in drawn and '>AGL</text>' in drawn
     assert '<circle' not in drawn and '1 KM' not in drawn and 'LIDAR OVER' not in drawn
     # Nothing past the box is drawn: the 98 ft tree 200 m out and the 131 ft one 600 m out are beyond it.
     lines = ' '.join(re.findall(r'<polyline points="([^"]+)"', drawn)).split()
@@ -569,10 +585,11 @@ def test_low_vegetation_is_brush_and_the_figure_draws_the_obstacle_s_rise(snapsh
     stand = found['obstacles']['approach']['bins']
     for k in (12, 13):                                                               # a 60 ft stand 120-140 m out
         stand[k] = {'groundFt': 2200.0, 'topFt': 2260.0, 'tallestFt': 60.0}
-    drawn = figures.clearance(page.compile_page(source(found, overrides=choice), book=BOOK)['clearance'])
+    model = page.compile_page(source(found, overrides=choice), book=BOOK)
+    _shown, sx, _sy = scale(model['clearance']['approach'])
+    drawn = figures.clearance(model['clearance'])
     shade = re.search(f'<polygon points="([^"]+)" fill="{figures.TREE_FILL}"/>', drawn).group(1).split()
     assert [round(float(xy.split(',')[0]), 1) for xy in shade] == [round(sx(m), 1) for m in (125.0, 135.0, 135.0, 125.0)]
-    assert [round(float(xy.split(',')[1]), 1) for xy in shade] == [round(sy(h), 1) for h in (2260.0, 2260.0, 2200.0, 2200.0)]
 
 
 def test_the_clearance_box_reaches_a_little_past_the_descent(snapshot):
@@ -588,11 +605,12 @@ def test_the_clearance_box_reaches_a_little_past_the_descent(snapshot):
     assert marks and all(float(xy.split(',')[0]) <= 512 - 4 - 36.0 + 7 for xy in marks)
     # A descent past the lane: the path as far as the box goes, no helicopter and no measures.
     found = lidar(snapshot)
-    choice = typed_over(found, 1.5)
-    drawn = figures.clearance(page.compile_page(source(found, overrides=choice), book=BOOK)['clearance'])
+    choice = typed_over(found, 0.5)
+    clearance = page.compile_page(source(found, overrides=choice), book=BOOK)['clearance']
+    drawn = figures.clearance(clearance)
     assert 'scale(-1.15' not in drawn and '>AGL</text>' not in drawn
     assert not re.search(r'text-anchor="middle">[0-9,]+ M</text>', drawn)
-    assert 'DESCEND FROM 100′ AHO PAST 1,000 M' in drawn
+    assert clearance['approach']['climb'] == 'DESCEND 50′ OVER TREES PAST 1,000 M'
     x1, y1 = (float(v) for v in re.search(r'<line x1="([-0-9.]+)" y1="([-0-9.]+)"', drawn).groups())
     assert abs(x1 - (512 - 4 - 36.0)) < 0.1                                           # the path cut at the box's end, 200 m out
 
