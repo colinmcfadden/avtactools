@@ -1,3 +1,9 @@
+## [1.11.2](https://github.com/colinmcfadden/avtactools/compare/v1.11.1...v1.11.2) (2026-12-05)
+
+### Bug Fixes
+
+* **frontend:** keep the lz card's capture area where it is dragged ([ef54616](https://github.com/colinmcfadden/avtactools/commit/ef54616fd71e061fd244d42bc611ce48f88b01ab))
+
 ## [1.11.1](https://github.com/colinmcfadden/avtactools/compare/v1.11.0...v1.11.1) (2026-11-23)
 
 ### Bug Fixes
