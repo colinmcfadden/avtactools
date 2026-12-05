@@ -1079,7 +1079,10 @@ simplifying can fold them, so rings are split and re-checked).
 - **A Leaflet marker given a new icon during its own drag stops being dragged, and nobody is told.** `setIcon` runs `_initInteraction`, which takes the drag handler's listeners
   off and then disables it, so the drag ends with no `dragend`. A backstop's arrow is a few pixels longer further north, so its grip, an icon sized to the arrow, was made again part way
   through a move: the arrow stopped there and nothing was saved, while every test of the arithmetic passed. An icon that depends on what is being dragged is held until the drag ends
-  (`Backstop.jsx`, `live.grip`; `Backstop.test.jsx` drives the drag). Only a real drag on the map showed it.
+  (`Backstop.jsx`, `live.grip`; `Backstop.test.jsx` drives the drag). Only a real drag on the map showed it. The LZ card's capture area had the same fault more widely:
+  its handles' icons, positions and handlers were made on every render, so anything that drew the map again while a handle was held (a new icon is a new `setIcon`) lost
+  the move and the box went back where it was (the owner, 2026-12-05). `ExportBox.jsx` makes its icons once and keeps the rest the same objects while the area is the same,
+  and `ExportBox.test.jsx` drags it with the map drawn again part way. react-leaflet passes a prop on whenever it is another object, so what a held marker is given must be.
 - **A child's z-index counts only inside its parent's stacking context.** The phone's Capture and Export were `position: fixed; z-index: 9999`
   inside the map's tool rail (`z-index: 1000`), so the bottom sheet (1050) covered them at every height and nobody could export an LZ card
   from a phone. What floats on the phone's map goes in `.shell-map`, positioned from its edges (as the Layers button is): the map ends where
