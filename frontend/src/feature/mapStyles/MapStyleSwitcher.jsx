@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MAP_STYLES, getMapStyle, previewTileUrl } from "./mapStyles";
 import { VFR_STYLE_ID, chartPreviewUrl } from "../vfrCharts/vfrCharts";
+import { DEFAULT_TICK_INTERVAL, intervalText, TICK_INTERVALS } from "../routeTicks/routeTicks";
 import "./MapStyleSwitcher.css";
 
 /**
@@ -10,8 +11,9 @@ import "./MapStyleSwitcher.css";
  *
  * Below the tiles, the MGRS grid's switch (when setShowMgrsGrid is given). The
  * grid goes over any base map, and while it is on the collapsed button says so,
- * so lines on the map are never a mystery. Then the route doghouses' switch (when setShowRouteDoghouses is given), and
- * under that, a switch for each map overlay open.
+ * so lines on the map are never a mystery. Then the route doghouses' switch (when setShowRouteDoghouses is given), the
+ * route ticks' switch and, while they are on, their interval (when setShowRouteTicks is given), and under that, a switch
+ * for each map overlay open.
  */
 const MapStyleSwitcher = ({
   mapStyle,
@@ -20,6 +22,10 @@ const MapStyleSwitcher = ({
   setShowMgrsGrid,
   showRouteDoghouses = true,
   setShowRouteDoghouses,
+  showRouteTicks = true,
+  setShowRouteTicks,
+  routeTickInterval = DEFAULT_TICK_INTERVAL,
+  setRouteTickInterval,
   vfrCharts,
   overlays = [],
   onToggleOverlay,
@@ -110,6 +116,37 @@ const MapStyleSwitcher = ({
               </span>
               <span className="map-layer-switch__track" aria-hidden="true" />
             </button>
+          )}
+          {setShowRouteTicks && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showRouteTicks}
+              className="map-layer-switch"
+              title="A tick on the routes shown at each interval of flight, from the route's plan, with the time it is reached"
+              onClick={() => setShowRouteTicks(!showRouteTicks)}
+            >
+              <span className="map-layer-switch__label">Route ticks</span>
+              <span className="map-layer-switch__state" aria-hidden="true">
+                {showRouteTicks ? "On" : "Off"}
+              </span>
+              <span className="map-layer-switch__track" aria-hidden="true" />
+            </button>
+          )}
+          {setShowRouteTicks && showRouteTicks && setRouteTickInterval && (
+            <div className="map-layer-switch-intervals" role="group" aria-label="Route tick interval">
+              {TICK_INTERVALS.map((seconds) => (
+                <button
+                  key={seconds}
+                  type="button"
+                  aria-pressed={seconds === routeTickInterval}
+                  className="map-layer-switch-interval"
+                  onClick={() => setRouteTickInterval(seconds)}
+                >
+                  {intervalText(seconds)}
+                </button>
+              ))}
+            </div>
           )}
           {overlays.length > 0 && (
             <div className="map-layer-overlays" role="group" aria-label="Map overlays">

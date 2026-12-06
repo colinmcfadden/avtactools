@@ -186,6 +186,18 @@ Each doghouse is turned to its leg, so it reads upright when the map is turned t
 
 ![Route doghouses in an exported overlay](images/39-route-doghouses.jpg)
 
+### Tick marks along a route
+
+Along every route on the map there is a tick mark at each interval of flight, every 30 seconds unless you choose another, with the time the aircraft should be there, so a crew flying without GPS knows where it should be at a time on the clock and can tie that to the ground under it. The times are the route's plan, the same as the route panel's: each leg flown at its planned ground speed, from its airspeed and wind, along the line as it is drawn, shaping points included. So the ticks fall at equal times, not equal distances: they close up on a slow leg or into the wind.
+
+- **With a clock on the route** (a point holding the time, such as the TOT), each tick is on a round time of that clock (`14:32:00`, `14:32:30`) and says it. The clock is written as you typed it, with no Z or L.
+- **Without a clock**, each tick says the time since the first point (`+05:30`), as a stopwatch started at the SP would.
+- Ticks count from the first point without a break, and stop at a leg the plan cannot time (a wind its airspeed cannot fly into).
+
+A tick is a short black bar across the line, with its time on the left of the way flown (the doghouses are on the right), turned to the line so it reads upright when the map is turned track-up. As you zoom out the labels thin first, then the ticks, to round steps (every minute, five minutes, ten…), so they never run together. Turn them off and on, and choose the interval (15 s, 30 s, 1 min, 2 min or 5 min), with **Route ticks** in **Layers**; your browser remembers both, and they are not saved with the route. They go into a mission overlay as they are drawn. The Android app does not draw them yet.
+
+![Route ticks, and their switch and interval in Layers](images/43-route-ticks.jpg)
+
 ### Arranging routes: sets, moving, combining and colours
 
 | A route's menu | Its colours |
