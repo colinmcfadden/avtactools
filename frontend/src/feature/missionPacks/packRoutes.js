@@ -36,6 +36,13 @@ export const sharedRouteData = (data) => {
   return copy;
 };
 
+/** What Close here is called on a pack's route set with nothing in it, which it takes out of the pack (usePackWorkspace's closeItem). */
+export const CLOSING_EMPTY = "Close and remove from pack";
+
+/** Whether a route set's data holds nothing: no route, FLOT or phase line. */
+export const holdsNothing = (doc) =>
+  !(doc?.routes?.length > 0) && !(doc?.flots?.length > 0) && !(doc?.phaseLines?.length > 0);
+
 /** The routes of a pack item as the sketch keeps them, in the set `setId`. */
 export const routesFromItem = (item, setId) =>
   (Array.isArray(item?.data?.routes) ? item.data.routes : [])

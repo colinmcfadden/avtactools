@@ -793,6 +793,7 @@ function App() {
       loadSketchRoutes,
       replaceRouteSet,
       removeRouteSet,
+      moveSketchRoute,
     },
     points: { pointSets: localPoints.pointSets, setPointSets: localPoints.setPointSets },
     threats: {
@@ -1073,8 +1074,13 @@ function App() {
       toSetId = setIdOfRouteSet(to);
       toName = routePanelState(to.key).name;
     }
-    moveSketchRoute(routeId, toSetId, setIdOfRouteSet(from));
-    toast({ message: `Moved ${route.name} to ${toName}.` });
+    // In a pack, a set its last route leaves goes from the pack (usePackRoutes.moveRoute).
+    const moved = from.pack
+      ? packs.packRoutes.moveRoute(routeId, from.key, packLocalRef(toSetId)?.item)
+      : (moveSketchRoute(routeId, toSetId, setIdOfRouteSet(from)), { emptied: false });
+    if (!moved) return;
+    const left = moved.emptied ? ` ${routePanelState(from.key).name} had nothing else in it, so it left the pack.` : "";
+    toast({ message: `Moved ${route.name} to ${toName}.${left}` });
   };
 
   const combineRoutesOfSet = (set, firstId, secondId) => {
@@ -2515,7 +2521,7 @@ function App() {
                       newSet: askNewRouteSet,
                       moveRoute: moveRouteToSet,
                       combineRoutes: combineRoutesOfSet,
-                      recolor: (set, id, color) => (set.kind === "mission" ? setRouteColor(id, color) : setSketchRouteColor(id, color)),
+                      recolor: (set, id, color) => (set.kind === "mission" ? setRouteColor(id, color) : setSketchRouteColor(id, color, setIdOfRouteSet(set))),
                     }
                   : {}),
                 addToPack:
@@ -2524,8 +2530,9 @@ function App() {
                 share: (route) => setForeFlightShare({ route }),
                 // Every route of the set, hidden on the map or not; its FLOTs are in no export.
                 shareSet: (set, name) => setForeFlightShare({ set: { name, routes: set.routes } }),
-                toggleVisibility: (set, id) => (set.kind === "mission" ? toggleRouteVisibility(id) : toggleSketchVisibility(id)),
-                removeRoute: (set, id) => (set.kind === "mission" ? removeRoute(id) : removeSketchRoute(id)),
+                // A route is the set's: another set may hold a route of the same id (a pack with a record copied in twice).
+                toggleVisibility: (set, id) => (set.kind === "mission" ? toggleRouteVisibility(id) : toggleSketchVisibility(id, setIdOfRouteSet(set))),
+                removeRoute: (set, id) => (set.kind === "mission" ? removeRoute(id) : removeSketchRoute(id, setIdOfRouteSet(set))),
                 flipFlot: flotTools.flipFlot,
                 removeFlot: flotTools.deleteFlot,
                 renamePhaseLine: askPhaseLineName,

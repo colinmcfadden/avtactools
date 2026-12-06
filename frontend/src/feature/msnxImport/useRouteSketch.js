@@ -63,16 +63,21 @@ export const isOpenedSetId = (setId) => String(setId ?? "").startsWith(`${OPENED
  * is there from the moment it is made until it is closed, routes or no routes, so that it can be made
  * first and filled after (sketched into, or routes moved to it).
  */
+/** The reducer's key of the set `setId` (null: this session's own sketches; undefined: not said). */
+const keyOfSet = (setId) => (setId === undefined ? undefined : setId ?? SKETCHES);
+
 export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
   const [isSketching, setIsSketching] = useState(false);
   const [draftPoints, setDraftPoints] = useState([]);
   const [madeSets, setMadeSets] = useState([]);
   const [{ routes: sketchedRoutes, history: sketchHistory }, dispatch] = useReducer(routeSketchReducer, INITIAL_SKETCH_STATE);
-  // One thing a person did to one route: `op` is route -> route, and a typed field's keystrokes share `key`.
-  const editRoute = useCallback((routeId, label, op, key = null) => {
+  // One thing a person did to one route: `op` is route -> route, and a typed field's keystrokes share `key`. `setId` is the
+  // set the route is in (null: this session's own), where two sets hold a route of one id; left out, the first of that id.
+  const editRoute = useCallback((routeId, label, op, key = null, setId = undefined) => {
     dispatch({
       type: "edit",
       routeId,
+      setKey: keyOfSet(setId),
       update: (routes) => routes.map((route) => (route.id === routeId ? op(route) : route)),
       step: { seq: nextStepSeq(), label, key },
     });
@@ -174,8 +179,8 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
   // `chartElevationFt` is set when a drag snaps onto a local point (its charted
   // elevation) and cleared (undefined) on any normal drag, so the point reverts
   // to the DEM elevation when moved off a known point.
-  const updateSketchPointPosition = useCallback((routeId, pointId, lat, lon, chartElevationFt) => {
-    editRoute(routeId, "Move point", (route) => movePoint(route, pointId, lat, lon, chartElevationFt));
+  const updateSketchPointPosition = useCallback((routeId, pointId, lat, lon, chartElevationFt, setId = undefined) => {
+    editRoute(routeId, "Move point", (route) => movePoint(route, pointId, lat, lon, chartElevationFt), null, setId);
   }, [editRoute]);
 
   /** A point on the line. With a `designation` it is a named point; without, one that only bends the line. */
@@ -310,22 +315,24 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
     return elevations;
   };
 
-  const removeSketchRoute = (routeId) => {
+  /** Deletes a route from its set (`setId`, where two sets hold a route of one id). */
+  const removeSketchRoute = (routeId, setId = undefined) => {
     dispatch({
       type: "edit",
       routeId,
+      setKey: keyOfSet(setId),
       update: (routes) => routes.filter((route) => route.id !== routeId),
       step: { seq: nextStepSeq(), label: "Delete route" },
     });
   };
 
-  const toggleSketchVisibility = (routeId) => {
-    dispatch({ type: "visible", routeId });
+  const toggleSketchVisibility = (routeId, setId = undefined) => {
+    dispatch({ type: "visible", routeId, setKey: keyOfSet(setId) });
   };
 
   /** One of the route colours (routeSetOps.js); anything else changes nothing. */
-  const setSketchRouteColor = (routeId, color) => {
-    editRoute(routeId, "Change route colour", (route) => withRouteColor(route, color));
+  const setSketchRouteColor = (routeId, color, setId = undefined) => {
+    editRoute(routeId, "Change route colour", (route) => withRouteColor(route, color), null, setId);
   };
 
   /**
@@ -364,6 +371,8 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
       routeId,
       fromKey: fromSetId === undefined ? undefined : fromSetId ?? SKETCHES,
       toKey: toSetId ?? SKETCHES,
+      // Taken only where the set it goes to holds a route of its id already. Made here: a reducer runs twice under StrictMode.
+      newId: generateId("sketch"),
       step: { seq: nextStepSeq(), label: "Move route" },
     });
   };

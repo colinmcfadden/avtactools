@@ -683,6 +683,45 @@ def _threats_of_copy(data, item_uuid):
     return {**data, 'threats': [own(threat) for threat in data['threats']]}
 
 
+def _routes_of_copy(pack, data, item_uuid, current=None):
+    """A route set as a copy of it is kept in a pack: no route of it shares its id with a route of another of the pack's route
+    sets, nor with another of its own. Every client finds a route by its id across all the sets open at once, so a route of one id
+    in two sets was moved, deleted and drawn as one (DEC DRILL, 2026-12-04: one Library set copied in beside the records its routes
+    came from). A route that would share one takes ``<id>~<the item's own letters>``, kept to one ``~`` however often it is copied
+    on; one the copy already has keeps the id it has there (``current``, an update from the original), so an update lands on it."""
+    if not isinstance(data, dict) or not isinstance(data.get('routes'), list):
+        return data
+    taken = set()
+    others = MissionPackItem.query.filter(MissionPackItem.pack_id == pack.id, MissionPackItem.kind == 'route',
+                                          MissionPackItem.deleted_at.is_(None), MissionPackItem.uuid != item_uuid)
+    for other in others:
+        routes = other.data.get('routes') if isinstance(other.data, dict) else None
+        if isinstance(routes, list):
+            taken.update(route['id'] for route in routes if isinstance(route, dict) and isinstance(route.get('id'), str))
+    had = {}
+    kept = current.get('routes') if isinstance(current, dict) else None
+    for route in kept if isinstance(kept, list) else []:
+        if isinstance(route, dict) and isinstance(route.get('id'), str):
+            had.setdefault(route['id'].split('~', 1)[0], route['id'])
+    tag = re.sub(r'[^A-Za-z0-9]', '', item_uuid[3:] if item_uuid.startswith('rt-') else item_uuid)[-12:] or 'copy'
+
+    def own(route):
+        if not isinstance(route, dict) or not isinstance(route.get('id'), str):
+            return route
+        was = route['id']
+        base = was.split('~', 1)[0]
+        tried = [had.get(base), was, base, f'{base}~{tag}']
+        made = next((candidate for candidate in tried if candidate and candidate not in taken), None)
+        n = 2
+        while made is None:
+            made = f'{base}~{tag}{n}' if f'{base}~{tag}{n}' not in taken else None
+            n += 1
+        taken.add(made)
+        return route if made == was else {**route, 'id': made}
+
+    return {**data, 'routes': [own(route) for route in data['routes']]}
+
+
 def _library_data(kind, record):
     if kind == 'lz':
         return record.lz_data
@@ -781,6 +820,8 @@ def _copy_in(pack, me, kind, source, item_uuid, body):
         f'{packs.actor_name(me)} added "{name}" (copied from their library).'
     if kind == 'threatset':
         data = _threats_of_copy(data, item_uuid)
+    if kind == 'route':
+        data = _routes_of_copy(pack, data, item_uuid)
     item, event = _add_item(pack, me, item_uuid, kind, name, copy.deepcopy(data), summary,
                             source={'kind': kind, 'uuid': record.client_uuid, 'revision': record.revision})
     db.session.commit()
@@ -848,6 +889,8 @@ def _update_from_original(pack, me, item_uuid):
     data = _library_data(item.source_kind, original)
     if item.source_kind == 'threatset':
         data = _threats_of_copy(data, item.uuid)
+    if item.source_kind == 'route':
+        data = _routes_of_copy(pack, data, item.uuid, current=item.data)
     if _too_large(data):
         return _error('The original is larger than 5 MB.', 413, 'item_too_large')
     if item.kind == 'document':

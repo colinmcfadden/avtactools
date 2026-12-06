@@ -948,6 +948,86 @@ def copied(data, item):
     return {**data, 'threats': [{**threat, 'id': f'{item}.{threat["id"]}'} for threat in data['threats']]}
 
 
+def _route(rid, name):
+    return {'id': rid, 'name': name, 'color': '#FF453A', 'points': [{'id': f'{rid}-1', 'lat': 34.5, 'lon': -84.1, 'name': '.SP'},
+                                                               {'id': f'{rid}-2', 'lat': 34.6, 'lon': -84.2, 'name': '.RP'}]}
+
+
+COMIT = _route('sketch-1-comit', 'COMIT')
+MOON = _route('sketch-2-moon', 'MOON')
+
+
+class RouteSetCopyTests(PackCase):
+    """A route set copied in never brings a route of an id another of the pack's route sets holds: every client finds a route by
+    its id across the sets open at once, so two of one id were moved, deleted and drawn as one (DEC DRILL, 2026-12-04, where
+    one Library set and the records its routes came from were all copied in)."""
+
+    def setUp(self):
+        super().setUp()
+        self.uuid = self.new_pack()['uuid']
+
+    def record(self, name, routes):
+        import json
+        return self.ok(self.call(self.colin, 'post', '/api/routes', content_type='multipart/form-data', data={
+            'name': name, 'kind': 'sketch', 'route_data': json.dumps({'version': 1, 'routes': routes})}), 201)
+
+    def copy_in(self, record, item):
+        return self.ok(self.call(self.colin, 'post', f'/api/packs/{self.uuid}/items',
+                                 json={'source': {'kind': 'route', 'id': record['id']}, 'item': item}), 201)['item']
+
+    def ids(self, item):
+        return [route['id'] for route in self.item(self.pack(self.uuid), item)['data']['routes']]
+
+    def test_the_first_copy_keeps_its_ids(self):
+        self.copy_in(self.record('CHALK 4', [COMIT]), 'rt-chalk')
+        self.assertEqual(self.ids('rt-chalk'), [COMIT['id']])
+        self.assertEqual(self.item(self.pack(self.uuid), 'rt-chalk')['data']['routes'][0], COMIT)
+
+    def test_a_route_another_set_holds_comes_in_under_an_id_of_its_own_and_is_otherwise_the_same(self):
+        self.copy_in(self.record('CHALK 4', [COMIT]), 'rt-chalk')
+        self.copy_in(self.record('DEC DRILL EXFILL', [COMIT, MOON]), 'rt-exfill-1234')
+        comit, moon = self.item(self.pack(self.uuid), 'rt-exfill-1234')['data']['routes']
+        self.assertEqual((comit['id'], moon['id']), ('sketch-1-comit~exfill1234', MOON['id']))
+        self.assertEqual({**comit, 'id': COMIT['id']}, COMIT)
+
+    def test_two_copies_of_one_set_share_no_route(self):
+        record = self.record('DEC DRILL EXFILL', [COMIT, MOON])
+        self.copy_in(record, 'rt-1')
+        self.copy_in(record, 'rt-2')
+        self.assertFalse(set(self.ids('rt-1')) & set(self.ids('rt-2')))
+
+    def test_a_removed_set_holds_nothing(self):
+        record = self.record('DEC DRILL EXFILL', [COMIT, MOON])
+        self.copy_in(record, 'rt-1')
+        self.ok(self.send(self.uuid, self.op('item.delete', 'rt-1')))
+        self.copy_in(record, 'rt-2')
+        self.assertEqual(self.ids('rt-2'), [COMIT['id'], MOON['id']])
+
+    def test_an_update_from_the_original_lands_on_the_ids_the_copy_has(self):
+        import json
+        self.copy_in(self.record('CHALK 4', [COMIT]), 'rt-chalk')
+        exfill = self.record('DEC DRILL EXFILL', [COMIT, MOON])
+        self.copy_in(exfill, 'rt-exfill')
+        before = self.ids('rt-exfill')
+        changed = {'version': 1, 'routes': [{**COMIT, 'name': 'COMIT 2'}, MOON]}
+        self.ok(self.call(self.colin, 'put', f'/api/routes/{exfill["id"]}', content_type='multipart/form-data',
+                          data={'route_data': json.dumps(changed)}))
+        self.ok(self.call(self.colin, 'post', f'/api/packs/{self.uuid}/items/rt-exfill/update-from-original'))
+        self.assertEqual(self.ids('rt-exfill'), before)
+        self.assertEqual(self.item(self.pack(self.uuid), 'rt-exfill')['data']['routes'][0]['name'], 'COMIT 2')
+
+    def test_a_copy_of_a_copy_does_not_grow_its_ids(self):
+        self.copy_in(self.record('CHALK 4', [COMIT]), 'rt-chalk')
+        self.copy_in(self.record('DEC DRILL EXFILL', [COMIT]), 'rt-exfill')
+        saved = self.ok(self.call(self.colin, 'post', f'/api/packs/{self.uuid}/items/rt-exfill/library', json={'name': 'BACK'}), 201)
+        again = self.copy_in({'id': saved['id']}, 'rt-again')
+        self.assertEqual([route['id'] for route in again['data']['routes']], ['sketch-1-comit~again'])
+
+    def test_a_set_that_holds_one_route_twice_comes_in_with_two(self):
+        self.copy_in(self.record('TWICE', [COMIT, COMIT]), 'rt-twice')
+        self.assertEqual(self.ids('rt-twice'), [COMIT['id'], 'sketch-1-comit~twice'])
+
+
 class ThreatSetItemTests(PackCase):
     """A set of threats in a pack is an item like any, copied in from the Library and back out, every member editing it."""
 

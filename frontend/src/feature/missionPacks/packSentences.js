@@ -66,6 +66,12 @@ export const copySummary = (actor, kind, recordName) =>
 /** The history's sentence for an item updated from the original in the library of whoever copied it in. */
 export const updateFromOriginalSummary = (actor, name) => `${actor || "Someone"} updated "${name}" from their library.`;
 
+/**
+ * The history's sentence for a route set taken out of the pack because nothing was left in it: its last route moved to another
+ * set, or it was closed with nothing in it (the owner, 2026-12-06).
+ */
+export const emptySetSummary = (actor, name) => `${actor || "Someone"} removed the empty route set "${name}".`;
+
 /** The operation that removes an item, with its sentence for the history. Pass it to useMissionPack's edit(). */
 export const deleteItemOp = ({ uuid, name, actor }) => ({
   type: "item.delete",
@@ -75,3 +81,10 @@ export const deleteItemOp = ({ uuid, name, actor }) => ({
 
 /** The name a kept version of an item is saved under: whose edits they were is clear from it. */
 export const myEditsName = (name) => `${name} (my edits)`.slice(0, 100);
+
+/** The operation that removes a route set left with nothing in it, with its sentence. */
+export const emptySetOp = ({ uuid, name, actor }) => ({
+  type: "item.delete",
+  item: uuid,
+  summary: emptySetSummary(actor, name),
+});

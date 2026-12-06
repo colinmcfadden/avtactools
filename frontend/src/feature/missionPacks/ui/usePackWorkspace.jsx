@@ -295,6 +295,7 @@ export const usePackWorkspace = ({
     loadSketchRoutes: sketch.loadSketchRoutes,
     replaceRouteSet: sketch.replaceRouteSet,
     removeRouteSet: sketch.removeRouteSet,
+    moveSketchRoute: sketch.moveSketchRoute,
     onGone: reportGone,
     onRefused: reportRefused,
   });
@@ -540,16 +541,20 @@ export const usePackWorkspace = ({
     [packLz, packRoutes, packPoints, packThreats, dock, documents, documentTarget],
   );
 
+  // Close here takes an item off this person's map and leaves it in the pack, but for a route set with nothing in it, which
+  // leaves the pack (the owner's call of 2026-12-06: an empty set is nobody's work).
   const closeItem = useCallback(
     (item) => {
       closedHere.current.add(item.uuid);
       if (item.kind === "lz") lz.removeDiagram(packDiagramId(open, item.uuid));
-      else if (item.kind === "route") packRoutes.closeItem(item.uuid);
+      else if (item.kind === "route") {
+        if (readOnly || !packRoutes.isEmpty(item.uuid) || !packRoutes.removeEmpty(item.uuid)) packRoutes.closeItem(item.uuid);
+      }
       else if (item.kind === "threatset") packThreats.closeItem(item.uuid);
       else if (item.kind === "pointset") packPoints.closeItem(item.uuid);
       else if (item.kind === "document" && documents?.viewing?.key === packDocumentKey(open, item.uuid)) documents.close();
     },
-    [lz, open, packRoutes, packPoints, packThreats, documents],
+    [lz, open, readOnly, packRoutes, packPoints, packThreats, documents],
   );
 
   // A document being read follows the pack: a new version (item.replace) opens again on it, and one removed, or of a pack no longer

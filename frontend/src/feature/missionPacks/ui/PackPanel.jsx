@@ -9,6 +9,7 @@ import * as packApi from "../packApi";
 import { historyLines } from "../packHistory";
 import { documentDetail } from "../../documents/documentWords";
 import { changedSince } from "../usePackSeen";
+import { CLOSING_EMPTY, holdsNothing } from "../packRoutes";
 import "./packs.css";
 
 /*
@@ -96,7 +97,14 @@ const ItemRow = ({ item, isOpen, isNew, editing, readOnly, canEdit, onOpen, acti
       <MoreMenu
         label={`More actions for ${item.name}`}
         items={[
-          { icon: isOpen ? "x" : "eye", title: isOpen ? "Close here" : "Open", text: isOpen ? "It stays in the pack" : undefined, onSelect: () => (isOpen ? actions.close(item) : onOpen(item)), hidden: item.kind === "lz" && isOpen },
+          {
+            icon: isOpen ? "x" : "eye",
+            // A route set with nothing in it leaves the pack when it is closed (usePackWorkspace's closeItem), and says so.
+            title: !isOpen ? "Open" : item.kind === "route" && !readOnly && canEdit && holdsNothing(item.data) ? CLOSING_EMPTY : "Close here",
+            text: isOpen ? "It stays in the pack" : undefined,
+            onSelect: () => (isOpen ? actions.close(item) : onOpen(item)),
+            hidden: item.kind === "lz" && isOpen,
+          },
           { icon: "pencil", title: "Rename", onSelect: () => actions.rename(item), hidden: readOnly || !canEdit },
           { icon: "upload", title: "New version…", onSelect: () => actions.newVersion?.(item), hidden: !document || readOnly || !canEdit || !actions.newVersion, disabled: item.pendingCreate },
           { icon: "download", title: "Download PDF", onSelect: () => actions.download?.(item), hidden: !document || !actions.download, disabled: item.pendingCreate },
