@@ -648,6 +648,14 @@ fun MapHome(
     // What the LZ/PZ panel says once it has happened (an LZ/PZ named), in the same toasts.
     LaunchedEffect(diagrams) { diagrams.notices.collect { toast(it, LibraryTab.LZ) } }
     LaunchedEffect(routesModel) { routesModel.notices.collect { toast(it, LibraryTab.ROUTES) } }
+    // A mission opened with altitudes below the ground: named, with the action that raises them (TerrainClearance).
+    LaunchedEffect(routesModel) {
+        routesModel.raiseOffers.collect { offer ->
+            if (snackbars.showSnackbar(offer.words, actionLabel = offer.label, withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                routesModel.raiseMission(offer.setId)
+            }
+        }
+    }
     LaunchedEffect(threatsModel) { threatsModel.notices.collect { toast(it, LibraryTab.THREATS) } }
     LaunchedEffect(home) { home.notices.collect { snackbars.showSnackbar(it, withDismissAction = true) } }
     // A page inside the LZ/PZ panel (an LZ/PZ's plan, every LZ/PZ, the aircraft): Back goes back up it, as its arrow does.
