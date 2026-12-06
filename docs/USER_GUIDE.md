@@ -170,6 +170,10 @@ Routes are listed in the dock's **Routes** panel, one card per *route set*: the 
 - **Save** — the first time, asks for a name; after that it saves without asking. The card says *Not saved yet*, *Unsaved changes* or *Saved · 14:02*.
 - **Export .msnx** — sketched routes export as a new mission file; an imported file re-exports with your edits. Tick **Include threats as a .ths file** to get the threats beside it.
 - On each route: the **arrow** opens its plan (date, temperature, fuel flow, and the altitude, speed and wind *to* each point; **Get winds** and **Get elevations** fill them in), the **paper plane** sends it to ForeFlight, the **eye** hides it, and **⋯** removes it.
+- **An MSL altitude below the ground is raised.** When you set a point's altitude in MSL and it is under the ground at that point, EZ/PZ raises it to 100 ft above the ground (rounded up to the next 10 ft) and tells you the point, the ground and the new altitude; **Undo** puts back what you typed. If the ground there isn't known yet, it is fetched first. A mission that opens with points below the ground names them, with **Raise them** to fix them all at once, and an export with any still below the ground names them too. AMPS has trouble with a point planned under its terrain.
+
+  ![An MSL altitude below the ground, raised](images/43-msl-below-ground.jpg)
+
 - The **coloured dot** beside a route's name changes its colour.
 - **⋯** on a route also has **Combine with…** and **Move to another set…** (below).
 - Beside the set's name: the **pencil** renames it, and the **paper plane** sends the whole set to ForeFlight (below).
