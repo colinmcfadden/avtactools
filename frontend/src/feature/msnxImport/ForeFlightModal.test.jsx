@@ -31,6 +31,9 @@ const MULTI = { name: "260818 Multi", routes: [ARIEL, BEEMIN] };
 
 const SHARE_URL = "http://api.test/r/tok";
 
+// What a whole set's link is made of: a GPX file for each route, and every route in one file as an extra.
+const setShare = (name, routes) => ({ name, gpx: buildSetGpxXml(routes), routes: routes.map((r) => ({ name: r.name, gpx: buildGpxXml(r) })) });
+
 /** What the QR code on the screen says. */
 const qrText = () => QRCode.toCanvas.mock.calls.at(-1)?.[1];
 const tooLargeForTheDirectLink = () =>
@@ -94,39 +97,48 @@ describe("the export screen of a route", () => {
 });
 
 describe("the export screen of a whole route set", () => {
-  it("is the same screen, named for the set, and sends every route as one GPX file", async () => {
+  // ForeFlight joins the routes of one GPX into one flight plan, a straight line from each route's end to the next
+  // route's start (the owner's, 2026-12-06), so a set goes to it as a file for each route.
+  it("is the same screen, named for the set, and sends each route as a GPX file of its own", async () => {
     render(<ForeFlightModal set={MULTI} onClose={() => {}} />);
     const dialog = screen.getByRole("dialog", { name: "Send to ForeFlight — 260818 Multi" });
-    await screen.findByText(/it opens a page to download all 2 routes as one GPX file/);
+    await screen.findByText(/it opens a page with a GPX file for each of the 2 routes/);
 
     // The QR code is the download link: ForeFlight's own link holds one route.
     expect(api.post).toHaveBeenCalledTimes(1);
     const [url, body] = api.post.mock.calls[0];
     expect(url).toBe("/route-share");
     // No flight plan: a .fpl holds one route.
-    expect(Object.keys(body)).toEqual(["name", "gpx"]);
-    expect(body).toEqual({ name: "260818 Multi", gpx: buildSetGpxXml([ARIEL, BEEMIN]) });
-    // A route hidden on the map is in it like any other.
-    expect(body.gpx).toContain("<name>BEEMIN</name>");
+    expect(Object.keys(body)).toEqual(["name", "gpx", "routes"]);
+    expect(body).toEqual(setShare("260818 Multi", [ARIEL, BEEMIN]));
+    // Each route's file is that route's alone, a hidden one too.
+    expect(body.routes.map((r) => r.gpx.match(/<rte>/g).length)).toEqual([1, 1]);
+    expect(body.routes[1].gpx).toContain("<name>BEEMIN</name>");
     expect(qrText()).toBe(SHARE_URL);
     expect(QRCode.toCanvas.mock.calls.every((call) => !call[1].startsWith("foreflightmobile://"))).toBe(true);
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Download GPX · 2 routes" }));
+    expect(within(dialog).getByText("A file for each route (import into ForeFlight)")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download GPX · ARIEL" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download GPX · BEEMIN" }));
+    expect(downloadGpx.mock.calls).toEqual([[ARIEL], [BEEMIN]]);
+    expect(downloadSetGpx).not.toHaveBeenCalled();
+
+    // Every route in one file is still there, for other apps, and says what ForeFlight makes of it.
+    expect(within(dialog).getByText("Every route in one file (other apps)")).toBeInTheDocument();
+    expect(within(dialog).getByText(/ForeFlight joins the routes of one file into one flight plan, with a straight line from each route's end to the next route's start/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download one GPX · 2 routes" }));
     expect(downloadSetGpx).toHaveBeenCalledWith({ name: "260818 Multi", routes: [ARIEL, BEEMIN] });
-    expect(downloadGpx).not.toHaveBeenCalled();
 
     // What holds one route is not offered for two.
     expect(within(dialog).queryByRole("button", { name: "Download .fpl" })).toBeNull();
     expect(within(dialog).queryByText(/Route text/)).toBeNull();
-    expect(within(dialog).getByText("Route set file (import into ForeFlight)")).toBeInTheDocument();
-    expect(within(dialog).getByText(/All 2 routes are in the one GPX file, hidden on the map or not/)).toBeInTheDocument();
   });
 
   it("offers each of its routes on its own, for what holds one route", async () => {
     render(<ForeFlightModal set={MULTI} onClose={() => {}} />);
     const dialog = screen.getByRole("dialog");
     const picker = within(dialog).getByLabelText("Send");
-    expect([...picker.options].map((option) => option.textContent)).toEqual(["All 2 routes, as one GPX file", "ARIEL only", "BEEMIN only"]);
+    expect([...picker.options].map((option) => option.textContent)).toEqual(["Every route, a GPX file each", "ARIEL only", "BEEMIN only"]);
     await waitFor(() => expect(qrText()).toBe(SHARE_URL));
 
     fireEvent.change(picker, { target: { value: "1" } });
@@ -143,7 +155,7 @@ describe("the export screen of a whole route set", () => {
 
     // Back to the whole set: the link made a moment ago is the one shown, not a second one.
     fireEvent.change(picker, { target: { value: "-1" } });
-    await screen.findByText(/all 2 routes as one GPX file/);
+    await screen.findByText(/a GPX file for each of the 2 routes/);
     expect(qrText()).toBe(SHARE_URL);
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(within(dialog).queryByRole("button", { name: "Download .fpl" })).toBeNull();
@@ -166,20 +178,22 @@ describe("the export screen of a whole route set", () => {
     expect(screen.getByLabelText("Send")).toHaveValue("1");
     rerender(<ForeFlightModal set={other} onClose={() => {}} />);
     expect(screen.getByLabelText("Send")).toHaveValue("-1");
-    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith("/route-share", { name: "OTHER", gpx: buildSetGpxXml([BEEMIN, ARIEL]) }));
-    expect(screen.getByRole("button", { name: "Download GPX · 2 routes" })).toBeInTheDocument();
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith("/route-share", setShare("OTHER", [BEEMIN, ARIEL])));
+    expect(screen.getAllByRole("button", { name: /^Download GPX · / }).map((button) => button.textContent)).toEqual(["Download GPX · BEEMIN", "Download GPX · ARIEL"]);
   });
 
   it.each([
-    [{ response: { status: 401 } }, "A whole set's QR code is a link to its file. Sign in to make one, or use Download GPX below: it is the same file."],
-    [{ response: { status: 413 } }, "This set is too large for a download link. Use Download GPX below."],
-    [new Error("offline"), "A whole set's QR code is a link to its file, and the link could not be made. Use Download GPX below: it is the same file."],
-    [{ response: { status: 403 } }, "A whole set's QR code is a link to its file, and the link could not be made. Use Download GPX below: it is the same file."],
-  ])("says why there is no QR code when the link cannot be made, and still downloads the file", async (failure, words) => {
+    [{ response: { status: 401 } }, "A whole set's QR code is a link to its files. Sign in to make one, or use the downloads below: they are the same files."],
+    [{ response: { status: 413 } }, "This set is too large for a download link. Use the downloads below."],
+    [new Error("offline"), "A whole set's QR code is a link to its files, and the link could not be made. Use the downloads below: they are the same files."],
+    [{ response: { status: 403 } }, "A whole set's QR code is a link to its files, and the link could not be made. Use the downloads below: they are the same files."],
+  ])("says why there is no QR code when the link cannot be made, and still downloads the files", async (failure, words) => {
     api.post.mockRejectedValue(failure);
     render(<ForeFlightModal set={MULTI} onClose={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    fireEvent.click(screen.getByRole("button", { name: "Download GPX · 2 routes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download GPX · BEEMIN" }));
+    expect(downloadGpx).toHaveBeenCalledWith(BEEMIN);
+    fireEvent.click(screen.getByRole("button", { name: "Download one GPX · 2 routes" }));
     expect(downloadSetGpx).toHaveBeenCalledWith({ name: "260818 Multi", routes: [ARIEL, BEEMIN] });
   });
 
@@ -226,12 +240,13 @@ describe("a set with a route too short to send", () => {
   it("leaves it out of the file and the choices, and says which", async () => {
     render(<ForeFlightModal set={{ name: "THREE", routes: [ARIEL, STUB, BEEMIN] }} onClose={() => {}} />);
     expect(screen.getByRole("note")).toHaveTextContent("Left out: STUB. A route needs two points to be sent.");
-    expect([...screen.getByLabelText("Send").options].map((option) => option.textContent)).toEqual(["All 2 routes, as one GPX file", "ARIEL only", "BEEMIN only"]);
+    expect([...screen.getByLabelText("Send").options].map((option) => option.textContent)).toEqual(["Every route, a GPX file each", "ARIEL only", "BEEMIN only"]);
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
-    const { gpx } = api.post.mock.calls[0][1];
-    expect(gpx).toBe(buildSetGpxXml([ARIEL, BEEMIN]));
-    expect(gpx).not.toContain("STUB");
-    fireEvent.click(screen.getByRole("button", { name: "Download GPX · 2 routes" }));
+    const body = api.post.mock.calls[0][1];
+    expect(body).toEqual(setShare("THREE", [ARIEL, BEEMIN]));
+    expect(JSON.stringify(body)).not.toContain("STUB");
+    expect(screen.queryByRole("button", { name: "Download GPX · STUB" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Download one GPX · 2 routes" }));
     expect(downloadSetGpx).toHaveBeenCalledWith({ name: "THREE", routes: [ARIEL, BEEMIN] });
   });
 
@@ -260,12 +275,16 @@ describe("names that XML would read as markup", () => {
     const set = { name: 'OP "A&B" <1>', routes: [amp, tag] };
     render(<ForeFlightModal set={set} onClose={() => {}} />);
     expect(screen.getByRole("dialog", { name: 'Send to ForeFlight — OP "A&B" <1>' })).toBeInTheDocument();
-    expect([...screen.getByLabelText("Send").options].map((option) => option.textContent)).toEqual(["All 2 routes, as one GPX file", 'A&B <C> "D" only', "</rte><rte> only"]);
+    expect([...screen.getByLabelText("Send").options].map((option) => option.textContent)).toEqual(["Every route, a GPX file each", 'A&B <C> "D" only', "</rte><rte> only"]);
+    expect(screen.getByRole("button", { name: 'Download GPX · A&B <C> "D"' })).toBeInTheDocument();
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     const body = api.post.mock.calls[0][1];
     expect(body.name).toBe('OP "A&B" <1>');
     expect(body.gpx).toContain('<name>A&amp;B &lt;C&gt; "D"</name>');
     expect(body.gpx).toContain("<name>&lt;/RTE&gt;&lt;RTE&gt;</name>");
     expect(body.gpx.match(/<rte>/g)).toHaveLength(2);
+    // A route's name goes to the share page as it is; the page escapes it.
+    expect(body.routes.map((r) => r.name)).toEqual(['A&B <C> "D"', "</rte><rte>"]);
+    expect(body.routes[1].gpx.match(/<rte>/g)).toHaveLength(1);
   });
 });

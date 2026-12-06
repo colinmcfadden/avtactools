@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { TextDecoder as NodeTextDecoder, TextEncoder as NodeTextEncoder } from "util";
-import { buildGpxXml, buildSetGpxXml, downloadFpl, downloadGpx, downloadSetGpx, exportableRoutes } from "./foreflight";
+import { buildGpxXml, buildSetGpxXml, buildSetRouteGpxFiles, downloadFpl, downloadGpx, downloadSetGpx, exportableRoutes } from "./foreflight";
 import { downloadBlob } from "./mutateMsnx.js";
 import { NO_ROUTE, parseRouteText } from "./parseRouteFile";
 
@@ -101,6 +101,35 @@ describe("a set's GPX", () => {
     expect(xml.match(/<\/rte>/g)).toHaveLength(2);
     const { routes } = parseRouteText(xml, options());
     expect(routes.map((r) => r.name)).toEqual(['A&B <C> "D"', "</RTE><RTE>"]);
+  });
+});
+
+// ForeFlight joins the routes of one GPX into one flight plan, a straight line from each route's end to the next
+// route's start (the owner's, 2026-12-06, on a real mission): so what goes to it is a file for each route.
+describe("a set's files for ForeFlight", () => {
+  it("are a file for each route, each holding that route alone, in the set's order", () => {
+    const files = buildSetRouteGpxFiles([ARIEL, BEEMIN]);
+    expect(files).toEqual([
+      { name: "ARIEL", gpx: buildGpxXml(ARIEL) },
+      { name: "BEEMIN", gpx: buildGpxXml(BEEMIN) },
+    ]);
+    files.forEach(({ gpx }) => expect(gpx.match(/<rte>/g)).toHaveLength(1));
+    expect(buildSetRouteGpxFiles([BEEMIN, ARIEL]).map((file) => file.name)).toEqual(["BEEMIN", "ARIEL"]);
+  });
+
+  it("leave out a route too short to be one, as the one file does", () => {
+    expect(buildSetRouteGpxFiles([ARIEL, STUB, BEEMIN]).map((file) => file.name)).toEqual(["ARIEL", "BEEMIN"]);
+    expect(buildSetRouteGpxFiles([STUB])).toEqual([]);
+    expect(buildSetRouteGpxFiles(undefined)).toEqual([]);
+  });
+
+  it("each open again as its route alone, with no point of another route in it", () => {
+    buildSetRouteGpxFiles([ARIEL, BEEMIN]).forEach(({ gpx }, index) => {
+      const sent = [ARIEL, BEEMIN][index];
+      const { routes } = parseRouteText(gpx, options());
+      expect(routes).toHaveLength(1);
+      expect(places(routes[0].points)).toEqual(places(sent.points));
+    });
   });
 });
 
