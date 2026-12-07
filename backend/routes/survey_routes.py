@@ -39,7 +39,7 @@ from survey import book as book_pdf
 from survey import assets as asset_store
 from survey import changes as change_lines
 from survey import compare, fields, flightpath, importing, measure, pages
-from survey.compile import as_date, compile_page
+from survey.compile import as_date, compile_page, landing_alert
 from version import __version__
 
 survey_bp = Blueprint('surveys', __name__)
@@ -663,6 +663,7 @@ def _summary(survey, record=_LOOK):
         'updated_by': survey.updated_by_name,
         'updated_at': _iso(survey.updated_at),
         'archived': survey.archived_at is not None,
+        'unauthorized': landing_alert(survey.field or {}) is not None,
     }
 
 
@@ -678,6 +679,7 @@ def _reader_summary(survey, latest):
         'published_at': _iso(latest.published_at),
         'signoff': latest.signoff,
         'changes': latest.changes,
+        'unauthorized': bool(page.get('alert')),
     }
 
 

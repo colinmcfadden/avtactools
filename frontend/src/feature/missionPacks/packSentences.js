@@ -5,10 +5,10 @@
  * packActions.js re-exports what was there first.
  */
 
-// A document's item is made by the server, from the file it checked (docs/DOCUMENTS.md §7): the client still names it, so an upload
-// asked again after a lost answer is the same item.
-const PREFIX = { lz: "lz", route: "rt", pointset: "ps", threatset: "ts", document: "doc" };
-const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document" };
+// A document's item and a map layer's are made by the server, from the file it checked (docs/DOCUMENTS.md §7, docs/MAP_LAYERS.md
+// §6.5): the client still names it, so an upload asked again after a lost answer is the same item.
+const PREFIX = { lz: "lz", route: "rt", pointset: "ps", threatset: "ts", document: "doc", maplayer: "layer" };
+const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document", maplayer: "map layer" };
 
 /** Who a person is in the history: their name, else their sign-in address, else "Someone". */
 export const actorName = (user) => user?.name || user?.email || "Someone";
@@ -63,8 +63,22 @@ export const deleteSummary = (actor, name) => `${actor || "Someone"} removed "${
 export const copySummary = (actor, kind, recordName) =>
   `${actor || "Someone"} added "${recordName || KIND_WORDS[kind].toUpperCase()}" (a copy from their library).`;
 
+/** The history's sentence for a Library route set's routes added into a route set the pack has (`setName`). */
+export const routesIntoSummary = (actor, recordName, setName) =>
+  `${actor || "Someone"} added the routes of "${recordName || "ROUTE SET"}" to "${setName}" (a copy from their library).`;
+
+/** The history's sentence for those routes' FLOTs and phase lines, added to the pack's control measures (`setName`). */
+export const linesIntoSummary = (actor, recordName, setName) =>
+  `${actor || "Someone"} added the lines of "${recordName || "ROUTE SET"}" to "${setName}" (a copy from their library).`;
+
 /** The history's sentence for an item updated from the original in the library of whoever copied it in. */
 export const updateFromOriginalSummary = (actor, name) => `${actor || "Someone"} updated "${name}" from their library.`;
+
+/**
+ * The history's sentence for a route set taken out of the pack because nothing was left in it: its last route moved to another
+ * set, or it was closed with nothing in it (the owner, 2026-12-06).
+ */
+export const emptySetSummary = (actor, name) => `${actor || "Someone"} removed the empty route set "${name}".`;
 
 /** The operation that removes an item, with its sentence for the history. Pass it to useMissionPack's edit(). */
 export const deleteItemOp = ({ uuid, name, actor }) => ({
@@ -75,3 +89,10 @@ export const deleteItemOp = ({ uuid, name, actor }) => ({
 
 /** The name a kept version of an item is saved under: whose edits they were is clear from it. */
 export const myEditsName = (name) => `${name} (my edits)`.slice(0, 100);
+
+/** The operation that removes a route set left with nothing in it, with its sentence. */
+export const emptySetOp = ({ uuid, name, actor }) => ({
+  type: "item.delete",
+  item: uuid,
+  summary: emptySetSummary(actor, name),
+});

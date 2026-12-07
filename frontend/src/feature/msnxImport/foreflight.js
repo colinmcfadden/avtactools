@@ -157,6 +157,16 @@ export const exportableRoutes = (routes) =>
  */
 export const buildSetGpxXml = (routes) => gpxDocument(exportableRoutes(routes).map(gpxRoute));
 
+/**
+ * A set of routes as ForeFlight is to have it: a GPX file for each route, each exactly what buildGpxXml writes for
+ * that route alone, in the set's order (as `[{ name, gpx }]`, what the share link's page lists). ForeFlight joins the
+ * routes of one GPX into one flight plan, with a straight line from each route's end to the next route's start (the
+ * owner's, 2026-12-06, on a real mission), so a route reaches it as itself only in a file of its own. The one file of
+ * buildSetGpxXml is for EZ/PZ and the apps that keep a file's routes apart.
+ */
+export const buildSetRouteGpxFiles = (routes) =>
+  exportableRoutes(routes).map((route) => ({ name: route.name, gpx: buildGpxXml(route) }));
+
 /** `set`: `{ name, routes }`. The file is named for the set. */
 export const downloadSetGpx = (set) => {
   const xml = buildSetGpxXml(set.routes);

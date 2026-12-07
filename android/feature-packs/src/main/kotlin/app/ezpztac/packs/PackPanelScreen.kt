@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.ezpztac.data.PackFacts
 import app.ezpztac.designsystem.Banner
 import app.ezpztac.designsystem.BannerKind
 import app.ezpztac.designsystem.EzpzIcons
@@ -87,6 +88,7 @@ import app.ezpztac.designsystem.PillStyle
 import app.ezpztac.designsystem.StateChip
 import app.ezpztac.designsystem.StatusTone
 import app.ezpztac.designsystem.Tokens
+import app.ezpztac.missionpacks.PackRoutes
 
 /** What the Pack panel does: show a view, open or close an item here, rename or remove it for everyone, filter the history. */
 class PackPanelActions(
@@ -422,8 +424,18 @@ private fun ItemRow(item: PackItemUi, canEdit: Boolean, actions: PackPanelAction
                                 )
                             }
                         } else if (item.openHere) {
+                            // A route set with nothing in it leaves the pack when an editor closes it (OpenPack.closeHere), and says so.
+                            val leaves = item.empty && canEdit
                             DropdownMenuItem(
-                                text = { Column { Text("Close here"); Text("It stays in the pack", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                                text = {
+                                    Column {
+                                        Text(if (leaves) PackRoutes.CLOSING_EMPTY else "Close here")
+                                        Text(
+                                            if (leaves) PackFacts.EMPTY_SET_LEAVES else "It stays in the pack",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
                                 leadingIcon = { Icon(painterResource(EzpzIcons.close), contentDescription = null) },
                                 onClick = { menu = false; actions.closeHere(item.uuid) },
                             )

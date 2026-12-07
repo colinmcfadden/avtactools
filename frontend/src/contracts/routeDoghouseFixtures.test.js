@@ -15,8 +15,8 @@ const fs = require("fs");
 const { UPDATE, dumps, fixturePath, writeFixture } = require("./fixtureIO");
 
 // A doghouse on each leg of a route (routeDoghouses.js), and the legs that fly into and out of an LZ/PZ standing in for its own
-// doghouses (lzLegs.js), as the web works them out. Places and turns are written to a billionth, lengths on the screen to a
-// millionth and distances to a millimetre, so an ARM build of V8 and an x86 one (AGENTS.md §11) write the same file.
+// doghouses (lzLegs.js), as the web works them out. Places and turns are written to a billionth and distances to a millimetre,
+// so an ARM build of V8 and an x86 one (AGENTS.md §11) write the same file.
 
 const NAME = "routes/doghouses.json";
 const round = (value, digits) => (typeof value === "number" && Number.isFinite(value) ? Number(value.toFixed(digits)) + 0 : value);
@@ -66,15 +66,14 @@ const shownLegDoghouse = (doghouse) => ({
   lon: round(doghouse.lon, 9),
   rotation: round(doghouse.rotation, 9),
   offset: doghouse.offset,
-  lengthPx0: round(doghouse.lengthPx0, 9),
   box: doghouse.box,
 });
 
 const OFFSETS = [[90, 90], [0, 90], [0, -90], [59, 15], [237, 240], [10, 350], [350, 10], [180, -180], [0, 45.5]];
 const SCALES = [
-  ...[8, 11, 12.5, 14, 17].map((zoom) => ({ lengthPx0: 0.0123, zoom, min: MIN_SCALE })),
-  ...[8, 12, 14].map((zoom) => ({ lengthPx0: 0.0123, zoom, min: MIN_EXPORT_SCALE })),
-  { lengthPx0: 0.0123, zoom: null, min: MIN_SCALE },
+  ...[0, 5, 6.5, 8, 9, 11, 12, 12.5, 13, 14, 17].map((zoom) => ({ zoom, min: MIN_SCALE })),
+  ...[8, 12, 12.5, 14].map((zoom) => ({ zoom, min: MIN_EXPORT_SCALE })),
+  { zoom: null, min: MIN_SCALE },
 ];
 
 // An LZ/PZ's doghouses as an analysis makes them, turned by hand as the owner's were.
@@ -137,14 +136,14 @@ const fixture = () => ({
   generatedBy: "frontend/src/contracts/routeDoghouseFixtures.test.js (UPDATE_CONTRACTS=1)",
   description:
     "legs: a doghouse on each leg between two named points of each route shown (routeDoghouses): key, its place (lat, lon), rotation (the leg's true course, "
-    + "0 with none), offset ({x, y} in CSS px in the box's own frame, x across to the right of the way flown, y back along it), lengthPx0 (the leg on the screen at "
-    + "zoom 0, doubled each zoom) and box (what it says). offsets: sideOffset(course, stretch). scales: scaleAt for a leg lengthPx0 at a Leaflet zoom (null: not a "
-    + "number) with its floor. texts: legTime(time: seconds, null for none), courseText(degrees), roofName(name). lz: the legs of the routes shown that arrive at an LZ/PZ's target "
+    + "0 with none), offset ({x, y} in CSS px in the box's own frame, x across to the right of the way flown, y back along it) and box "
+    + "(what it says). offsets: sideOffset(course, stretch). scales: scaleAt, how large every doghouse is drawn at a Leaflet zoom (null: not a number) "
+    + "with its floor, whatever its leg. texts: legTime(time: seconds, null for none), courseText(degrees), roofName(name). lz: the legs of the routes shown that arrive at an LZ/PZ's target "
     + "(landing) and leave it (takeoff), within 500 m of it, the nearer end winning (lzLegs); the flight data the slope is judged on with their headings "
     + "(judged); the ids of the LZ/PZ's doghouses still drawn beside them (shownDoghouses); and what the slope tile says of the landing leg (words).",
   legs: Object.entries(LEG_ROUTES).map(([name, routes]) => ({ name, routes, doghouses: routeDoghouses(routes).map(shownLegDoghouse) })),
   offsets: OFFSETS.map(([course, stretch]) => ({ course, stretch, offset: sideOffset(course, stretch) })),
-  scales: SCALES.map((c) => ({ ...c, scale: scaleAt({ lengthPx0: c.lengthPx0 }, c.zoom ?? Number.NaN, c.min) })),
+  scales: SCALES.map((c) => ({ ...c, scale: scaleAt(c.zoom ?? Number.NaN, c.min) })),
   texts: {
     legTime: [0, 59.4, 59.5, 425, 3600.2, null].map((time) => ({ time, ...legTime(time ?? undefined) })),
     courseText: [0, 4.5, 45.49, 359.4, 359.6, null].map((degrees) => ({ degrees, text: courseText(degrees ?? undefined) })),

@@ -138,6 +138,82 @@ def test_the_first_changes_line_is_against_the_old_book(snapshot):
     assert changes.first(DONOVAN['field'], None, {}) == 'New format.'
 
 
+def test_measured_values_are_unmarked_and_the_terrain_table_says_max(snapshot):
+    # The owner's (2026-12-02): no LZ/PZ boxes ("we know what this is"), no fine print under the clearance, and the steepest any way
+    # is the slope's maximum.
+    model = page.compile_page(source(snapshot), book=BOOK)
+    assert model['terrain']['columns'] == ['Nose up', 'Nose down', 'Cross', 'Max']
+    assert 'caveat' not in (model['clearance'] or {})
+    with patch('brief.figures._fetch_tile', _tile):
+        html, _files = pages.build(model, lambda _id: None)
+    assert 'LZ/PZ</span>' not in html and '(LZ/PZ)' not in html and 'PLAN · LZ/PZ' not in html and 'Any way' not in html
+    assert 'Not every obstacle' not in html and 'wires and poles' not in html
+    rows = {r['key']: r for r in page.compare.compare(DONOVAN['field'], snapshot, {})}
+    choice = {'elevation': {'choice': 'field', 'reason': 'GPS', 'field': rows['elevation']['field'], 'computed': rows['elevation']['computed']}}
+    field = page.compile_page(source(snapshot, overrides=choice), book=BOOK)
+    with patch('brief.figures._fetch_tile', _tile):
+        html, _files = pages.build(field, lambda _id: None)
+    assert '<span class="src field">FIELD</span>' in html                         # what the field gave in its place is still marked
+
+
+def test_the_plan_has_a_key_to_the_slope_map_s_colours(snapshot):
+    # The owner's (2026-12-02): a key, low profile, upright on the plan's right edge, in place of the colours in words in the notes. Its colours
+    # are the raster's own, band by band.
+    import base64
+    import io
+
+    import numpy as np
+    import terrain_provider
+
+    slopes = np.array([[1.0, 4.0, 8.0, 12.0, 20.0]])
+    png = terrain_provider._render_slope_png(slopes, np.ones(slopes.shape, dtype=bool))
+    pixels = Image.open(io.BytesIO(base64.b64decode(png.split(',', 1)[1]))).convert('RGBA')
+    drawn = ['#%02x%02x%02x' % pixels.getpixel((x, 0))[:3] for x in range(5)]
+    assert [k['colour'] for k in page.SLOPE_KEY] == drawn
+    model = page.compile_page(source(snapshot), book=BOOK)
+    assert [k['words'] for k in model['plan']['slopeKey']] == ['<3', '3–6', '6–10', '10–15', '15+°']
+    assert not any('green under 3°' in note for note in model['notes'])
+    assert any(note.startswith('Plan: ') and 'LZ boundary dashed' in note for note in model['notes'])
+    with patch('brief.figures._fetch_tile', _tile):
+        html, _files = pages.build(model, lambda _id: None)
+    assert 'class="slope-key"' in html and 'background: #ef4444' in html and '15+°' in html
+    # No contour height is printed under the key, in the plan's top right corner.
+    spec = {**model['plan'], 'contours': {'lines': [{'points': [[34.6, -84.2], [34.5, -84.0]], 'elevationFt': 2250, 'major': True,
+                                                     'inside': True, 'label': [34.6, -84.2]}]}}
+    with patch('brief.figures._fetch_tile', _tile):
+        frame = figures.brief_figures.Frame(figures.brief_figures.bounds_around(
+            [tuple(p) for p in spec['boundary']] + [(spec['target']['lat'], spec['target']['lon'])], pad_m=90.0), 'satellite', 783, 786)
+        corner = figures.plan({**spec, 'contours': {'lines': [{**spec['contours']['lines'][0],
+                                                                'label': list(figures._unproject(frame, 760, 180))}]}})
+        without = figures.plan({**spec, 'slopeKey': None, 'contours': {'lines': [{**spec['contours']['lines'][0],
+                                                                                   'label': list(figures._unproject(frame, 760, 180))}]}})
+    assert '2250′' not in corner['svg'] and '2250′' in without['svg']
+    # No slope map drawn, no key.
+    bare = json.loads(json.dumps(snapshot))
+    bare['terrain']['overlay'] = None
+    assert page.compile_page(source(bare), book=BOOK)['plan']['slopeKey'] is None
+
+
+def test_an_lz_marked_unauthorized_still_prints_under_an_alert(snapshot):
+    assert page.compile_page(source(snapshot), book=BOOK)['alert'] is None
+    marked = {**DONOVAN['field'], 'landing': 'unauthorized', 'landingReason': 'Landowner withdrew permission, Nov 2026'}
+    model = page.compile_page(source(snapshot, field=marked), book=BOOK)
+    assert model['alert'] == {'title': 'UNAUTHORIZED FOR LANDING', 'reason': 'LANDOWNER WITHDREW PERMISSION, NOV 2026'}
+    assert model['facts']['grid']['value'] == snapshot['grid']                     # the rest of the page as ever
+    with patch('brief.figures._fetch_tile', _tile):
+        html, _files = pages.build(model, lambda _id: None)
+    assert 'class="frame alerted"' in html and 'WARNING · UNAUTHORIZED FOR LANDING' in html
+    assert 'LANDOWNER WITHDREW PERMISSION, NOV 2026' in html and 'PROFILE 360°' in html
+    # With no reason the alert still stands; anything but "unauthorized" is no mark.
+    bare = page.compile_page(source(snapshot, field={**DONOVAN['field'], 'landing': ' Unauthorized '}), book=BOOK)
+    assert bare['alert'] == {'title': 'UNAUTHORIZED FOR LANDING', 'reason': ''}
+    assert page.compile_page(source(snapshot, field={**DONOVAN['field'], 'landing': 'yes'}), book=BOOK)['alert'] is None
+    # The CHANGES line says it, and says when it is lifted.
+    before, after = source(snapshot, status='published', revision=1), source(snapshot, field=marked, status='published', revision=2)
+    assert changes.later(before, after, BOOK).startswith('Unauthorized for landing')
+    assert changes.later(after, before, BOOK).startswith('Authorized for landing again')
+
+
 def test_the_plan_figure_is_drawn_over_the_map(snapshot):
     model = page.compile_page(source(snapshot), book=BOOK)
     with patch('brief.figures._fetch_tile', _tile):

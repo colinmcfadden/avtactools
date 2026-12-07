@@ -65,6 +65,10 @@ def later(previous, current, book):
     if (before["hlzId"], before["name"]) != (after["hlzId"], after["name"]):
         changed.insert(0, "name")
     parts = [f"{_join(changed)} changed"] if changed else []
+    if bool(before["alert"]) != bool(after["alert"]):
+        parts.insert(0, "unauthorized for landing" if after["alert"] else "authorized for landing again")
+    elif before["alert"] and before["alert"]["reason"] != after["alert"]["reason"]:
+        parts.append("why it is unauthorized updated")
     if [h["text"] for h in before["hazards"]] != [h["text"] for h in after["hazards"]]:
         parts.append("hazards updated")
     if before["notes"] != after["notes"]:

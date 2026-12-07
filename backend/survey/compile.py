@@ -20,8 +20,15 @@ MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", 
 DASH = "—"
 FEET_PER_METRE = 3.28084
 STATUS_MARKS = {"draft": "DRAFT", "in_review": "IN REVIEW"}
-# The slope map's bands, as terrain_provider._render_slope_png draws them.
-SLOPE_LEGEND = "green under 3°, blue 3–6°, amber 6–10°, orange 10–15°, red 15° and over"
+# The slope map's bands and their colours, as terrain_provider._render_slope_png draws them: the key on the plan's right edge (the
+# owner, 2026-12-02: a key, low profile, in place of the colours in words in the notes).
+SLOPE_KEY = (
+    {"colour": "#5ec522", "words": "<3"},
+    {"colour": "#3b63eb", "words": "3–6"},
+    {"colour": "#f8bd38", "words": "6–10"},
+    {"colour": "#ff7716", "words": "10–15"},
+    {"colour": "#ef4444", "words": "15+°"},
+)
 # A phone number in a PPR line: "706-864-3327 x5233", "(706) 864-3327", "DSN 312-367-1234".
 _PHONE = re.compile(r"(?:DSN\s*)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?", re.IGNORECASE)
 _NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
@@ -197,8 +204,6 @@ def _slope_fact(rows, field, snapshot):
 KIND_WORDS = {"vegetation": "TREE", "building": "BUILDING", "tower": "TOWER", "wire": "WIRE", "bridge": "BRIDGE",
               "unclassified": "OBSTACLE", "other": "OBSTACLE", "terrain": "GROUND"}
 TREE_MIN_FT = round(obstacles.TREE_MIN_M * FEET_PER_METRE, 1)
-LIDAR_CAVEAT = ("25 ft over what stands 5 m or more (2 m built) 10 m each side of the track; clear of the ground. "
-                "Not every obstacle: trees grow and fall, wires and poles seldom show, treetops read up to a metre low.")
 # Why a way has no angle (survey/obstacles.py's ``missing``); "earlier", a snapshot from before the lane (version 4 and older).
 MISSING_WORDS = {"no_returns": "NO LIDAR RETURNS", "no_target_ground": "NO GROUND AT THE TOUCHDOWN POINT",
                  "earlier": "MEASURED BY AN EARLIER EZ/PZ"}
@@ -273,7 +278,7 @@ def _notes(field, snapshot):
     interval = _get(snapshot, "terrain", "contours", "intervalFt")
     if snapshot.get("terrain"):
         contours = f"{interval:g}′ contours; " if _finite(interval) else ""
-        notes.append(f"Plan: slope {SLOPE_LEGEND}; {contours}LZ boundary dashed.")
+        notes.append(f"Plan: {contours}LZ boundary dashed.")
     return notes
 
 
@@ -374,7 +379,7 @@ def _terrain_table(snapshot, profiles):
     if not slope or not isinstance(slope.get("overall"), dict):
         return None
     heading = heading_words(slope.get("headingDeg"))
-    columns = [("noseUp", "Nose up"), ("noseDown", "Nose down"), ("cross", "Cross"), ("overall", "Any way")]
+    columns = [("noseUp", "Nose up"), ("noseDown", "Nose down"), ("cross", "Cross"), ("overall", "Max")]   # the steepest any way: a slope's maximum
 
     def cell(key, stat):
         value = _get(slope, key, stat)
@@ -624,7 +629,6 @@ def _clearance(rows, field, snapshot, profiles):
         "alongTreetopsFt": _along_tops(found.get("profileTops"), profiles),
         "alongFlightFt": _along_flight(profiles, _along_tops(found.get("profileTops"), profiles), planned)
         if out["printed"] != "field" else None,
-        "caveat": LIDAR_CAVEAT,
     })
     return out
 
@@ -638,6 +642,17 @@ def _signoff_words(signoff):
     if not who:
         return None
     return "APPROVED: " + ", ".join(t for t in (who, title) if t) + (f" · {when}" if when else "")
+
+
+UNAUTHORIZED = "unauthorized"
+
+
+def landing_alert(field):
+    """The alert the page prints across its top where the editor marked the LZ unauthorized for landing (the owner, 2026-12-02: the
+    survey still prints, but a crew is told before anything else): {title, reason}; else None."""
+    if _one_line(field.get("landing")).lower() != UNAUTHORIZED:
+        return None
+    return {"title": "UNAUTHORIZED FOR LANDING", "reason": _one_line(field.get("landingReason")).upper()}
 
 
 def compile_page(source, *, book, page=None, version="", printed_on=None, opacity=55):
@@ -675,6 +690,7 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
         "book": {"name": _one_line(book.get("name")).upper(), "unitLine": _one_line(book.get("unitLine")).upper()},
         "status": status,
         "mark": STATUS_MARKS.get(status),
+        "alert": landing_alert(field),
         "revision": f"REV {revision}" if isinstance(revision, int) and revision > 0 else None,
         "printedOn": short_date(printed_on),
         "printedLong": long_date(printed_on),
@@ -709,6 +725,7 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
             "overlay": _get(snapshot, "terrain", "overlay"),
             "overlayBounds": _get(snapshot, "terrain", "bounds"),
             "opacity": max(10, min(100, int(opacity))) / 100 if _finite(opacity) else 0.55,
+            "slopeKey": list(SLOPE_KEY) if _get(snapshot, "terrain", "overlay") else None,
         } if target else None,
         "view3d": _view3d(assets),
         "photos": _photos(assets, field),

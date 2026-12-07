@@ -8,6 +8,7 @@ import app.ezpztac.data.PackFacts
 import app.ezpztac.missionpacks.PackHistory
 import app.ezpztac.missionpacks.PackItemView
 import app.ezpztac.missionpacks.PackNotice
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.missionpacks.PackSession
 import app.ezpztac.missionpacks.PackState
 import app.ezpztac.missionpacks.PackStatus
@@ -228,7 +229,7 @@ class PackPanelViewModel @Inject constructor(
         if (opened) _opened.tryEmit(item.kind) else _notices.tryEmit("“${item.name}” could not be opened.")
     }
 
-    /** Closes [uuid] here: out of its editor, still in the pack. */
+    /** Closes [uuid] here: out of its editor, still in the pack; a route set with nothing in it leaves the pack (`OpenPack.closeHere`). */
     fun closeHere(uuid: String) {
         if (!act { closeNow(uuid) }) _notices.tryEmit(STILL_WORKING)
     }
@@ -236,7 +237,7 @@ class PackPanelViewModel @Inject constructor(
     private suspend fun closeNow(uuid: String) {
         val name = door.open.value?.item(uuid)?.name ?: return
         try {
-            panel.closeItem(uuid)
+            panel.closeHere(uuid)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -507,7 +508,10 @@ class PackPanelViewModel @Inject constructor(
             if (item.uuid in open) append(" Open here.")
             if (canOpen) append(if (item.kind == "document") " Read it" else " Show on the map")
         }
-        return PackItemUi(item.uuid, item.kind, item.name, isNew, who, meta, fromLibrary, original, withIt, item.uuid in open, item.pendingCreate, canOpen, description)
+        return PackItemUi(
+            item.uuid, item.kind, item.name, isNew, who, meta, fromLibrary, original, withIt, item.uuid in open, item.pendingCreate, canOpen, description,
+            empty = item.kind == "route" && PackRoutes.holdsNothing(item.data),
+        )
     }
 
     private fun historyUi(history: History, filters: Filters, context: HistoryContext, since: Long?): HistoryUi {

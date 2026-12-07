@@ -1,7 +1,7 @@
 import React, { useCallback, useId, useState } from "react";
 import Icon from "../ui/Icon";
 import { useToast } from "../ui/Toast";
-import { FIELD_SECTIONS, STATUS_WORDS, fullField } from "./surveyFields";
+import { FIELD_SECTIONS, STATUS_WORDS, fullField, isUnauthorized } from "./surveyFields";
 import { boundaryOf, withBoundary, withTarget } from "./surveyDiagram";
 import SurveyMap from "./SurveyMap";
 import Measurements, { MeasurePreview } from "./Measurements";
@@ -20,6 +20,23 @@ import { ImportNotes } from "./SurveyImport";
 
 const Field = ({ spec, value, onChange, readOnly }) => {
   const id = useId();
+  if (spec.toggle) {
+    return (
+      <div className="ui-field survey-field survey-field--wide">
+        <label className="survey-check">
+          <input
+            type="checkbox"
+            checked={value === spec.toggle}
+            disabled={readOnly}
+            aria-describedby={spec.hint ? `${id}-hint` : undefined}
+            onChange={(event) => onChange(spec.key, event.target.checked ? spec.toggle : "")}
+          />
+          <span>{spec.label}</span>
+        </label>
+        {spec.hint && <div id={`${id}-hint`} className="ui-field__hint">{spec.hint}</div>}
+      </div>
+    );
+  }
   const common = {
     id,
     className: `ui-input${spec.multiline ? " survey-textarea" : " ui-input--36"}`,
@@ -44,7 +61,7 @@ export const FieldForm = ({ field, onChange, readOnly = false }) => (
       <fieldset key={section.id} className="survey-section">
         <legend className="survey-section__title">{section.title}</legend>
         <div className="survey-section__fields">
-          {section.fields.map((spec) => (
+          {section.fields.filter((spec) => !spec.onlyWith || field[spec.onlyWith]).map((spec) => (
             <Field key={spec.key} spec={spec} value={field[spec.key] ?? ""} onChange={onChange} readOnly={readOnly} />
           ))}
         </div>
@@ -97,6 +114,7 @@ const SurveyEditor = ({ surveys }) => {
           <input id="survey-name" className="ui-input ui-input--36" value={draft.name} readOnly={archived} onChange={(event) => surveys.setName(event.target.value)} />
         </div>
         <span className="ui-chip">{STATUS_WORDS[survey.status] ?? survey.status}</span>
+        {isUnauthorized(draft.field) && <span className="ui-chip survey-chip--unauthorized">Unauthorized for landing</span>}
         <span className="survey-muted">Revision {survey.revision} · {survey.updated_by}</span>
       </div>
 

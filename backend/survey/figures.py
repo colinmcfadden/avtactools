@@ -1,5 +1,5 @@
 """A survey page's figures, drawn on the server from the snapshot (docs/LZ_SURVEYS.md §5), never screenshots of the editor, so the
-page is the same whoever prints it: the plan (satellite tiles stitched as the brief's are, the slope map at the asked opacity, the
+page is the same whoever prints it: the plan (USDA's NAIP imagery as the brief's figures draw it, the slope map at the asked opacity, the
 contours, the boundary, the approach and exit), the compass rose with the LZ's shape, the slope profiles as the web's
 ``SlopeProfile.jsx`` draws them, and the field survey's profile.
 
@@ -17,8 +17,11 @@ from PIL import Image
 
 from brief import figures as brief_figures
 
-# The plan's image, at the brief's 200 pixels to the printed inch: about 3.9 by 4.2 inches.
-PLAN_W, PLAN_H = 780, 840
+# The plan's image, at the brief's 200 pixels to the printed inch: its box on the page (survey_style.css: half the frame less its
+# rule, 3.91 in, by the pictures' row less its rule, 3.93 in; 3.51 in under the alert of an LZ unauthorized for landing), so the image,
+# stretched to the box, and the overlay over it, fitted to it, are the same shape and lie on each other.
+PLAN_W, PLAN_H = 783, 786
+PLAN_H_ALERTED = 702
 WHITE = "#ffffff"
 INK = "#101317"
 BOUNDARY = "#ffd166"
@@ -188,7 +191,7 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
     extent = max((max(lats) - min(lats)) * METRES_PER_DEG,
                  (max(lons) - min(lons)) * METRES_PER_DEG * math.cos(math.radians(target[0])), 60.0)
     bounds = brief_figures.bounds_around(points, pad_m=max(90.0, extent * 0.38))
-    frame = brief_figures.Frame(bounds, "satellite", width_px, height_px)
+    frame = brief_figures.Frame(bounds, brief_figures._figure_source("satellite", bounds), width_px, height_px)
     image, missing = brief_figures.base_image(frame, "satellite")
     image = _overlay(image, frame, spec.get("overlay"), spec.get("overlayBounds"), spec.get("opacity") or 0.55)
     parts = []
@@ -212,6 +215,10 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
     # it is the page's title, and its box covered the LZ).
     tx, ty = frame.project(*target)
     taken = [(tx - 18, ty - 18, tx + 18, ty + 18)]
+    if spec.get("slopeKey"):
+        # The north arrow and, under it, the slope key on the right edge (the template's .slope-key: 0.6 in down, about 0.45 in by
+        # 0.7 in at 200 px to the inch), so no height is printed under them.
+        taken.append((frame.width - 100, 0, frame.width, 270))
 
     def clear(box):
         return all(box[2] < t[0] or box[0] > t[2] or box[3] < t[1] or box[1] > t[3] for t in taken)
@@ -260,7 +267,7 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
     parts.append(_ticks(frame))
     parts.append(_north(frame))
     parts.append(_scale_bar(frame))
-    note = frame.source["attribution"]
+    note = brief_figures._attribution(frame)
     if missing:
         note = f"{missing} map tile{'s' if missing != 1 else ''} could not be fetched · {note}"
     parts.append(_text(frame.width - 12, frame.height - 12, note, 14, anchor="end", weight=400, halo_w=4))
@@ -641,7 +648,7 @@ def overview(spec, width_px=OVERVIEW_W, height_px=OVERVIEW_H):
     parts.extend(labels)
     parts.append(_north(frame))
     parts.append(_scale_bar(frame))
-    note = frame.source["attribution"]
+    note = brief_figures._attribution(frame)
     if missing:
         note = f"{missing} map tile{'s' if missing != 1 else ''} could not be fetched · {note}"
     parts.append(_text(frame.width - 12, frame.height - 12, note, 16, anchor="end", weight=400, halo_w=4))

@@ -42,6 +42,7 @@ import { VFR_STYLE_ID } from "../feature/vfrCharts/vfrCharts";
 import VfrAttribution from "../feature/vfrCharts/VfrAttribution";
 import VfrChartLayers from "../feature/vfrCharts/VfrChartLayers";
 import KmzOverlayLayer from "../feature/overlays/KmzOverlayLayer";
+import MapLayerTiles from "../feature/mapLayers/MapLayerTiles";
 import MgrsGridLayer from "../feature/mgrsGrid/MgrsGridLayer";
 import SlopeLayer from "../feature/terrain/SlopeLayer";
 import { SLOPE_OPACITY } from "../feature/terrain/slopeOpacity";
@@ -51,6 +52,7 @@ import StartAtLocation from "../feature/startLocation/StartAtLocation";
 import MapTap from "../feature/phoneFrame/MapTap";
 import GraphicScale from "../feature/graphicScale/GraphicScale";
 import RouteDoghouseLayer from "../feature/routeDoghouses/RouteDoghouseLayer";
+import RouteTickLayer from "../feature/routeTicks/RouteTickLayer";
 
 // Fix for default Leaflet marker icons in React
 delete L.Icon.Default.prototype._getIconUrl;
@@ -259,8 +261,13 @@ const MapView = ({
   mapStyle,
   showMgrsGrid,
   showRouteDoghouses = true,
+  // Tick marks along the routes every interval of flight, and the interval in seconds: this browser's (useRouteTicks).
+  showRouteTicks = true,
+  routeTickInterval,
   mapOverlays = [],
   overlayFit = null,
+  // The imported map layers switched on (feature/mapLayers): { drawn, links, base, fit, tileFailed } of useMapLayers.
+  importedLayers = null,
   // The slope map's opacity, a percentage of its own: this browser's (slopeOpacity.js).
   slopeOpacity = SLOPE_OPACITY.DEFAULT,
   localPointSets,
@@ -339,6 +346,17 @@ const MapView = ({
           url={activeMapStyle.url}
           crossOrigin="anonymous"
           {...activeMapStyle.options}
+        />
+      )}
+
+      {/* The imported map layers switched on: over the base map, under the KMZ overlays and everything else */}
+      {importedLayers && (
+        <MapLayerTiles
+          layers={importedLayers.drawn}
+          links={importedLayers.links}
+          base={importedLayers.base}
+          fit={importedLayers.fit}
+          onExpired={importedLayers.tileFailed}
         />
       )}
 
@@ -515,6 +533,9 @@ const MapView = ({
           snapPoints={localSnapPoints}
           drawing={isDrawingLZ || isSketchingRoute || isDrawingBackstop || isDrawingLine}
         />
+
+        {/* A tick every interval of flight along the routes shown, with its time; in an overlay export as on the screen */}
+        <RouteTickLayer routes={routesForDoghouses} shown={showRouteTicks} interval={routeTickInterval} />
 
         {/* A doghouse on each leg of the routes shown, from the route's plan; in an overlay export as on the screen */}
         <RouteDoghouseLayer routes={routesForDoghouses} shown={showRouteDoghouses} />

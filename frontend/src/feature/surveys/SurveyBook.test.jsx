@@ -183,7 +183,7 @@ describe("the survey book", () => {
 describe("the survey editor", () => {
   it("shows the field survey in the book's sections, and what EZ/PZ measured", async () => {
     await openDonovan(fakeClient());
-    for (const section of ["Location", "Approach and capacity", "Ground", "Hazards and notes", "Survey profile", "Surveyed"]) {
+    for (const section of ["Landing", "Location", "Approach and capacity", "Ground", "Hazards and notes", "Survey profile", "Surveyed"]) {
       expect(screen.getByRole("group", { name: section })).toBeInTheDocument();
     }
     expect(screen.getByLabelText("Grid")).toHaveValue("16S GD 6341 3199");
@@ -208,6 +208,23 @@ describe("the survey editor", () => {
     });
     expect(client.saveSurvey).toHaveBeenCalledWith("s-1", 4, expect.objectContaining({ field: expect.objectContaining({ surface: "Grass, short" }) }));
     expect(screen.getByText("Saved · revision 5")).toBeInTheDocument();
+  });
+
+  it("marks the LZ unauthorized for landing, with why, and saves it with the survey", async () => {
+    const client = fakeClient();
+    await openDonovan(client);
+    const box = screen.getByRole("checkbox", { name: "Unauthorized for landing" });
+    expect(box).not.toBeChecked();
+    expect(screen.queryByLabelText("Why")).toBeNull();                              // asked only once it is marked
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(screen.getByText("Unauthorized for landing", { selector: ".ui-chip" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Why"), { target: { value: "Landowner withdrew permission" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(client.saveSurvey).toHaveBeenCalledWith("s-1", 4, expect.objectContaining({
+      field: expect.objectContaining({ landing: "unauthorized", landingReason: "Landowner withdrew permission" }) }));
   });
 
   it("asks before leaving changes unsaved, and Don't save leaves them", async () => {

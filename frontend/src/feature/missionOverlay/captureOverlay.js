@@ -72,9 +72,10 @@ export const shownBounds = (map) => plainBounds(map.getBounds());
 
 // Device pixels round a layer's place that a piece is drawn for: a marker's icon (a doghouse, a label, a symbol) reaches
 // well past its point, a line's width and arrows less far. Too much costs a piece drawn for nothing; too little, a piece
-// left out with something in it.
+// left out with something in it. A line's reach holds a route tick's label too (routeTicks.css, about 72 px off its line),
+// since the ticks are thinned for the screen's zoom when the pieces are counted and the overlay's finer one draws more.
 const MARKER_REACH = 256 * PIXEL_RATIO;
-const PATH_REACH = 64 * PIXEL_RATIO;
+const PATH_REACH = 80 * PIXEL_RATIO;
 
 const flatLatLngs = (latLngs, out = []) => {
   for (const item of latLngs ?? []) {

@@ -286,8 +286,7 @@ was); in a pack, have another member change an LZ/PZ while presenting.
 **Next, in order** (docs/MISSION_BRIEF.md §5): the owner's device run of B8 and B9 on a tablet; then §5's *later*. Owner's call from B9 (AGENTS.md §15):
 whether the rail's *Brief* becomes the web's Brief menu, with *Present live sandtable* one tap away. Owner's calls the B8 reviews raised
 (AGENTS.md §15): one identity for a session's LZ/PZ and route in a Library brief (the web and Android name them differently), two brief items made
-when two members start a pack's brief at once, and the weather asked an hour off across a change of daylight saving; each web first. **Owner steps:** deploy Gotenberg on the VM (AGENTS.md §9 has the command line) and set `GOTENBERG_URL`; check Mapbox's
-terms for printed figures before the PDF ships; tick *Mission brief* for testers in the admin dashboard.
+when two members start a pack's brief at once, and the weather asked an hour off across a change of daylight saving; each web first. **Owner steps:** deploy Gotenberg on the VM (AGENTS.md §9 has the command line) and set `GOTENBERG_URL`; tick *Mission brief* for testers in the admin dashboard.
 
 **Local setup left on the Mac:** `frontend/.env` (gitignored) points at a backend on **port 5055**, because macOS's AirPlay receiver holds 5000; run the
 backend with `cd backend && venv/bin/python -m flask --app app run --port 5055` (add `GOTENBERG_URL=http://127.0.0.1:3091` and
@@ -678,7 +677,9 @@ set it to an Android version.
 
 **Still open:**
 
-- **Gotenberg** on the VM and `GOTENBERG_URL` (the brief's PDF); Mapbox's terms for printed figures.
+- **Gotenberg** on the VM and `GOTENBERG_URL` (the brief's PDF). Mapbox's terms for printed figures are settled (2026-12-06): nothing
+  printed is Mapbox's; the brief's review step on a tablet offers *Topo · Imagery · Sectional*, Topo first and the default, as the web's
+  (`ReviewStep.kt`; *Imagery* is still the option `satellite`, now USDA's NAIP, drawn by the server).
 - **`applicationId`** — permanent once published; release builds are refused until `-Pezpz.applicationId=<id>` is passed.
 - **Mapbox token** — if it is URL-restricted, a native app (no web referrer) may be refused; give the apps their own via
   `MAPBOX_PUBLIC_TOKEN`.

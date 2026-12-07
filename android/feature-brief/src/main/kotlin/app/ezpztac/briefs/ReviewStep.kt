@@ -175,8 +175,12 @@ private val OPTIONS = listOf(
     Triple("iimc", "IIMC card", "Appendix, when the IIMC procedure is set"),
     Triple("writeIns", "Write-in lines for blanks", "Off leaves blank fields out"),
 )
-private val MAPS = listOf("satellite" to "Satellite", "topo" to "Topo", "sectional" to "Sectional")
-private val STRIP_MAPS = listOf("topo" to "Topo", "sectional" to "Sectional", "satellite" to "Satellite")
+// Every map printed is public domain, drawn by the PDF's server (backend/brief/figures.py): USGS's topographic map, USDA's NAIP imagery
+// (still "satellite" in a brief's options: it was Mapbox's, whose terms allow no printed copy) and the FAA's charts. Topo is the
+// default (the owner, 2026-12-06), as on the web (ReviewStep.jsx).
+private val MAPS = listOf("topo" to "Topo", "satellite" to "Imagery", "sectional" to "Sectional")
+private val STRIP_MAPS = listOf("topo" to "Topo", "sectional" to "Sectional", "satellite" to "Imagery")
+private const val MAP_SOURCES = "Topo is USGS's, imagery USDA's NAIP, the sectional the FAA's."
 private val STRIP_SCALES = listOf(100000 to "1:100,000", 250000 to "1:250,000")
 private val PAPERS = listOf("letter" to "Letter", "a4" to "A4")
 
@@ -190,7 +194,8 @@ private fun Options(brief: BriefState, actions: BriefActions) {
         }
     }
     SetupCard("Map in the figures") {
-        Choice("Map in the figures", MAPS, option("figureMap") ?: "satellite", { id -> actions.edit(BriefEdits.setOption("figureMap", JsonPrimitive(id))) })
+        Choice("Map in the figures", MAPS, option("figureMap") ?: "topo", { id -> actions.edit(BriefEdits.setOption("figureMap", JsonPrimitive(id))) })
+        Hint(MAP_SOURCES)
     }
     if (BriefReading.option(brief.model, "strips")) {
         val strips = BriefReading.strips(brief.model)
