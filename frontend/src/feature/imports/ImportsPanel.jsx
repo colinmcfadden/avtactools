@@ -60,6 +60,8 @@ const ImportsPanel = ({
   onRemovePoint,
   onExportPoints,
   onRenamePoints,
+  // The map layers being made (feature/mapLayers/MapLayerUploads), drawn above the rest.
+  layerUploads = null,
 }) => {
   const [expanded, setExpanded] = useState(() => new Set());
   const [renaming, setRenaming] = useState(null);
@@ -94,7 +96,9 @@ const ImportsPanel = ({
           </div>
         )}
 
-        {total === 0 && (
+        {layerUploads}
+
+        {total === 0 && !layerUploads && (
           <div className="shell-empty" style={{ marginTop: 14 }}>
             Nothing imported yet.
           </div>

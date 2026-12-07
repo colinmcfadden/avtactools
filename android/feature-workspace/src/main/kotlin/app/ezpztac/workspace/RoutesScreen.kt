@@ -70,6 +70,8 @@ class RoutesActions(
     val applyPlan: (routeId: String, typed: PlanDraft, before: PlanDraft, coalesce: Any?) -> String? = { _, _, _, _ -> null },
     /** Apply what was typed for a point (route, point, what was typed, what was shown, whether it is the first, the undo key): null when applied, else the words for the field. */
     val applyPoint: (routeId: String, pointId: String, typed: PointDraft, before: PointDraft, first: Boolean, coalesce: Any?) -> String? = { _, _, _, _, _, _ -> null },
+    /** An altitude was set at a point (its field left with a new value, or its reference chosen): an MSL one below the ground there is raised (TerrainClearance). */
+    val settleAltitude: (routeId: String, pointId: String) -> Unit = { _, _ -> },
     val selectPoint: (String) -> Unit = {},
     val renamePoint: (routeId: String, pointId: String, name: String) -> Unit = { _, _, _ -> },
     val setPointType: (routeId: String, pointId: String, ptType: String) -> Unit = { _, _, _ -> },
@@ -114,7 +116,7 @@ internal fun actionsOf(
     closePlan = viewModel::closePlan, toggleVisible = viewModel::toggleVisible, renameRoute = viewModel::renameRoute, deleteRoute = viewModel::deleteRoute,
     undo = viewModel::undo, redo = viewModel::redo, startSketch = viewModel::startSketch, addAtCrosshair = { viewModel.addAtCrosshair(crosshair) },
     undoPoint = viewModel::undoPoint, finishDrawing = { viewModel.finishDrawing() }, cancelDrawing = viewModel::cancelDrawing, applyPlan = viewModel::applyPlan,
-    applyPoint = viewModel::applyPoint, selectPoint = viewModel::selectPoint, renamePoint = viewModel::renamePoint, setPointType = viewModel::setPointType,
+    applyPoint = viewModel::applyPoint, settleAltitude = viewModel::settleAltitude, selectPoint = viewModel::selectPoint, renamePoint = viewModel::renamePoint, setPointType = viewModel::setPointType,
     makeShaping = viewModel::makeShaping, makeNamed = viewModel::makeNamed, nudgePoint = viewModel::nudgePoint,
     pointToCrosshair = { routeId, pointId -> viewModel.pointToCrosshair(routeId, pointId, crosshair) }, pointToText = viewModel::pointToText,
     addShapingPoint = { routeId -> viewModel.addShapingPoint(routeId, crosshair) }, fetchWinds = viewModel::fetchWinds, fetchElevations = viewModel::fetchElevations,
