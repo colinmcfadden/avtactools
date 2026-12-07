@@ -58,6 +58,7 @@ import useVfrCharts from "./feature/vfrCharts/useVfrCharts";
 import { VFR_STYLE_ID } from "./feature/vfrCharts/vfrCharts";
 import useMgrsGrid from "./feature/mgrsGrid/useMgrsGrid";
 import useRouteDoghouses from "./feature/routeDoghouses/useRouteDoghouses";
+import useRouteTicks from "./feature/routeTicks/useRouteTicks";
 import { doghousesBesideLegs, flightDataWithLegs, lzLegs } from "./feature/routeDoghouses/lzLegs";
 import useSlopeOpacity from "./feature/terrain/slopeOpacity";
 import { useLocalPoints } from "./feature/localPoints/useLocalPoints";
@@ -167,6 +168,8 @@ function App() {
   const { showMgrsGrid, setShowMgrsGrid } = useMgrsGrid();
   // A doghouse on each leg of the routes shown: this browser's preference too, on until turned off.
   const { showRouteDoghouses, setShowRouteDoghouses } = useRouteDoghouses();
+  // Tick marks along the routes shown every interval of flight, and the interval: this browser's preference too.
+  const { showRouteTicks, setShowRouteTicks, routeTickInterval, setRouteTickInterval } = useRouteTicks();
   // How opaque the slope map is drawn: this browser's too.
   const { slopeOpacity, setSlopeOpacity } = useSlopeOpacity();
 
@@ -2315,6 +2318,10 @@ function App() {
           setShowMgrsGrid={setShowMgrsGrid}
           showRouteDoghouses={showRouteDoghouses}
           setShowRouteDoghouses={feat.routes ? setShowRouteDoghouses : undefined}
+          showRouteTicks={showRouteTicks}
+          setShowRouteTicks={feat.routes ? setShowRouteTicks : undefined}
+          routeTickInterval={routeTickInterval}
+          setRouteTickInterval={feat.routes ? setRouteTickInterval : undefined}
           vfrCharts={vfrCharts}
           overlays={overlayTools.overlays}
           onToggleOverlay={overlayTools.toggle}
@@ -2466,6 +2473,8 @@ function App() {
           vfrCharts={vfrCharts}
           showMgrsGrid={showMgrsGrid}
           showRouteDoghouses={showRouteDoghouses}
+          showRouteTicks={showRouteTicks}
+          routeTickInterval={routeTickInterval}
           mapOverlays={overlayTools.overlays}
           overlayFit={overlayTools.fit}
           importedLayers={drawsMapLayers ? mapLayers : null}
