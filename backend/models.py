@@ -415,6 +415,26 @@ class SavedDocument(SyncMixin, db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class SavedMapLayer(SyncMixin, db.Model):
+    """An imported map layer in a person's Library: an MBTiles we wrote, kept by its hash in the layers' store (docs/MAP_LAYERS.md).
+
+    ``layer_data`` is the JSON a pack item of kind ``maplayer`` holds too, ``{version, tiles, source, added_at}``; the file is never
+    in the database. Its hash and size are columns as well, so the Library lists, and ``maplayers.files`` finds what names a file,
+    without reading JSON. Only the server writes the data (an upload, a copy); a client renames and deletes. A tombstone blanks them.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    name = db.Column(db.String(100), nullable=False)
+
+    layer_data = db.Column(db.JSON, nullable=False)
+    tiles_sha256 = db.Column(db.String(64), nullable=True, index=True)
+    tiles_bytes = db.Column(db.BigInteger, nullable=False, default=0)
+    source_type = db.Column(db.String(10), nullable=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class SavedLZ(SyncMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
