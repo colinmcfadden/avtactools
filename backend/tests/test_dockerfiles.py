@@ -36,5 +36,24 @@ class CoolifyRewriteTests(unittest.TestCase):
                     continued = stripped.endswith("\\")
 
 
+class GeoidGridTests(unittest.TestCase):
+    """The grids are downloaded with pyproj alone, ahead of requirements.txt, so it must be the version requirements.txt pins:
+    pip would otherwise put another over it, and the grids would be checked against a pyproj the image does not run."""
+
+    def test_the_dockerfile_installs_the_pinned_pyproj(self):
+        dockerfile = (BACKEND / "Dockerfile").read_text()
+        requirements = (BACKEND / "requirements.txt").read_text()
+        arg = re.search(r"^ARG PYPROJ_VERSION=(\S+)$", dockerfile, re.MULTILINE)
+        pin = re.search(r"^pyproj==(\S+)$", requirements, re.MULTILINE | re.IGNORECASE)
+        self.assertIsNotNone(arg, "backend/Dockerfile has no ARG PYPROJ_VERSION")
+        self.assertIsNotNone(pin, "requirements.txt pins no pyproj")
+        self.assertEqual(arg.group(1), pin.group(1))
+
+    def test_the_grids_are_downloaded_before_requirements_txt(self):
+        dockerfile = (BACKEND / "Dockerfile").read_text()
+        self.assertLess(dockerfile.index("RUN python geoid_grids.py\n"), dockerfile.index("COPY requirements.txt"))
+        self.assertIn("python geoid_grids.py --check", dockerfile)
+
+
 if __name__ == "__main__":
     unittest.main()

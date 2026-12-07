@@ -516,8 +516,9 @@ class LibraryTests(LibraryCase):
         self.assertEqual([one['id'] for one in listed.get_json()], [layer['id']])
         self.assertIn('private', listed.headers['Cache-Control'])
         # Nothing of the upload is left but its state, kept to be asked about.
-        self.assertEqual(os.listdir(os.path.join(self.store_dir, 'incoming', status['id'])), ['upload.json', 'convert.log'] if
-                         len(os.listdir(os.path.join(self.store_dir, 'incoming', status['id']))) == 2 else ['upload.json'])
+        # Sorted: os.listdir gives a folder's names in the file system's order, which on CI's Linux is not the Mac's.
+        self.assertIn(sorted(os.listdir(os.path.join(self.store_dir, 'incoming', status['id']))),
+                      (['upload.json'], ['convert.log', 'upload.json']))
 
         link = self.links(self.head, tiles['sha256'])[tiles['sha256']]
         self.assertTrue(link['tiles'].startswith(f"/map-layer-tiles/{tiles['sha256']}/"))

@@ -1041,6 +1041,13 @@ simplifying can fold them, so rings are split and re-checked).
   the start of a line inside a multi-line `RUN` gets ARGs spliced into the
   command ("unknown instruction"). A plain `docker build` passes; only Coolify
   fails. `tests/test_dockerfiles.py` guards it.
+- **A download with no timeout fails a build at the 16th minute.** `pyproj sync` fetches the geoid grids with `urlretrieve`,
+  which never gives up on its own: on 2026-12-07 one TLS handshake to `cdn.proj.org` went unanswered and the kernel retried
+  for `tcp_retries2` (15, about 924 s) before the step failed, twice in a row, while the VM fetched the same files in under
+  a second. The step ran at all because it came after `requirements.txt`, which #214 had changed. `backend/geoid_grids.py`
+  now gives every connection 60 s and tries the sync five times (a rerun fetches only what is missing), in layers ahead of
+  `requirements.txt` with pyproj alone at its pinned version (`tests/test_dockerfiles.py` holds the two together). Any
+  download in a Dockerfile wants a timeout and a retry.
 - **A Kotlin `@Test` that returns a value is never run.** `fun x() = runBlocking { …; assertThrows<E> { … } }`
   returns the exception, and JUnit answers with a *warning* ("must not return a value. It will not be
   executed.") and moves on: the test is counted and never runs. Two live-server tests were dead for a while
