@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
-import { describeRouteChange, flotsFromItem, phaseLinesFromItem, routeSetData, routesFromItem, sharedRouteData } from "./packRoutes";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { describeRouteChange, flotsFromItem, holdsNothing, phaseLinesFromItem, routeSetData, routesFromItem, sharedRouteData } from "./packRoutes";
 import { packLocalId } from "./packRef";
-import { measuresCreateSummary, newItemOp, packItemId } from "./packSentences";
+import { emptySetOp, measuresCreateSummary, newItemOp, packItemId } from "./packSentences";
 import { restoreSketchRoute } from "../msnxImport/useRouteSketch";
 import { applyOpsTo } from "./packRebase";
 import { usePackItemSync } from "./usePackItemSync";
@@ -14,7 +14,13 @@ import { usePackItemSync } from "./usePackItemSync";
  *
  * A set's name is not in the sketch: it is kept here, and changes when it is renamed here
  * (renameSet) or by someone else.
+ *
+ * A set with nothing in it (no route, FLOT or phase line) leaves the pack when its last route is moved to another set
+ * (moveRoute), or when it is closed (removeEmpty): the owner's call of 2026-12-06, after the sets copied in from a Library and
+ * emptied into another stayed behind until someone removed them. One emptied by deleting its last route stays, so Undo can
+ * bring the route back. A removed set cannot come back (a pack never reuses an item's id), so its history goes with it.
  */
+
 
 const randomId = () =>
   typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -33,6 +39,7 @@ export const usePackRoutes = ({
   loadSketchRoutes,
   replaceRouteSet,
   removeRouteSet,
+  moveSketchRoute,
   onGone,
   onRefused,
   newId = randomId,
@@ -40,6 +47,8 @@ export const usePackRoutes = ({
 }) => {
   const [open, setOpen] = useState([]);
   const [names, setNames] = useState({});
+  // Sets this person has just emptied by moving their last route out, to take out of the pack once the move has gone.
+  const [emptying, setEmptying] = useState([]);
   const setIdOf = useCallback((uuid) => packLocalId(packUuid, uuid), [packUuid]);
 
   // The pack's route sets open here, as their items would have them.
@@ -165,5 +174,61 @@ export const usePackRoutes = ({
 
   const renameSet = useCallback((uuid, name) => setNames((n) => ({ ...n, [uuid]: name })), []);
 
-  return { openItem, closeItem, createItem, renameSet, setIdOf, open, flush: sync.flush };
+  /** Whether a set holds nothing: as it is here when it is open, else as the pack has it. */
+  const isEmpty = useCallback(
+    (uuid) => {
+      if (local.has(uuid)) return holdsNothing(local.get(uuid).doc);
+      const item = sync.items.get(uuid);
+      return Boolean(item) && holdsNothing(currentShape(item));
+    },
+    [local, sync.items, currentShape],
+  );
+
+  /**
+   * Takes a set with nothing in it out of the pack, after whatever was still waiting to go (the route just moved out of it), and
+   * off the map here. Returns whether it went (a pack that will not take it says why through onRefused).
+   */
+  const removeEmpty = useCallback(
+    (uuid) => {
+      if (readOnly || !isEmpty(uuid)) return false;
+      sync.flush();
+      const refused = edit([emptySetOp({ uuid, name: sync.items.get(uuid)?.name ?? names[uuid] ?? "", actor })]);
+      if (refused) {
+        onRefused?.(refused, uuid);
+        return false;
+      }
+      closeItem(uuid);
+      return true;
+    },
+    [readOnly, isEmpty, sync, edit, names, actor, onRefused, closeItem],
+  );
+
+  /**
+   * Moves a route from a set of the pack open here to another of its sets (moveSketchRoute: one step, which undo takes back in
+   * both). Answers `{ emptied }`: the set it left had nothing else in it, so it leaves the pack once the move has gone; null if the
+   * set it is in is not open here.
+   */
+  const moveRoute = useCallback(
+    (routeId, fromUuid, toUuid) => {
+      const from = local.get(fromUuid)?.doc;
+      // The set it goes to may have been made a moment ago (createItem), before it is open here.
+      if (!from || !toUuid || fromUuid === toUuid) return null;
+      moveSketchRoute(routeId, setIdOf(toUuid), setIdOf(fromUuid));
+      const emptied = holdsNothing({ ...from, routes: (from.routes ?? []).filter((route) => route.id !== routeId) });
+      if (emptied) setEmptying((list) => [...list, fromUuid]);
+      return { emptied };
+    },
+    [local, moveSketchRoute, setIdOf],
+  );
+
+  // Once the move is in the sets here (usePackItemSync has seen it and holds both halves to send), the set it emptied goes.
+  useEffect(() => {
+    if (emptying.length === 0) return;
+    setEmptying([]);
+    emptying.forEach((uuid) => {
+      if (local.has(uuid)) removeEmpty(uuid);
+    });
+  }, [emptying, local, removeEmpty]);
+
+  return { openItem, closeItem, createItem, renameSet, setIdOf, open, moveRoute, isEmpty, removeEmpty, flush: sync.flush };
 };

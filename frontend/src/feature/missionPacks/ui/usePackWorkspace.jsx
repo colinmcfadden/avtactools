@@ -9,6 +9,8 @@ import * as packApi from "../packApi";
 import { documentDetail } from "../../documents/documentWords";
 import { packDiagramId } from "../packLz";
 import { packLocalRef } from "../packRef";
+import { packRouteSetsOf, routesIntoSetOps } from "../packRoutes";
+import { MAX_BATCH } from "../packSession";
 import { actorName, renameSummary, updateFromOriginalSummary } from "../packSentences";
 import { useInviteLink } from "../useInviteLink";
 import { useMissionPack } from "../useMissionPack";
@@ -60,6 +62,13 @@ const store = (uuid) => {
 };
 
 const EMPTY_WORKSPACE = { diagramOrder: [], diagramsById: {}, activeDiagramId: null };
+
+const randomId = () =>
+  typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+// A new id in a pack: a route's (sketch-), a line's (flot-, pl-) or an item's (rt-), chosen here.
+const newPackId = (prefix) => `${prefix}-${randomId()}`;
+// A request's failure in the pack's words; one of our own (an Error with no request behind it) as it says.
+const inWords = (err) => (err?.isAxiosError || err?.response || err?.request ? packApi.packErrorMessage(err) : err?.message || "Something went wrong. Try again.");
 
 const REFUSED_WORDS = {
   read_only: "you can only look at this pack, so changes are not saved to it",
@@ -295,6 +304,7 @@ export const usePackWorkspace = ({
     loadSketchRoutes: sketch.loadSketchRoutes,
     replaceRouteSet: sketch.replaceRouteSet,
     removeRouteSet: sketch.removeRouteSet,
+    moveSketchRoute: sketch.moveSketchRoute,
     onGone: reportGone,
     onRefused: reportRefused,
   });
@@ -540,16 +550,20 @@ export const usePackWorkspace = ({
     [packLz, packRoutes, packPoints, packThreats, dock, documents, documentTarget],
   );
 
+  // Close here takes an item off this person's map and leaves it in the pack, but for a route set with nothing in it, which
+  // leaves the pack (the owner's call of 2026-12-06: an empty set is nobody's work).
   const closeItem = useCallback(
     (item) => {
       closedHere.current.add(item.uuid);
       if (item.kind === "lz") lz.removeDiagram(packDiagramId(open, item.uuid));
-      else if (item.kind === "route") packRoutes.closeItem(item.uuid);
+      else if (item.kind === "route") {
+        if (readOnly || !packRoutes.isEmpty(item.uuid) || !packRoutes.removeEmpty(item.uuid)) packRoutes.closeItem(item.uuid);
+      }
       else if (item.kind === "threatset") packThreats.closeItem(item.uuid);
       else if (item.kind === "pointset") packPoints.closeItem(item.uuid);
       else if (item.kind === "document" && documents?.viewing?.key === packDocumentKey(open, item.uuid)) documents.close();
     },
-    [lz, open, packRoutes, packPoints, packThreats, documents],
+    [lz, open, readOnly, packRoutes, packPoints, packThreats, documents],
   );
 
   // A document being read follows the pack: a new version (item.replace) opens again on it, and one removed, or of a pack no longer
@@ -586,6 +600,58 @@ export const usePackWorkspace = ({
     },
     [toast, refreshAll],
   );
+
+  // -- A Library route set added into a route set the pack has ----------------------------------------------
+
+  /** The route sets of a pack a Library set can join: the open pack's as it has them, another's as the server has it. */
+  const routeSetsOf = useCallback(
+    async (packUuid) => packRouteSetsOf(packUuid === open ? items : (await packApi.getPack(packUuid))?.items),
+    [open, items],
+  );
+
+  // The batches made for a Library set going into another pack's set, kept until the pack has taken them, so that trying again after
+  // a lost answer sends the same operations (the server answers an operation it has from its log: never twice).
+  const batchesInto = useRef(new Map());
+  /**
+   * Adds the routes of a Library set (`entry`) into the route set `into` of the pack `packUuid` (packRoutes.routesIntoSetOps). Into the
+   * open pack it is an edit like any other; into another pack its operations are sent there, and refused in words if not all taken.
+   */
+  const addRoutesInto = async (packUuid, entry, into) => {
+    const key = `${packUuid}|${into.uuid}|${entry.id}`;
+    const make = async (packItems) => {
+      const record = await library.loadRoute(entry.id);
+      const ops = routesIntoSetOps({ data: record?.route_data, recordName: entry.name, into, items: packItems, actor, newId: newPackId });
+      if (ops.length === 0) throw new Error("This save has no routes or lines to add.");
+      return ops;
+    };
+    try {
+      if (packUuid === open) {
+        // What the editors hold of the set goes first, so the routes go in after its last.
+        packRoutes.flush?.();
+        const refused = live.edit(await make(items));
+        if (refused) throw new Error(`The pack did not take them: ${REFUSED_WORDS[refused] ?? packApi.packErrorMessage(refused)}.`);
+        return;
+      }
+      let batches = batchesInto.current.get(key);
+      if (!batches) {
+        const ops = (await make((await packApi.getPack(packUuid))?.items)).map((op) => ({ ...op, client_op_id: randomId() }));
+        batches = [];
+        for (let i = 0; i < ops.length; i += MAX_BATCH) batches.push(ops.slice(i, i + MAX_BATCH));
+        batchesInto.current.set(key, batches);
+      }
+      for (const ops of batches) {
+        const answer = await packApi.sendOps(packUuid, { ops });
+        // Taken, but not applied: the set went from the pack meanwhile. Nothing is sent again.
+        if ((answer?.results ?? []).some((result) => result.status !== "applied")) {
+          batchesInto.current.delete(key);
+          throw new Error(`${into.name} is no longer in that pack. Choose again.`);
+        }
+      }
+      batchesInto.current.delete(key);
+    } catch (err) {
+      throw new Error(inWords(err));
+    }
+  };
 
   const actions = useMemo(
     () => ({
@@ -738,18 +804,26 @@ export const usePackWorkspace = ({
   } else if (dialog?.kind === "teams") {
     dialogs = <TeamsDialog teams={home.teams} me={me} onChanged={home.refresh} onClose={close} />;
   } else if (dialog?.kind === "addToPack") {
+    // From the Library while a pack is open, the open pack is the only one offered (its line in the switcher, else what is known of it).
+    const only = dialog.only
+      ? [home.packs.find((p) => p.uuid === dialog.only) ?? (meta?.uuid === dialog.only ? { ...meta, role: readOnly ? "viewer" : "editor" } : null)].filter(Boolean)
+      : null;
+    const routes = dialog.kind2 === "route" && dialog.entry.kind !== "mission" && Boolean(library.loadRoute);
     dialogs = (
       <AddToPackDialog
         itemName={dialog.entry.name}
-        packs={home.packs}
+        kind={dialog.kind2}
+        packs={only ?? home.packs}
+        routeSetsOf={routes ? routeSetsOf : undefined}
         onCancel={close}
-        onAdd={async (target) => {
-          await copyFromLibrary(target.uuid, { kind: dialog.kind2, record: dialog.entry, actor });
+        onAdd={async (target, into) => {
+          if (into) await addRoutesInto(target.uuid, dialog.entry, into);
+          else await copyFromLibrary(target.uuid, { kind: dialog.kind2, record: dialog.entry, actor });
           close();
           refreshAll();
           toast({
             tone: "pack",
-            message: `Added a copy of “${dialog.entry.name}” to ${target.name}`,
+            message: into ? `Added the routes of “${dialog.entry.name}” to ${into.name} in ${target.name}` : `Added a copy of “${dialog.entry.name}” to ${target.name}`,
             action: target.uuid !== open ? { label: "Open pack", onClick: () => openPack(target.uuid) } : undefined,
           });
         }}
@@ -767,20 +841,28 @@ export const usePackWorkspace = ({
           document: library.savedDocuments,
           maplayer: library.savedMapLayers,
         }}
+        routeSets={library.loadRoute ? packRouteSetsOf(items) : []}
         onCancel={close}
-        onAdd={async (chosen) => {
+        onAdd={async (chosen, into) => {
           let added = 0;
+          let joined = 0;
           for (const { kind, entry } of chosen) {
             try {
-              await copyFromLibrary(open, { kind, record: entry, actor });
-              added += 1;
+              if (into && kind === "route") {
+                await addRoutesInto(open, entry, into);
+                joined += 1;
+              } else {
+                await copyFromLibrary(open, { kind, record: entry, actor });
+                added += 1;
+              }
             } catch (err) {
-              toast({ tone: "error", message: `“${entry.name}”: ${packApi.packErrorMessage(err)}` });
+              toast({ tone: "error", message: `“${entry.name}”: ${inWords(err)}` });
             }
           }
           close();
           live.refresh?.();
           if (added) toast({ tone: "pack", message: `Added ${added === 1 ? "a copy" : `${added} copies`} to ${meta.name}` });
+          if (joined) toast({ tone: "pack", message: `Added the routes of ${joined === 1 ? "one route set" : `${joined} route sets`} to ${into.name}` });
         }}
       />
     );
@@ -1084,9 +1166,16 @@ export const usePackWorkspace = ({
       }
     : null;
 
-  /** Copies a Library record into the open pack (the Library's "Add to pack"). */
+  /**
+   * Copies a Library record into the open pack (the Library's "Add to pack"). A set of sketched routes, in a pack that has route sets
+   * it can join, asks first where it goes (the dialog, for the open pack alone).
+   */
   const copyIn = useCallback(
     async (kind, entry) => {
+      if (kind === "route" && entry.kind !== "mission" && library.loadRoute && packRouteSetsOf(items).length > 0) {
+        setDialog({ kind: "addToPack", kind2: kind, entry, only: open });
+        return;
+      }
       try {
         await copyFromLibrary(open, { kind, record: entry, actor });
       } catch (err) {
@@ -1095,7 +1184,7 @@ export const usePackWorkspace = ({
       live.refresh?.();
       toast({ tone: "pack", message: `Added a copy of “${entry.name}” to ${meta?.name ?? "the pack"}` });
     },
-    [open, actor, live, toast, meta],
+    [open, actor, live, toast, meta, items, library],
   );
 
   // The Library's LZ/PZs parked while a pack is open, and how many have unsaved changes.
