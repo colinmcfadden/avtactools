@@ -1,7 +1,9 @@
 # Strip charts for GPS-degraded flight — plan
 
-Status: **proposed** (2026-12-06), waiting on the owner's answers (§9). Nothing here is built. The samples in §2.2 were drawn on a
-developer's machine with the brief's own code, plus a few changes made for the samples only.
+Status: **proposed** (2026-12-06), waiting on the owner's answers (§9). **The Export menu's strip charts are built** (2026-12-07, §7.4):
+the brief's narrow strip printed on its own, at 1:50,000, 1:100,000 or 1:250,000, with the person's map layers, the map's doghouses and
+the tick marks. The rest is not built. The samples in §2.2 were drawn on a developer's machine with the brief's own code, plus a few
+changes made for the samples only.
 
 The owner asked for an "investigation spike for creating strip charts for gps-degraded environments that can be printed or opened
 on a tablet. It would be high-res strip charts with dog houses." This file covers:
@@ -592,10 +594,10 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 |---|---|---|---|
 | **S1** | USGS topo as the strip base and default, and Mapbox off printed strips; the base at 300 px/in; doctrine's symbols and colours; 10 km grid at 1:250,000 (`stripGrid.js`, `strip-grid.json` regenerated, Android's `StripGrid` follows) | server, web, Android | the owner's answers 3 and 8 |
 | **S2** | `stripCharts` taken out of the brief; the card format and its centring rule; 1:50,000; fixture cases; Android's `StripCharts` follows | web, contracts, Android | — |
-| **S3** | The export: the dialog (*Strip charts…* on a route set, a route, and the Export menu); the server's strip job and PDF; the download | web, server | S1, S2 |
-| **S3b** | Imported map layers on the strip, over the base: the dialog's list (layers that touch the strips, those switched on ticked); the server's access check, turned layer and composite; the legend line | web, server | S3, the map-layers work merged |
-| **S4** | Doghouses in doctrine's order on the strip, and on the map and the overlay from the same function; checkpoint arrival times | web, server, contracts, Android | S3, the owner's answer 4 |
-| **S5** | Ticks on the strip | web, server | the tick-mark work |
+| **S3** | The export: the dialog (*Strip charts…* on a route set, a route, and the Export menu); the server's strip job and PDF; the download. **Built in part** (§7.4): the Export menu's dialog and a PDF made while the request waits; not the route set's and route's menus, nor a job | web, server | S1, S2 |
+| **S3b** | Imported map layers on the strip, over the base: the dialog's list (layers that touch the strips, those switched on ticked); the server's access check, turned layer and composite; the legend line. **Built** (§7.4) | web, server | S3, the map-layers work merged |
+| **S4** | Doghouses in doctrine's order on the strip, and on the map and the overlay from the same function; checkpoint arrival times. **The map's own doghouse is on the export's strips** (§7.4); doctrine's order and arrival times wait on answer 4 | web, server, contracts, Android | S3, the owner's answer 4 |
+| **S5** | Ticks on the strip. **Built for the export** (§7.4) | web, server | the tick-mark work |
 | **S6** | Magnetic: WMM in the shared code, with NOAA's test values as a fixture; the strip's magnetic headings and declination; then wherever else the owner wants it | web, contracts, Android | the owner's answer 5 |
 | **S7** | Delivery: keep as a document (Library or pack); Android's *Strip charts…* in the Routes panel; the ForeFlight geospatial-PDF try | server, Android | Documents launched; S3 |
 | **S8** | Terrain and hazards: highest ground and obstacle per strip; DOF obstacles within 10 NM | server | S3 |
@@ -606,6 +608,44 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 - S1 alone already makes the brief's strips better, and printable under their terms.
 - S1 to S4 is the owner's request as stated: "high-res strip charts with dog houses".
 - S5 and S6 make it a strip a crew can fly without GPS.
+
+### 7.4 What is built: the Export menu's strip charts (2026-12-07)
+
+The owner asked, on 2026-12-07, for strip charts outside the brief ("we need an option in the export menu"), with the imported map layers
+on the map used ("a 1:50k overlay map that I want to be able to use"), and "the doghouses and tick marks if enabled in the layers". What
+was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strips; nothing of S1, S2 or S6 on:
+
+- **Where**: *Strip charts* in the top bar's Export menu, for an account with `exports` and `routes`, offered while a route with two
+  named points is shown (`App.jsx`'s `stripsKind`). Its dialog (`feature/stripExport/StripChartsDialog.jsx`) takes the plan as it stood
+  when it opened (the app draws again as the map moves, and the strips are not cut again for that).
+- **The strips are the brief's**, cut by the same code: `compile.js`'s `stripChartsOfRoutes` runs `stripChartsOf` on the routes shown,
+  each planned as it stands, with the open LZ/PZs (`lzCards`) and the visible threats on them. The brief's own output is unchanged, so
+  `brief/compile.json` and Android's port need nothing. **1:50,000** is offered here (`EXPORT_STRIP_SCALES`), not in the brief. The narrow
+  strip only (no card), at the brief's 200 px/in, in the brief's colours.
+- **Map layers** (§5.4, answer 11's first part given by the owner's request): the layers **switched on in Layers** (`mapLayers.drawn`) are
+  listed and ticked, each at its opacity; one that does not reach the strips cannot be ticked; one switched off is not listed. The server
+  draws only those `maplayers.access.files_seen_by` allows the person (the body's list is never trusted), reads its levels and tile size
+  from the file (`maplayers.serve.describe`), reads each tile through `serve.tile` at the strip's level or the layer's nearest
+  (`StripFrame`'s `min_zoom`), turns it with the strip (premultiplied, so a transparent edge darkens nothing) and lays it over the base at
+  its opacity (`figures.layer_image`), and names the layers drawn in the strip's corner (`SHEET 4157 over USGS The National Map`). A
+  layer that would take more than 1,200 tiles for one strip (far finer than the strip) is left off it.
+- **Doghouses and ticks** start as Layers' **Route doghouses** and **Route ticks** are (`useRouteDoghouses`, `useRouteTicks`, the
+  interval too) and can be changed in the dialog. A doghouse is **the map's** (`routeDoghouses.js`: point flown to, true course, time, km,
+  airspeed; doctrine's order waits on answer 4), placed at the middle of its leg's run on each strip that holds at least a tenth of a
+  strip of it (or nearly all of the leg), beside the line on the right of the way flown (on the left where the right runs off the strip),
+  turned by the leg's course less the strip's, its text at the legs' 7 pt (`figures._strip_doghouses`). With doghouses on, the brief's
+  leg notes are left off. Ticks are `routeTicks.js`'s at the chosen interval, a bar across the line and the time on a pill off its left
+  end, a time left out where it would cover another's (`figures._strip_ticks`). **Only the strip's own piece of the route carries them**
+  (`stripExport.js`'s `onStripLine`, `legOnStrip`): where a later leg crosses a strip's ground, its doghouse and ticks are on the strip
+  that draws that leg, never floating beside a line that is not there.
+- **The PDF**: `POST /api/strips/pdf` (`routes/strip_routes.py`, needs `exports`, a heavy request) draws each strip (`figures.draw_strip`
+  with its layers), lays them out three to a page, a route's together (`pages.build_strips`, `templates/strips.html`), and Gotenberg prints
+  them; nothing is kept. **Made while the request waits, not as a job**: the brief's PDF does the same with as many strips (60). Measured
+  on a developer's machine (2026-12-07), a strip at 1:50,000 on USGS topo drew in 0.16 to 0.34 s in a fresh process (tiles USGS's CDN
+  had lately served) and 0.06 s with its tiles in memory, so 60 strips are well inside Cloudflare's 100 s; a slow day at USGS, or the
+  sectional's or NAIP's slower services, is what could meet it, and the job of §7.1 is the way out if it does.
+- **Not built**: *Strip charts…* on a route set or a route; the card; 300 px/in; doctrine's colours; magnetic; keeping the PDF as a
+  document; Android; and the brief's own strips still have no doghouses, ticks or map layers (the owner's answer 11's third part).
 
 ---
 
@@ -643,7 +683,7 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 10. **Access.** Can everyone with `exports` make strips, or should strips be a feature of their own, off until launch as the brief was?
 11. **Imported layers** (§5.4; the owner asked for them on 2026-12-06). Should the layers switched on in the Layers control be ticked by
     default? Should a layer that covers a whole strip be allowed to stand in for the base map? Should the brief's strips offer layers
-    too?
+    too? *The first is answered by the owner's request of 2026-12-07: those switched on are used, so the export ticks them (§7.4).*
 
 ---
 

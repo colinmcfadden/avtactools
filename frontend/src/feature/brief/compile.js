@@ -1307,5 +1307,28 @@ const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems) => {
   return strips;
 };
 
+/** The scales the Export menu's strip charts are cut at: the brief's two and 1:50,000, a crew's own sheets' scale (docs/STRIP_CHARTS.md). */
+export const EXPORT_STRIP_SCALES = [50000, ...STRIP_SCALES];
+
+/**
+ * Strip charts of routes outside a brief (the Export menu's, feature/stripExport): each route cut as the brief cuts its own,
+ * at `scale`, with the LZ/PZs (`stops`: `{ name, target }`) and threats that lie on each strip. A route is planned as it
+ * stands (its own date, or none); one with fewer than two named points has none. Returns the strips and what could not be
+ * cut, in the brief's words.
+ */
+export const stripChartsOfRoutes = (routes, { scale = STRIP_SCALES[0], stops = [], threats = [] } = {}) => {
+  const problems = [];
+  const flowRoutes = (Array.isArray(routes) ? routes : []).flatMap((route) =>
+    readRoutes({ id: route?.setId ?? "routes", data: { routes: [route] } }, ""));
+  const flowStops = (Array.isArray(stops) ? stops : [])
+    .filter((s) => num(s?.target?.lat) !== null && num(s?.target?.lon) !== null)
+    .map((s) => {
+      const name = String(s.name ?? "").trim() || "LZ/PZ";
+      return { name, role: defaultRole(name), target: s.target };
+    });
+  const shown = (Array.isArray(threats) ? threats : []).filter((t) => num(t?.lat) !== null && num(t?.lon) !== null);
+  return { strips: stripChartsOf(flowRoutes, flowStops, shown, scale, problems), problems };
+};
+
 /** A step's script as plain sentences, a write-in as a line: for the sandtable and anything that reads text. */
 export const scriptText = (step) => step.script.map(partsText);
