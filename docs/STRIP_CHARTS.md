@@ -9,8 +9,12 @@ on a tablet. It would be high-res strip charts with dog houses." This file cover
 - what the app already has;
 - what to change, and the formats;
 - which base maps may be printed under their terms;
+- the person's own imported map layers (MBTiles, GeoTIFF, georeferenced PDF) drawn on a strip over the base map;
 - how a strip reaches the tablet;
 - the steps.
+
+The owner added, the same day: "make sure that if desired, imported MBTiles/GeoTIFFs, etc being built in the other session can be
+included as strip map imagery on top of a basemap where applicable." That is §5.4.
 
 Where this plan and the code disagree once it is built, the code wins (AGENTS.md §16). Sources are in §10.
 
@@ -183,6 +187,7 @@ coarser (13), enlarged. Right: 1:50,000 at level 15.*
    - a card or the narrow strip;
    - 1:50,000, 1:100,000 or 1:250,000;
    - USGS topo, the VFR chart or USGS imagery;
+   - over that base, any of the person's imported map layers that cover the route, each at its own opacity (§5.4);
    - letter or A4;
    - made in the background, as the mission overlay is, and downloaded.
 3. **Doghouses on the strip, in doctrine's order:** next point, heading, distance in the scale's unit, time en route. The map's and the
@@ -381,7 +386,8 @@ strip needs it most. **The model expires**: a build after 2029 needs WMM2030's c
 | **VFR chart**: our FAA chart build, or ArcGIS's where it does not reach | **Yes, public domain.** The FAA asks that tailored versions keep the original's notations and symbology, which a crop of the chart does | 1:250,000; airspace and obstacles | A sectional is 1:500,000, a TAC 1:250,000, a helicopter chart 1:125,000; the build stacks them, finest on top. The strip names the chart's edition and expiry, as the brief's figures do |
 | **USGS imagery** (The National Map, `USGSImageryOnly`, NAIP in CONUS) | **Yes, public domain** (USDA and USGS). NAIP after 2019 was once said to be heading for a licence; check before release (AGENTS.md §13 already says so for the LiDAR's colour) | Imagery strips: what the ground looks like | Not offered anywhere in the app yet; one source entry |
 | **Mapbox** Outdoors or Satellite | **No.** Mapbox's Product Terms §1.7 forbid any printed or static digital copy (PDF, JPG, PNG) except as listed: promotion, 100 Studio exports, and only Mapbox Streets v8. §1.7.4 allows buying print rights in an order | The screen | **What the brief prints today** (MISSION_BRIEF.md's owner decision 10, still open) |
-| None | — | A route on white, for drawing on | |
+| **An imported map layer** (the map-layers work: an MBTiles, GeoTIFF or georeferenced PDF the person uploaded, §5.4) | **The person's own file, on their own terms.** They chose to upload it and to print it; the strip names it. Unclassified only (AGENTS.md §2) | Whatever it is: a unit's 1:50,000 map, a mosaic of fresh imagery, an air-assault graphic | Drawn **over** the base map where it covers the strip, never in place of the base where it does not |
+| None | — | A route on white, for drawing on | With an imported layer, the layer alone |
 
 **Recommended:**
 - **USGS topo by default**;
@@ -437,6 +443,59 @@ There are two ways to get one, in order of cost.
 - What it costs: weeks of work and a style to keep.
 
 **Recommendation:** try the first once crews have flown the USGS strips and said whether the words are too small.
+
+### 5.4 Imported map layers on a strip
+
+Another session (item 6, `docs/MAP_LAYERS.md`, not merged yet) lets a person import an MBTiles, a GeoTIFF or a georeferenced PDF as a
+**map layer**. Each is drawn on the map as an overlay with an opacity, over whichever base map is chosen.
+
+What that work already does, and what the strip relies on:
+- **The server converts every upload into an MBTiles of its own** (raster tiles in Web Mercator) and keeps it by SHA-256 under
+  `MAP_LAYERS_DIR`. It keeps nothing else, including the original file.
+- **The layer is a Library record** (`SavedMapLayer`) **or a pack item** of kind `maplayer`. Its data names the file and its `bounds`,
+  `minzoom`, `maxzoom` and tile format.
+- **The server reads one tile from that file with no HTTP** (`maplayers.serve.tile(digest, z, x, y)`), as the brief's figures read our
+  VFR chart build (`charts.serve`).
+- **Who may see a file is one check** (`_seen_by` in `routes/map_layer_routes.py`): the person's live Library layers, and the live
+  layers of the packs they are in.
+- Its owner's answer 4 left map layers **out of the mission overlay**: the MBTiles download stands in there. The strip is a different
+  product, and the owner wants layers on it.
+
+**How a strip draws them:**
+- **Chosen in the export dialog.** It lists the person's layers (the Library's, and the open pack's) whose bounds touch the routes'
+  strips. Ticked by default: the ones switched on in the Layers control, at the opacity set there. Layers that touch no strip are not
+  offered. The brief's setup can offer the same choice later, since it uses the same drawer.
+- **Sent by reference, never as pixels.** The client sends each layer's file hash and opacity. The server keeps only the files that
+  `_seen_by` allows for the person asking, as the layers' signed links do, and ignores the rest without a word. This holds in a pack too:
+  every member may draw the pack's layers.
+- **Drawn in this order:** the base map, then each layer over it in the order the Layers control lists them, then the plan's vector marks
+  (grid, route, doghouses, ticks, names). That is the map's own order.
+- **Each layer is fetched and turned on its own**, through the same `StripFrame` as the base:
+  - at the layer's own finest level that is as sharp as the strip, between its `minzoom` and `maxzoom`;
+  - turned course up and cut out with a transparent fill, rather than the base's grey;
+  - kept with its alpha, since the base's tile reader flattens transparency onto grey and a layer's must not;
+  - laid on the base at its opacity.
+
+  Its tiles come off the server's own disk, so a layer adds next to nothing to the job's time. The tile size is read from the record if
+  the map-layers work records it, else from the first tile.
+- **"Where applicable":**
+  - A layer is drawn only on the strips it reaches. Outside its bounds, and where its tiles are transparent, the base map shows.
+  - Where the strip is finer than the layer's finest level, the layer is enlarged, and the legend says so (*ELLIJAY 1-50K enlarged 3×*),
+    as the map says for the VFR charts.
+  - A layer that covers a whole strip may stand in for the base (*None* under it). One that does not, leaves the base everywhere else.
+- **Named in the legend line**, with the base: *USGS The National Map · imported: ELLIJAY 1-50K.pdf*. A layer is the person's own file.
+  Printing it follows its own terms and markings, which are theirs to know. The app's rule still holds: unclassified only, no CUI.
+- **At night:** the night PDF turns the layer's lightness over with the base's.
+- **On Android:** the server draws the layers, so Android's *Strip charts…* (S7) can offer them before Android draws layers on its own
+  map (their M4). It needs only to read the `maplayer` records and pack items the feed already carries from API 4.0.0 (names, bounds,
+  file hash), which it passes over today.
+
+**What it needs from the map-layers work, all already in its design:**
+- `maplayers.serve.tile` callable from the strip job's process;
+- the access check usable outside its own route;
+- the tile size, recorded or readable.
+
+Nothing changes in their storage, routes or API version. The strip job takes a list of hashes, as `POST /api/map-layers/links` does.
 
 ---
 
@@ -502,7 +561,8 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
    - the grid (`withStripGrids`);
    - the doghouses, ticks and checkpoint times as data, each from its own shared function.
 
-   It sends them to the server with the options: format, scale, base, paper, night.
+   It sends them to the server with the options: format, scale, base, paper, night, and the imported layers chosen (each file's hash
+   and its opacity, §5.4).
 2. **The server makes a job**, as the mission overlay does (`overlay_jobs.py`). A 1:50,000 route is about two thousand tiles, more than a
    request may take behind Cloudflare's 100 s. The job:
    - draws each strip (`figures.draw_strip`, extended);
@@ -522,6 +582,8 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 - **Doctrine's symbols and colours** in `strip_overlay_svg`: black on white casing, ACP circle-dot, LZ triangle, red hazards.
 - **New marks**, from the data sent: doghouses, ticks and checkpoint times.
 - **The grid's spacing** follows the strip: 10 km at 1:250,000.
+- **Imported layers** (§5.4): only the files `_seen_by` allows for the person asking. Each is read through `maplayers.serve.tile`,
+  turned with a transparent fill, and laid over the base at its opacity, under the vector marks.
 
 ### 7.3 Steps
 
@@ -530,6 +592,7 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 | **S1** | USGS topo as the strip base and default, and Mapbox off printed strips; the base at 300 px/in; doctrine's symbols and colours; 10 km grid at 1:250,000 (`stripGrid.js`, `strip-grid.json` regenerated, Android's `StripGrid` follows) | server, web, Android | the owner's answers 3 and 8 |
 | **S2** | `stripCharts` taken out of the brief; the card format and its centring rule; 1:50,000; fixture cases; Android's `StripCharts` follows | web, contracts, Android | — |
 | **S3** | The export: the dialog (*Strip charts…* on a route set, a route, and the Export menu); the server's strip job and PDF; the download | web, server | S1, S2 |
+| **S3b** | Imported map layers on the strip, over the base: the dialog's list (layers that touch the strips, those switched on ticked); the server's access check, turned layer and composite; the legend line | web, server | S3, the map-layers work merged |
 | **S4** | Doghouses in doctrine's order on the strip, and on the map and the overlay from the same function; checkpoint arrival times | web, server, contracts, Android | S3, the owner's answer 4 |
 | **S5** | Ticks on the strip | web, server | the tick-mark work |
 | **S6** | Magnetic: WMM in the shared code, with NOAA's test values as a fixture; the strip's magnetic headings and declination; then wherever else the owner wants it | web, contracts, Android | the owner's answer 5 |
@@ -552,7 +615,8 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 - **One doghouse and one tick, everywhere.** The map, the mission overlay, the brief and the strip all take them from the same functions.
 - **Nothing is kept** except what the person asks to keep: the PDF lives for its download, or as a document they made.
 - **Unclassified only.** Every page says so, and says that it is generated from the plan and is not an official chart.
-- **Nothing is drawn from a map whose terms do not allow printing.**
+- **Nothing is drawn from a map whose terms do not allow printing.** An imported layer is the person's own, and is named on the strip.
+- **A layer is drawn only for someone who may see it**: the same check as the map's signed links.
 
 ---
 
@@ -576,6 +640,9 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 8. **Colours.** Doctrine's black and red with a white casing, and never blue. Anything your unit's SOP changes?
 9. **Obstacles.** Draw the FAA's obstacles, and from what height AGL? List those within 10 NM that fall off the strip?
 10. **Access.** Can everyone with `exports` make strips, or should strips be a feature of their own, off until launch as the brief was?
+11. **Imported layers** (§5.4; the owner asked for them on 2026-12-06). Should the layers switched on in the Layers control be ticked by
+    default? Should a layer that covers a whole strip be allowed to stand in for the base map? Should the brief's strips offer layers
+    too?
 
 ---
 
