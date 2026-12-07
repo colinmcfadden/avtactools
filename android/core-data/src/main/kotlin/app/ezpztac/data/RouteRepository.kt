@@ -170,6 +170,9 @@ class RouteRepository(
         return copy
     }
 
+    /** Whether [uuid] is an imported mission (whose routes are its file's), asked without reading its file. */
+    suspend fun isMission(uuid: String): Boolean = sync.record(RecordKind.MISSION, uuid) != null
+
     /** The `.msnx` a mission is, as it is stored now (the edits already saved written into it), or null if the mission or its file is not here. */
     suspend fun missionFile(uuid: String): ByteArray? = sync.file(RecordKind.MISSION, uuid)
 

@@ -626,13 +626,14 @@ private fun Empty(state: LibraryUiState) {
 internal fun NameTakenChoice(keepBothName: String, replace: Boolean, onReplace: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.xs.dp)) {
         Text("How to save it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Choice(!replace, "Keep both", "Save this one as “$keepBothName”.") { onReplace(false) }
-        Choice(replace, "Replace the saved one", "Overwrite it with this version. The old version is not kept.") { onReplace(true) }
+        RadioChoice(!replace, "Keep both", "Save this one as “$keepBothName”.") { onReplace(false) }
+        RadioChoice(replace, "Replace the saved one", "Overwrite it with this version. The old version is not kept.") { onReplace(true) }
     }
 }
 
+/** One answer of a choice of several, the whole of it a radio button: its [title], and what it means under it. */
 @Composable
-private fun Choice(selected: Boolean, title: String, supporting: String, onSelect: () -> Unit) {
+internal fun RadioChoice(selected: Boolean, title: String, supporting: String, onSelect: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(Tokens.Radius.md.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent,

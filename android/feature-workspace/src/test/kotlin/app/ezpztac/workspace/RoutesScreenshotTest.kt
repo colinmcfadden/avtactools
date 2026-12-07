@@ -96,6 +96,21 @@ class RoutesScreenshotTest {
     @Test fun routePlanNight() = shot("plan-night", ThemeMode.Night, scroll = false) { RoutePlanPage(plan(), RoutesActions(), "16S GC 28936 55287", 1) }
     @Test fun routePlanFirst() = shot("plan-first", scroll = false) { RoutePlanPage(plan(held = "p1"), RoutesActions(), "16S GC 28936 55287", 1) }
 
+    /** *Move to another set…*'s question (the web's MoveRouteDialog), its content as the dialog draws it. */
+    @Test
+    fun moveRoute() = shot("move") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(top = 120.dp)) {
+            Column(Modifier.padding(24.dp)) {
+                androidx.compose.material3.Text("Move ROUTE 1", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp))
+                MoveRouteContent(
+                    "ROUTE 1",
+                    MoveOffer("SERIAL 1", listOf(MoveTargetUi("s2", "SERIAL 2", "2 routes · 9 points"), MoveTargetUi("s3", "EXFIL", "0 routes · 0 points")), "ROUTES 4"),
+                    onMove = {},
+                )
+            }
+        }
+    }
+
     @Test
     fun toolbar() = shot("toolbar", scroll = false) {
         Box(Modifier.padding(top = 200.dp)) { RouteToolbar(RouteDrawingUi(3, true), null, RoutesActions()) }
