@@ -52,6 +52,7 @@ import StartAtLocation from "../feature/startLocation/StartAtLocation";
 import MapTap from "../feature/phoneFrame/MapTap";
 import GraphicScale from "../feature/graphicScale/GraphicScale";
 import RouteDoghouseLayer from "../feature/routeDoghouses/RouteDoghouseLayer";
+import RouteTickLayer from "../feature/routeTicks/RouteTickLayer";
 
 // Fix for default Leaflet marker icons in React
 delete L.Icon.Default.prototype._getIconUrl;
@@ -260,6 +261,9 @@ const MapView = ({
   mapStyle,
   showMgrsGrid,
   showRouteDoghouses = true,
+  // Tick marks along the routes every interval of flight, and the interval in seconds: this browser's (useRouteTicks).
+  showRouteTicks = true,
+  routeTickInterval,
   mapOverlays = [],
   overlayFit = null,
   // The imported map layers switched on (feature/mapLayers): { drawn, links, base, fit, tileFailed } of useMapLayers.
@@ -529,6 +533,9 @@ const MapView = ({
           snapPoints={localSnapPoints}
           drawing={isDrawingLZ || isSketchingRoute || isDrawingBackstop || isDrawingLine}
         />
+
+        {/* A tick every interval of flight along the routes shown, with its time; in an overlay export as on the screen */}
+        <RouteTickLayer routes={routesForDoghouses} shown={showRouteTicks} interval={routeTickInterval} />
 
         {/* A doghouse on each leg of the routes shown, from the route's plan; in an overlay export as on the screen */}
         <RouteDoghouseLayer routes={routesForDoghouses} shown={showRouteDoghouses} />

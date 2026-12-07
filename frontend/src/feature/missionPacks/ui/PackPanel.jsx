@@ -10,6 +10,7 @@ import { historyLines } from "../packHistory";
 import { documentDetail } from "../../documents/documentWords";
 import { layerDetail } from "../../mapLayers/mapLayers";
 import { changedSince } from "../usePackSeen";
+import { CLOSING_EMPTY, holdsNothing } from "../packRoutes";
 import "./packs.css";
 
 /*
@@ -103,7 +104,16 @@ const ItemRow = ({ item, isOpen, isNew, editing, readOnly, canEdit, onOpen, acti
         items={[
           {
             icon: isOpen ? (layer ? "eyeOff" : "x") : "eye",
-            title: isOpen ? (layer ? "Switch off" : "Close here") : layer ? "Show on the map" : "Open",
+            // A route set with nothing in it leaves the pack when it is closed (usePackWorkspace's closeItem), and says so.
+            title: !isOpen
+              ? layer
+                ? "Show on the map"
+                : "Open"
+              : layer
+                ? "Switch off"
+                : item.kind === "route" && !readOnly && canEdit && holdsNothing(item.data)
+                  ? CLOSING_EMPTY
+                  : "Close here",
             text: isOpen ? (layer ? "In this browser; it stays in the pack" : "It stays in the pack") : undefined,
             onSelect: () => (isOpen ? actions.close(item) : onOpen(item)),
             hidden: item.kind === "lz" && isOpen,

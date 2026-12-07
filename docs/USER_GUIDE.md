@@ -196,6 +196,18 @@ Each doghouse is turned to its leg, so it reads upright when the map is turned t
 
 ![Route doghouses in an exported overlay](images/39-route-doghouses.jpg)
 
+### Tick marks along a route
+
+Along every route on the map there is a tick mark at each interval of flight, every 30 seconds unless you choose another, with the time the aircraft should be there, so a crew flying without GPS knows where it should be at a time on the clock and can tie that to the ground under it. The times are the route's plan, the same as the route panel's: each leg flown at its planned ground speed, from its airspeed and wind, along the line as it is drawn, shaping points included. So the ticks fall at equal times, not equal distances: they close up on a slow leg or into the wind.
+
+- **With a clock on the route** (a point holding the time, such as the TOT), each tick is on a round time of that clock (`14:32:00`, `14:32:30`) and says it. The clock is written as you typed it, with no Z or L.
+- **Without a clock**, each tick says the time since the first point (`+05:30`), as a stopwatch started at the SP would.
+- Ticks count from the first point without a break, and stop at a leg the plan cannot time (a wind its airspeed cannot fly into).
+
+A tick is a short black bar across the line, with its time on the left of the way flown (the doghouses are on the right), turned to the line so it reads upright when the map is turned track-up. As you zoom out the labels thin first, then the ticks, to round steps (every minute, five minutes, ten…), so they never run together. Turn them off and on, and choose the interval (15 s, 30 s, 1 min, 2 min or 5 min), with **Route ticks** in **Layers**; your browser remembers both, and they are not saved with the route. They go into a mission overlay as they are drawn. The Android app does not draw them yet.
+
+![Route ticks, and their switch and interval in Layers](images/43-route-ticks.jpg)
+
 ### Arranging routes: sets, moving, combining and colours
 
 | A route's menu | Its colours |
@@ -309,6 +321,11 @@ A Mission Pack is a shared space for one operation: everyone in it edits the sam
 - **New pack**: name it, say what it is for, and choose who can open it (just you, a team as editors or viewers, or particular people). People on your teams are found by name; anyone else gets an email.
 - **While a pack is open** the top bar turns violet and says whether everything has reached everyone. Anything you start goes into the pack: a new target, a sketched route, imported local points, a threat. There is no Save: the pack keeps every change. Your Library work is put aside meanwhile and comes back as you left it when you switch back.
 - **The Pack panel** lists what is in the pack and who changed it last; a violet dot marks what someone else changed since you looked. **History** is every change, newest first. An item copied from your Library says so, and offers **Update** when your original has changed.
+- **Adding a route set from your Library** (**Add from Library** in the Pack panel, or **Add to Mission Pack…** in the Library) asks where its routes go when the pack has route sets: into a route set of its own, as before, or into one the pack has, beside its routes. Routes added into a set are copies with names of their own there; they are not updated from your Library later. Its FLOTs and phase lines go to the pack's control measures.
+
+  ![Adding a Library route set into one of the pack's](images/43-pack-routes-into.jpg)
+
+- **A route set left empty leaves the pack.** Moving the last route out of a pack's route set removes the set (the history says so), and a set with nothing in it offers **Close and remove from pack** in place of **Close here**. A set emptied by deleting its last route stays until you close it, so **Undo** can bring the route back.
 - **Members** (Invite, for the owner): add people, change roles, share with a team, resend or withdraw invitations. Everyone in a pack sees everything in it, threats included.
 - **Finish pack** makes it read-only for everyone; the owner can reopen it. Anyone can still view, export and save copies to their Library.
 - **Manage teams** (bottom of the switcher): make a team, invite people by email, and set who manages it.

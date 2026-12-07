@@ -5,6 +5,7 @@ import app.ezpztac.data.PackFacts
 import app.ezpztac.missionpacks.KeptOutcome
 import app.ezpztac.missionpacks.PackItemView
 import app.ezpztac.missionpacks.PackNotice
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.network.PackEvent
 import app.ezpztac.network.PackEventPage
 import java.time.Instant
@@ -44,6 +45,12 @@ interface PackPanelDoor {
     /** Closes [item] in its editor, where it is open; it stays in the pack. */
     suspend fun closeItem(item: String)
 
+    /** *Close here*: [item] closed in its editor, and a route set with nothing in it taken out of the pack (`OpenPack.closeHere`). Whether it left the pack. */
+    suspend fun closeHere(item: String): Boolean {
+        closeItem(item)
+        return false
+    }
+
     /** Renames [item] for everyone; null once it is on its way, else why not (`PackWorkspace`'s reasons). */
     suspend fun renameItem(item: String, name: String): String?
 
@@ -82,6 +89,8 @@ data class PackItemUi(
     val sending: Boolean,
     val canOpen: Boolean,
     val description: String,
+    /** A route set with nothing in it (no route, FLOT or phase line): its *Close here*, for an editor, takes it out of the pack ([PackRoutes.CLOSING_EMPTY]). */
+    val empty: Boolean = false,
 )
 
 /** The items of one kind, under their heading ("LZ/PZ", "Routes", "Point sets"). */
@@ -313,7 +322,10 @@ object PackPanelWords {
     }
 
     /** "That change was not saved to the pack: …." */
-    fun refused(reason: String): String = "That change was not saved to the pack: ${REFUSED_WORDS[reason] ?: "the pack would not take it"}."
+    fun refused(reason: String): String = "That change was not saved to the pack: ${why(reason)}."
+
+    /** Why the pack would not take a change made here ([refused]'s clause): the engine's [reason] in words. */
+    fun why(reason: String): String = REFUSED_WORDS[reason] ?: "the pack would not take it"
 
     /**
      * What a notice says, in a toast; null for what is said elsewhere (a pack gone: the switcher says it as it leaves). [packName] names the pack

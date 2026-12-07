@@ -13,7 +13,8 @@
  *
  * `link` is on a step that is half of one thing done to two documents (a route moved from one set to
  * another): both halves carry it, and whoever holds the two histories takes them back, and makes
- * them again, together (routeSketchReducer.js).
+ * them again, together (routeSketchReducer.js). `renamed` ({ from, to }) is on both halves of a move whose route took
+ * another id where it went (the set it went to held a route of its id already).
  */
 
 export const MAX_UNDO = 100;
@@ -35,7 +36,7 @@ export const sameJson = (a, b) => a === b || JSON.stringify(a) === JSON.stringif
  * is left alone: nothing was done. A key matching the newest step's merges into it.
  */
 export const recordStep = (history, change, same = sameJson) => {
-  const { label, before, after, key = null, seq, link = null } = change;
+  const { label, before, after, key = null, seq, link = null, renamed = null } = change;
   if (same(before, after)) return history;
   const top = history.undo[history.undo.length - 1];
   if (key !== null && top && top.key === key) {
@@ -43,7 +44,7 @@ export const recordStep = (history, change, same = sameJson) => {
     if (same(top.before, after)) return { undo: rest, redo: [] };
     return { undo: [...rest, { ...top, after, seq }], redo: [] };
   }
-  const undo = [...history.undo, { label, before, after, key, seq, ...(link !== null ? { link } : {}) }];
+  const undo = [...history.undo, { label, before, after, key, seq, ...(link !== null ? { link } : {}), ...(renamed !== null ? { renamed } : {}) }];
   return { undo: undo.length > MAX_UNDO ? undo.slice(undo.length - MAX_UNDO) : undo, redo: [] };
 };
 
