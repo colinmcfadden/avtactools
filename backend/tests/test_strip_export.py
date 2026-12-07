@@ -5,6 +5,7 @@ stood in for. The strip is the web's own, from contracts/fixtures/brief/compile.
 import copy
 import io
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -190,10 +191,35 @@ def _translate(svg):
     return [(float(x), float(y)) for x, y in re.findall(r'<g transform="translate\(([\d.-]+) ([\d.-]+)\) rotate\([\d.-]+\) scale', svg)]
 
 
+def _houses(svg):
+    """Each doghouse drawn: its middle and its turn."""
+    return [(float(x), float(y), float(a)) for x, y, a in
+            re.findall(r'<g transform="translate\(([\d.-]+) ([\d.-]+)\) rotate\(([\d.-]+)\) scale', svg)]
+
+
+def _covers(house, p, q, pad=0.0):
+    """Whether a doghouse drawn at ``house`` covers any of the segment p–q (within ``pad`` px)."""
+    cx, cy, angle = house
+    a = math.radians(angle)
+
+    def own(x, y):
+        dx, dy = x - cx, y - cy
+        return dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
+    half_w, half_h = (h * figures.DOGHOUSE_K for h in figures.DOGHOUSE_HALF)
+    return figures._reaches(own(*p), own(*q), half_w + pad, half_h + pad)
+
+
+def _bare(base=None, **changes):
+    """A strip (the fixture's, unless ``base``) with nothing of the plan on it but what a test puts there."""
+    strip = copy.deepcopy(base or STRIP)
+    strip.update({'path': [], 'stops': [], 'points': [], 'threats': [], **changes})
+    return strip
+
+
 def test_a_doghouse_stands_on_the_right_of_the_way_flown_turned_to_its_leg():
     frame = figures.StripFrame(STRIP, 'topo')
     lat, lon = _at_px(frame, frame.width / 2 - 60, frame.height / 2)
-    strip = _strip(doghouses=[{'lat': lat, 'lon': lon, 'course': STRIP['course'] + 10, 'box': BOX}])
+    strip = _bare(doghouses=[{'lat': lat, 'lon': lon, 'course': STRIP['course'] + 10, 'box': BOX}])
     svg = figures.strip_overlay_svg(frame, strip, 'topo')
     (x, y), = _translate(svg)
     assert x > frame.width / 2 - 60 + 40 and abs(y - frame.height / 2) < 20
@@ -205,9 +231,82 @@ def test_a_doghouse_stands_on_the_right_of_the_way_flown_turned_to_its_leg():
 def test_a_doghouse_that_would_run_off_the_right_edge_stands_on_the_left():
     frame = figures.StripFrame(STRIP, 'topo')
     lat, lon = _at_px(frame, frame.width - 40, frame.height / 2)
-    svg = figures.strip_overlay_svg(frame, _strip(doghouses=[{'lat': lat, 'lon': lon, 'course': STRIP['course'], 'box': BOX}]), 'topo')
+    svg = figures.strip_overlay_svg(frame, _bare(doghouses=[{'lat': lat, 'lon': lon, 'course': STRIP['course'], 'box': BOX}]), 'topo')
     (x, _y), = _translate(svg)
     assert x < frame.width - 40
+
+
+def test_a_doghouse_never_covers_the_route_it_stands_beside():
+    # A strip as the export cuts it, two kneeboard cards a page, its route up the middle with a dog-leg in it.
+    strip = _sized('letter', 2)
+    frame = figures.StripFrame(strip, 'topo')
+    w, h = frame.width, frame.height
+    # Up the middle, a short leg turning hard right, then up again near the top end: the old place for the first leg's
+    # doghouse, beside it on its right, was over the turn, and the last one's over the line where it came back.
+    route = [(w / 2 - 60, h - 10), (w / 2 - 60, h * 0.5), (w / 2 + 100, h * 0.5), (w / 2 + 100, h * 0.12),
+             (w / 2 - 80, h * 0.12), (w / 2 - 80, 10)]
+    path = [list(_at_px(frame, x, y)) for x, y in route]
+    houses = [{'lat': lat, 'lon': lon, 'course': strip['course'] + turn, 'box': BOX}
+              for (lat, lon), turn in ((_at_px(frame, w / 2 - 60, h * 0.55), 0), (_at_px(frame, w / 2 + 20, h * 0.5), 90),
+                                       (_at_px(frame, w / 2 + 100, h * 0.3), 0), (_at_px(frame, w / 2 - 80, h * 0.06), 0))]
+    svg = figures.strip_overlay_svg(frame, _bare(strip, path=path, doghouses=houses), 'topo')
+    drawn = _houses(svg)
+    assert len(drawn) == 4
+    for house in drawn:
+        assert not any(_covers(house, p, q, pad=4.5) for p, q in zip(route, route[1:]))
+    # Nor one another.
+    for i, one in enumerate(drawn):
+        for other in drawn[i + 1:]:
+            assert math.hypot(one[0] - other[0], one[1] - other[1]) > 2 * figures.DOGHOUSE_HALF[0] * figures.DOGHOUSE_K
+
+
+def test_a_doghouse_keeps_off_the_ticks_bars_and_times():
+    # The line near the strip's right edge, so its doghouse stands on its left, where the ticks' times are: it goes
+    # between them, never over one.
+    strip = _sized('letter', 2)
+    frame = figures.StripFrame(strip, 'topo')
+    w, h = frame.width, frame.height
+    route = [(w - 60, h - 10), (w - 60, 10)]
+    path = [list(_at_px(frame, x, y)) for x, y in route]
+    ticks = [{'lat': lat, 'lon': lon, 'bearing': strip['course'], 'label': f'14:3{i}:00'}
+             for i, (lat, lon) in enumerate(_at_px(frame, w - 60, h * f) for f in (0.25, 0.5, 0.75))]
+    lat, lon = _at_px(frame, w - 60, h / 2)
+    houses = [{'lat': lat, 'lon': lon, 'course': strip['course'], 'box': BOX}]
+    svg = figures.strip_overlay_svg(frame, _bare(strip, path=path, ticks=ticks, doghouses=houses), 'topo')
+    (house,) = _houses(svg)
+    assert house[0] < w - 60
+    bars = [tuple(float(v) for v in m) for m in
+            re.findall(r'<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" stroke="#0b0f14"', svg)]
+    assert len(bars) == 3
+    for x1, y1, x2, y2 in bars:
+        assert not _covers(house, (x1, y1), (x2, y2), pad=2)
+    pills = [(float(x), float(y), float(bw), float(bh)) for x, y, bw, bh in
+             re.findall(r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="3"', svg)]
+    assert len(pills) == 3
+    for x, y, bw, bh in pills:
+        corners = [(x, y), (x + bw, y), (x + bw, y + bh), (x, y + bh), (x, y)]
+        assert not any(_covers(house, p, q) for p, q in zip(corners, corners[1:]))
+
+
+def test_a_doghouse_with_no_clear_place_covers_a_name_before_the_route():
+    # Checkpoints all the way up the line, their names on either side: nowhere is clear, so the doghouse covers a name,
+    # never the line or a checkpoint.
+    frame = figures.StripFrame(STRIP, 'topo')
+    w, h = frame.width, frame.height
+    route = [(w / 2, h - 10), (w / 2, 10)]
+    path = [list(_at_px(frame, x, y)) for x, y in route]
+    dots = [(w / 2 + (0.01 if i % 2 else -0.01), h * i / 20) for i in range(1, 20)]
+    points = [{'lat': lat, 'lon': lon, 'name': 'CHECKPOINT'} for lat, lon in (_at_px(frame, x, y) for x, y in dots)]
+    lat, lon = _at_px(frame, w / 2, h / 2)
+    svg = figures.strip_overlay_svg(frame, _bare(path=path, points=points, doghouses=[{'lat': lat, 'lon': lon,
+                                                                                          'course': STRIP['course'], 'box': BOX}]), 'topo')
+    (house,) = _houses(svg)
+    assert not _covers(house, *route, pad=4.5)
+    assert not any(_covers(house, dot, dot, pad=7) for dot in dots)
+    size = figures.POINT_PT * figures.PT
+    names = [figures._label_box(x + (12 if x < w / 2 else -12), y + 7, 'CHECKPOINT', size, 'start' if x < w / 2 else 'end')
+             for x, y in dots]
+    assert any(_covers(house, (x0, y0), (x1, y1)) or _covers(house, (x1, y0), (x0, y1)) for x0, y0, x1, y1 in names)
 
 
 def test_a_doghouse_off_the_strip_or_without_a_course_is_not_drawn_and_its_words_are_escaped():
@@ -263,7 +362,7 @@ def test_a_routes_strips_are_three_to_a_page_and_the_next_route_starts_a_page():
     assert [len(re.findall(r'<figure class="strip">', p)) for p in html.split('<section class="page">')[1:]] == [3, 1, 1]
     assert 'ROUTE 2' in html and len(files) == 5
     assert all(call.args[1] == 'topo' for call in drawn.call_args_list)
-    assert 'OP &lt;DK&gt;' in header and 'STRIP CHARTS' in header
+    assert 'OP &lt;DK&gt;' in header
     assert paper == ('8.5', '11')
 
 
@@ -300,20 +399,33 @@ def test_one_a_page_fills_a_portrait_page():
     assert paper == ('8.27', '11.69') and 'size: A4;' in html
     assert [len(re.findall(r'<figure class="strip">', p)) for p in html.split('<section class="page">')[1:]] == [1, 1, 1]
     assert 'width: 18.0cm; height: 24.0cm' in html
-    assert header.count('UNCLASSIFIED') == 1 and footer.count('UNCLASSIFIED') == 1
+    # No name sent: the header is blank (the owner, 2026-12-07: the operation's name, and nothing else, at its top left).
+    assert 'STRIP CHARTS' not in header and 'Not an official form' in footer
 
 
-def test_two_a_page_are_cards_on_a_landscape_page_each_with_its_heading_and_markings():
+def test_two_a_page_are_cards_on_a_landscape_page_each_with_the_operations_name_over_it():
     body = {'paper': 'letter', 'perPage': 2, 'name': 'OP DK', 'strips': [_sized('letter', 2, part=i, parts=3) for i in (1, 2, 3)]}
     html, header, footer, files, paper = pages.build_strips(body)
     assert paper == ('11', '8.5') and 'size: letter landscape;' in html
     assert [len(re.findall(r'<figure class="strip">', p)) for p in html.split('<section class="page">')[1:]] == [2, 1]
-    assert html.count('<h2>') == 3                           # a heading on each card, none for the page
     assert 'width: 12.0cm; height: 16.0cm' in html
     # Each card's own header and footer, its edges the card's: 0.5 in outside, and inside what is left of the half.
-    assert header.count('UNCLASSIFIED') == 2 and header.count('OP DK') == 2 and footer.count('UNCLASSIFIED') == 2
+    assert header.count('OP DK') == 2 and footer.count('Not an official form') == 2
     inner = 11 / 2 - 0.5 - 12 / 2.54
     assert f'padding: 0 {inner:.3f}in 0 0.5in' in header and f'padding: 0 0.5in 0 {inner:.3f}in' in header
+
+
+def test_the_pages_carry_no_heading_or_marking_only_the_operations_name_and_each_strips_line():
+    """The owner, 2026-12-07: no format's name, time, route heading or classification marking; the operation's name at the top
+    left of each page (or card), and each strip's own line (course, scale, part, route) over it."""
+    for per_page in (1, 2, 3):
+        body = {'paper': 'letter', 'perPage': per_page, 'name': 'OP OKTOBERFEST',
+                'strips': [_sized('letter', per_page, part=i, parts=2) for i in (1, 2)]}
+        html, header, footer, _files, _paper = pages.build_strips(body)
+        for words in ('UNCLASSIFIED', 'Strip charts ·', 'STRIP CHARTS', 'direction of flight', '<h2>', 'kicker'):
+            assert words not in html and words not in header and words not in footer, (per_page, words)
+        assert 'OP OKTOBERFEST' in header
+        assert html.count('<figcaption>') == 2 and '1/2' in html and '2/2' in html
 
 
 def test_strips_drawn_at_once_keep_their_order():

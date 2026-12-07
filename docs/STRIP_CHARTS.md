@@ -626,18 +626,25 @@ was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strip
   ends at random places and starts on the new chart. It should take up the entire chart, and the next chart should show the next part
   of the map, with slight overlap"). The brief's cut (`cutIntoStrips`) ends a strip at every turn of more than 20° and cuts a long leg
   into equal parts, so a 0.7 km leg to the SP had a strip of its own, mostly empty map. The export's (`fillIntoStrips`, `stripChartsOf`'s
-  `fill`) instead:
-  - takes as much of the route as the strip holds, **through a turn of any size**, and starts the next strip where it ended;
-  - lets the route **turn back along the strip by up to its margin** (`fitsStrip`'s `back`), so a short last leg into a target stays on
-    the strip with the rest;
-  - **draws the route on into each strip's margins** (5% of its length at each end, as far along the route as the margin reaches), with
-    the checkpoints, ticks and doghouses there, so neighbouring strips overlap by a tenth of a strip and show the same route there;
-  - sets what a strip holds **in its middle** (a full one is as before; a route shorter than a strip has as much map at each end);
-  - has a **last strip reach back** along the route until it is full, unless what is left is no more than a margin, which the strip
-    before then draws. When little is left, the last strip overlaps the one before by more than a tenth.
+  `fill`) instead, in its second form (the owner, of the first, which ended a strip where the route bent past its test and had the last
+  strip reach back over the one before: "the route should continue all the way to the left … Chart 3 is useless, chart 2 should just
+  finish the route to the LZ"):
+  - sets a strip's course by the longest run from its start that it holds (`fitsStrip`, turning back along it by up to its margin), then
+    **runs the route on, through any turn, until it leaves the strip** at its head or a side, and starts the next strip where it left;
+  - **moves a strip across** by up to 35% of its width (`ACROSS`) where that carries the route further before it leaves, the least
+    move that does, while the route keeps a twentieth of the width off the sides (`SIDE_INSET`, so a checkpoint at a turn is never on
+    an edge) but where it leaves;
+  - **puts all that is left on one strip where one holds it** (`restFits`: turned up to 45° off the line from its start to its end, no
+    longer than the strip less its margins, within the brief's band either side, never back along it by more than a margin), set in its
+    middle; a route that ends on a strip is set in the middle of what it holds too. So no strip repeats another, and a short tail is
+    never a strip of its own when the strip before can be followed by one that finishes the route;
+  - **draws the route on into each strip's foot** (5% of its length, as far back along the route as the margin reaches), with the
+    checkpoints, ticks and doghouses there, so a strip overlaps the one before a little and shows the same route there.
 
-  Only where the route turns back on itself by more than a margin does a strip end short. The brief keeps its own cut, so
-  `brief/compile.json` and Android's port are unchanged; whether the brief should fill its strips too is the owner's to say.
+  The owner's ROUTE 3 of OP OKTOBERFEST (7.6 km: north-east from the PZ, a bend north-west, about 3.9 km west, then south-west and
+  0.6 km south to the LZ), read back from the strips it printed, is held in `stripExport.test.js`: two cards at 1:25,000, the first
+  running the route to its left edge and the second finishing it to the LZ; one page-sized strip for the whole. The brief keeps its
+  own cut, so `brief/compile.json` and Android's port are unchanged; whether the brief should fill its strips too is the owner's to say.
 - **One, two or three a page** (the owner, the same day, after a first print: the brief's strips are "really skinny … you can't see other
   things around the route"; "if one or two on a page, they should be sized to fit", "more in line with a kneeboard size, like 4x6").
   The strips are cut to the size the page holds (`stripExport.js`'s `STRIP_LAYOUTS`, `brief/pages.py`'s, held together by
@@ -647,11 +654,11 @@ was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strip
   | A page | Letter | A4 | At most a print | How |
   |---|---|---|---|---|
   | One | 18.5 × 22 cm | 18 × 24 cm | 20 | Portrait, filling the page |
-  | **Two** (the default) | 12 × 16 cm | 13 × 15 cm | 40 | **Kneeboard cards** side by side on a landscape page, each with its own heading and its own UNCLASSIFIED header and footer (`strips_header.html`, `strips_footer.html`), so cutting the page in half leaves each card whole |
+  | **Two** (the default) | 12 × 16 cm | 13 × 15 cm | 40 | **Kneeboard cards** side by side on a landscape page, each with its own header and footer (`strips_header.html`, `strips_footer.html`), so cutting the page in half leaves each card whole |
   | Three | 5.5 × 21.5 cm | 5.5 × 21.5 cm | 60 | The brief's strip, portrait; its caption kept to two lines and its note to three, so a long route name never pushes a strip off the page |
 
-  The two-a-page card is §3's card in spirit, not its 5.5 × 8.5 in: a half-page card on Letter is 4.7 × 6.3 in of map once its markings
-  are printed. The server draws a strip at the size it was cut to (`StripFrame`) and only where that is the size the page asked for
+  The two-a-page card is §3's card in spirit, not its 5.5 × 8.5 in: a half-page card on Letter is 4.7 × 6.3 in of map once its header
+  and footer are printed. The server draws a strip at the size it was cut to (`StripFrame`) and only where that is the size the page asked for
   (`valid_strip`'s `sizes`; `perPage` in the body, 3 when it is missing). Measured with Chromium printing as Gotenberg does: every
   layout on both papers holds its count to a page with the longest names.
 
@@ -670,10 +677,15 @@ was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strip
 - **Doghouses and ticks** start as Layers' **Route doghouses** and **Route ticks** are (`useRouteDoghouses`, `useRouteTicks`, the
   interval too) and can be changed in the dialog. A doghouse is **the map's** (`routeDoghouses.js`: point flown to, true course, time, km,
   airspeed; doctrine's order waits on answer 4), placed at the middle of its leg's run on each strip that holds at least a tenth of a
-  strip of it (or nearly all of the leg), beside the line on the right of the way flown (on the left where the right runs off the strip),
-  turned by the leg's course less the strip's, its text at the legs' 7 pt (`figures._strip_doghouses`). With doghouses on, the brief's
-  leg notes are left off. Ticks are `routeTicks.js`'s at the chosen interval, a bar across the line and the time on a pill off its left
-  end, a time left out where it would cover another's (`figures._strip_ticks`). **Only the strip's own piece of the route carries them**
+  strip of it (or nearly all of the leg), turned by the leg's course less the strip's, its text at the legs' 7 pt
+  (`figures._strip_doghouses`). **It never covers the route or a tick** (the owner, the same day: "make sure doghouses aren't covering
+  the route or tickmarks"; on a printed card one stood over a bend in the line): the ticks are placed first, and each doghouse then
+  stands beside the line on the right of the way flown where it is clear of the route, its checkpoints, LZ/PZs and threats, the ticks'
+  bars and times, the names, the north arrow and the attribution, and the doghouses before it (`figures._Clutter`); else slid along its
+  leg (up to 144 px each way), further off the line (up to 72 px more) or on its left, nearest first; and where nothing on the strip is
+  clear, where it covers least, a name before the line. With doghouses on, the brief's leg notes are left off. Ticks are
+  `routeTicks.js`'s at the chosen interval, a bar across the line and the time on a pill off its left end, a time left out where it would
+  cover another's (`figures._strip_ticks`). **Only the strip's own piece of the route carries them**
   (`stripExport.js`'s `onStripLine`, `legOnStrip`): where a later leg crosses a strip's ground, its doghouse and ticks are on the strip
   that draws that leg, never floating beside a line that is not there.
 - **The PDF**: `POST /api/strips/pdf` (`routes/strip_routes.py`, needs `exports`, a heavy request) draws each strip (`figures.draw_strip`
@@ -694,7 +706,9 @@ was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strip
   web and Android make the same strip from the same route. The server projects and draws, and decides nothing.
 - **One doghouse and one tick, everywhere.** The map, the mission overlay, the brief and the strip all take them from the same functions.
 - **Nothing is kept** except what the person asks to keep: the PDF lives for its download, or as a document they made.
-- **Unclassified only.** Every page says so, and says that it is generated from the plan and is not an official chart.
+- **Unclassified only.** No CUI goes in (AGENTS.md §2). The Export menu's pages carry no marking (the owner, 2026-12-07: "Unclassified
+  can be removed"; nor the format's name, the time or a route heading over the strips, the operation's name alone at the top left);
+  every page still says that it is generated from the plan and is not an official form. The brief keeps its markings.
 - **Nothing is drawn from a map whose terms do not allow printing.** An imported layer is the person's own, and is named on the strip.
 - **A layer is drawn only for someone who may see it**: the same check as the map's signed links.
 

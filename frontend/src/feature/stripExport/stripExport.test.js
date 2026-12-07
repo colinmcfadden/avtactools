@@ -122,7 +122,7 @@ describe("the routes cut into strips for printing", () => {
   });
 
   it("draws on a strip only what is on its own piece of the route, not a piece another strip draws across its ground", () => {
-    // A bend at a shaping point, then a turn at CP1: three strips at 1:50,000, the later legs crossing the earlier strips' ground.
+    // A bend at a shaping point, then a turn at CP1: two strips at 1:50,000, the leg to the target crossing the first strip's ground.
     const bent = {
       ...ROUTE,
       points: [
@@ -133,7 +133,7 @@ describe("the routes cut into strips for printing", () => {
       ],
     };
     const { strips } = exportStrips([bent], { scale: 50000, doghouses: true, ticks: true, tickInterval: 30 });
-    expect(strips.length).toBe(3);
+    expect(strips.length).toBe(2);
     const near = (strip, place) => {
       const metres = 111200;
       return strip.path.slice(1).some(([lat, lon], k) => {
@@ -149,80 +149,126 @@ describe("the routes cut into strips for printing", () => {
       strip.ticks.forEach((tick) => expect(near(strip, tick)).toBe(true));
       strip.doghouses.forEach((house) => expect(near(strip, house)).toBe(true));
     });
-    // The second strip carries on through the turn at CP1, so the leg to the target starts on it: its doghouse is on that strip and
-    // the last, never on the first, which the leg only crosses.
-    expect(strips.map((s) => s.doghouses.filter((d) => d.box.id === "TGT").length)).toEqual([0, 1, 1]);
+    // The leg to the target is drawn on the second strip alone, and so is its doghouse.
+    expect(strips.map((s) => s.doghouses.filter((d) => d.box.id === "TGT").length)).toEqual([0, 1]);
   });
 
-  describe("the route fills every strip", () => {
+  describe("each strip carries the route on until it leaves it", () => {
     // `km` along a true course from a place, on the planner's sphere near enough for a test.
     const ahead = (from, course, km) => {
       const c = (course * Math.PI) / 180;
       return { lat: from.lat + (km * Math.cos(c)) / 111.2, lon: from.lon + (km * Math.sin(c)) / (111.2 * Math.cos((from.lat * Math.PI) / 180)) };
     };
-    // OP OKTOBERFEST's ROUTE 3 as the owner printed it: 0.7 km to the SP, a turn of 82° and 12 km to the RP, then 0.6 km south to
-    // the target. Cut as the brief does, the first strip held the 0.7 km leg alone, the rest of it empty map.
-    const start = { lat: 34.85, lon: -84.2 };
-    const sp = ahead(start, 11, 0.7);
-    const rp = ahead(sp, 289, 12);
-    const tgt = ahead(rp, 178, 0.6);
-    const OKTOBERFEST = {
-      ...ROUTE,
-      points: [
-        point("START", start.lat, start.lon, { ptType: "turn" }),
-        point("SP", sp.lat, sp.lon, { ptType: "ip" }),
-        point("RP", rp.lat, rp.lon, { ptType: "ip" }),
-        point("TGT", tgt.lat, tgt.lon, { ptType: "target" }),
-      ],
+    // A route of legs, each `[true course, km]`, its points P0, P1, …
+    const routeOf = (legs) => {
+      let at = { lat: 34.85, lon: -84.2 };
+      const points = [point("P0", at.lat, at.lon)];
+      legs.forEach(([course, km], i) => {
+        at = ahead(at, course, km);
+        points.push(point(`P${i + 1}`, at.lat, at.lon));
+      });
+      return { ...ROUTE, points };
     };
-    // A place as metres along a strip's course from its centre.
-    const alongOf = (strip, [lat, lon]) => {
+    // A place as metres along a strip's course and across it (right positive), from its centre.
+    const localOf = (strip, [lat, lon]) => {
       const [lat0, lon0] = strip.centre;
       const x = (lon - lon0) * 111200 * Math.cos((lat0 * Math.PI) / 180);
       const y = (lat - lat0) * 111200;
       const c = (strip.course * Math.PI) / 180;
-      return x * Math.sin(c) + y * Math.cos(c);
+      return { along: x * Math.sin(c) + y * Math.cos(c), cross: x * Math.cos(c) - y * Math.sin(c) };
     };
-    const cut = exportStrips([OKTOBERFEST], { scale: 50000 }).strips;
+    const onEdge = (strip, place) => {
+      const { along, cross } = localOf(strip, place);
+      return Math.abs(Math.abs(along) - strip.length / 2) < 30 || Math.abs(Math.abs(cross) - strip.width / 2) < 30;
+    };
+    const cards = stripLayout("letter", 2);
+    // The owner's ROUTE 3, read from the strips it printed (the route's line in the PDF, at 1:25,000): from the PZ north-east, a
+    // bend north-west, about 3.9 km west, then south-west and 0.6 km south to the LZ (P13).
+    const OKTOBERFEST = routeOf([[11.5, 0.703], [49.6, 0.559], [43, 0.454], [340.7, 0.313], [328.4, 0.396], [324, 0.301], [275, 0.541],
+      [260.6, 0.934], [279.5, 0.269], [280.1, 1.376], [262.2, 0.737], [209.6, 0.413], [178.5, 0.607]]);
 
-    it("runs the route from the foot of each strip to its head, through the turns", () => {
-      expect(cut.length).toBeGreaterThanOrEqual(2);
-      cut.forEach((strip) => {
-        const ends = [alongOf(strip, strip.path[0]), alongOf(strip, strip.path[strip.path.length - 1])];
-        // The route reaches each end, its margin included, but where the route itself begins or ends (5% of the strip is its margin).
-        expect(ends[0]).toBeLessThan(-strip.length * 0.4);
-        expect(ends[1]).toBeGreaterThan(strip.length * 0.4);
-        strip.path.forEach((p) => expect(onStrip(strip, p[0], p[1])).toBe(true));
-      });
-      // The 0.7 km to the SP no longer has a strip of its own: the first strip carries on past the turn.
-      expect(cut[0].points.map((p) => p.name)).toEqual(expect.arrayContaining(["START", "SP"]));
-      expect(alongOf(cut[0], cut[0].path[cut[0].path.length - 1]) - alongOf(cut[0], cut[0].path[0])).toBeGreaterThan(cut[0].length * 0.9);
-    });
-
-    it("overlaps each strip with the next: where one's route ends, the next's has begun", () => {
-      cut.slice(1).forEach((strip, k) => {
-        const before = cut[k];
-        const [lat, lon] = before.path[before.path.length - 1];
-        expect(onStrip(strip, lat, lon)).toBe(true);
-        const [lat1, lon1] = strip.path[0];
-        expect(onStrip(before, lat1, lon1)).toBe(true);
-      });
-    });
-
-    it("sets a route shorter than a strip in its middle, its last leg turning back into the target with it", () => {
-      const strips = exportStrips([OKTOBERFEST], { scale: 250000, size: { width: 12, length: 16 } }).strips;
-      expect(strips.length).toBe(1);
-      const reach = strips[0].path.map((p) => alongOf(strips[0], p));
-      expect(Math.abs(Math.min(...reach) + Math.max(...reach))).toBeLessThan(50);
-      expect(strips[0].points.map((p) => p.name)).toEqual(["START", "SP", "RP", "TGT"]);
-    });
-
-    it("keeps a short last leg that turns back on the strip with the rest, where the brief would start one for it", () => {
-      const strips = exportStrips([OKTOBERFEST], { scale: 50000 }).strips;
+    it("runs the route on past a turn to where it leaves the strip, at its head or a side", () => {
+      // North 3 km then west: the first strip carries the turn and the route west to the strip's side, not 5% past where it turned.
+      const strips = exportStrips([routeOf([[0, 3], [270, 5]])], { scale: 25000, size: cards }).strips;
       expect(strips.length).toBe(2);
-      expect(strips[1].points.map((p) => p.name)).toEqual(["RP", "TGT"]);
-      const reach = strips[1].path.map((p) => alongOf(strips[1], p));
-      expect(Math.max(...reach) - Math.min(...reach)).toBeGreaterThan(strips[1].length * 0.9);
+      const left = strips[0].path[strips[0].path.length - 1];
+      expect(onEdge(strips[0], left)).toBe(true);
+      expect(Math.abs(Math.abs(localOf(strips[0], left).cross) - strips[0].width / 2)).toBeLessThan(30);
+      expect(strips[0].points.map((p) => p.name)).toEqual(["P0", "P1"]);
+    });
+
+    it("cuts the owner's ROUTE 3 into two cards: the first runs it to its left edge, the second finishes it to the LZ", () => {
+      const strips = exportStrips([OKTOBERFEST], { scale: 25000, size: cards }).strips;
+      expect(strips.length).toBe(2);
+      const left = strips[0].path[strips[0].path.length - 1];
+      expect(localOf(strips[0], left).cross).toBeLessThan(-strips[0].width / 2 + 30);
+      expect(strips[1].points[strips[1].points.length - 1].name).toBe("P13");
+      expect(onStrip(strips[1], ...left)).toBe(true);
+    });
+
+    it("keeps the route off a strip's sides where it turns, moving the strip across where that carries the route further", () => {
+      // The route's north-easternmost turn (P3) was on the right edge of the strip moved across to carry the route west: it stays
+      // well inside, on every layout (a twentieth of the width, or a little less where a strip the route ends on is set in the
+      // middle of what it holds; where the route leaves a strip it may run to the edge, as it must).
+      ["letter", "a4"].forEach((paper) => [1, 2, 3].forEach((perPage) => {
+        const strips = exportStrips([OKTOBERFEST], { scale: 25000, size: stripLayout(paper, perPage) }).strips;
+        const strip = strips.find((s) => s.points.some((p) => p.name === "P3"));
+        const turn = strip.points.find((p) => p.name === "P3");
+        expect(Math.abs(localOf(strip, [turn.lat, turn.lon]).cross)).toBeLessThan(strip.width * 0.47);
+      }));
+    });
+
+    it("puts the owner's ROUTE 3 on one page-sized strip, set in its middle", () => {
+      const [strip, ...more] = exportStrips([OKTOBERFEST], { scale: 25000, size: stripLayout("letter", 1) }).strips;
+      expect(more).toEqual([]);
+      expect(strip.points.map((p) => p.name)).toEqual(Array.from({ length: 14 }, (_, k) => `P${k}`));
+      const placed = strip.path.map((p) => localOf(strip, p));
+      const along = placed.map((q) => q.along);
+      const cross = placed.map((q) => q.cross);
+      expect(Math.abs(Math.min(...along) + Math.max(...along))).toBeLessThan(50);
+      expect(Math.abs(Math.min(...cross) + Math.max(...cross))).toBeLessThan(50);
+    });
+
+    it("starts each strip where the route left the one before, its foot overlapping it a little", () => {
+      // North 3 km, then west 12 km: four cards, the middle two each a strip's length of the westward leg.
+      const strips = exportStrips([routeOf([[0, 3], [270, 12]])], { scale: 25000, size: cards }).strips;
+      expect(strips.length).toBe(4);
+      strips.slice(0, -1).forEach((strip) => expect(onEdge(strip, strip.path[strip.path.length - 1])).toBe(true));
+      strips.slice(1).forEach((strip, k) => {
+        const before = strips[k];
+        const left = before.path[before.path.length - 1];
+        expect(onStrip(strip, ...left)).toBe(true);
+        // Where the route left the strip before is at this one's foot, above its margin (but on the last, which is set in its
+        // middle); the route drawn below it is the overlap.
+        if (k + 2 < strips.length) expect(localOf(strip, left).along).toBeCloseTo(-strip.length / 2 + strip.length * 0.05, -1);
+        expect(onStrip(before, ...strip.path[0])).toBe(true);
+        // Nothing past the overlap is on the strip before: no strip repeats another.
+        const last = strip.path[strip.path.length - 1];
+        expect(onStrip(before, last[0], last[1])).toBe(false);
+      });
+    });
+
+    it("puts all that is left on one strip where it holds it, set in its middle, and makes none to reach back", () => {
+      // North 6 km, then 0.6 km east: the second strip takes the rest of the northward leg, the turn and the leg to the end.
+      const strips = exportStrips([routeOf([[0, 6], [90, 0.6]])], { scale: 25000, size: cards }).strips;
+      expect(strips.length).toBe(2);
+      expect(strips[1].points.map((p) => p.name)).toEqual(["P1", "P2"]);
+      // From where the route left the first strip to its end: as far from the strip's middle each way.
+      const left = strips[0].path[strips[0].path.length - 1];
+      const along = [left, ...strips[1].path.slice(1)].map((p) => localOf(strips[1], p).along);
+      expect(Math.abs(Math.min(...along) + Math.max(...along))).toBeLessThan(50);
+      expect(onStrip(strips[1], ...strips[1].path[0])).toBe(true);
+    });
+
+    it("sets a route that is all on one strip in its middle, along it and across", () => {
+      const strips = exportStrips([routeOf([[11, 0.7], [289, 6.3], [178, 0.6]])], { scale: 50000, size: cards }).strips;
+      expect(strips.length).toBe(1);
+      const placed = strips[0].path.map((p) => localOf(strips[0], p));
+      const along = placed.map((q) => q.along);
+      const cross = placed.map((q) => q.cross);
+      expect(Math.abs(Math.min(...along) + Math.max(...along))).toBeLessThan(50);
+      expect(Math.abs(Math.min(...cross) + Math.max(...cross))).toBeLessThan(50);
+      expect(strips[0].points.map((p) => p.name)).toEqual(["P0", "P1", "P2", "P3"]);
     });
   });
 

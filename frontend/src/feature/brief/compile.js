@@ -1208,60 +1208,146 @@ const placeAlong = (path, d) => {
 const pathBetween = (path, from, to) => [placeAlong(path, from), ...path.filter((p) => p.d > from && p.d < to), placeAlong(path, to)];
 
 /**
- * The route's path cut so the route fills every strip (the Export menu's strips; the owner, 2026-12-07: "routes to take up the
- * entirety of each chart … the next chart should show the next part of the map, with slight overlap"). A strip takes as much of
- * the path as it holds, through a turn of any size, and the next starts where it ended: their margins, drawn on both, are the
- * overlap. Only where the path cannot be held at all (it turns back on itself) does a strip end short. A last piece shorter than a
- * strip reaches back along the route until the strip is full (a little more overlap with the strip before), unless it is no more
- * than a margin, which the strip before then draws. The brief cuts its own as cutIntoStrips does.
+ * Whether what is left of a route fits one Export strip, turned up to 45° off the line from its start to its end: no longer than
+ * the strip less its margins, no wider than the brief's band (`maxCross` either side), and never back along it by more than a
+ * margin. The way nearest that line, with the middle of what it holds (metres along and across from its start), or null.
+ */
+const restFits = (run, dims) => {
+  const local = run.map((p) => localOf(run[0], p));
+  const { ux, uy, none } = axisOf(local);
+  if (none) return null;
+  const chord = Math.atan2(ux, uy);
+  for (let k = 0; k <= 90; k += 1) {
+    const a = chord + ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI) / 180;
+    const [vx, vy] = [Math.sin(a), Math.cos(a)];
+    let [lo, hi, left, right, reached] = [Infinity, -Infinity, Infinity, -Infinity, -Infinity];
+    let back = false;
+    for (const q of local) {
+      const along = q.x * vx + q.y * vy;
+      const cross = q.x * vy - q.y * vx;
+      if (along < reached - dims.margin) back = true;
+      reached = Math.max(reached, along);
+      [lo, hi, left, right] = [Math.min(lo, along), Math.max(hi, along), Math.min(left, cross), Math.max(right, cross)];
+    }
+    if (!back && hi - lo <= dims.usable && right - left <= 2 * dims.maxCross) {
+      return { ux: vx, uy: vy, centre: { along: (lo + hi) / 2, cross: (left + right) / 2 } };
+    }
+  }
+  return null;
+};
+
+/** How far across an Export strip may be moved off the line up from its start, as shares of its width, the least first. */
+const ACROSS = [0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.25, -0.25, 0.3, -0.3, 0.35, -0.35];
+/** How far a route keeps off an Export strip's sides, as a share of its width, but where it leaves the strip. */
+const SIDE_INSET = 0.05;
+
+/**
+ * The route's path cut for the Export menu's strips, so each strip carries the route on until it leaves the strip (the owner,
+ * 2026-12-07: "routes to take up the entirety of each chart … the next chart should show the next part of the map, with slight
+ * overlap"; and, of a first try that ended a strip when the route bent past its test and had the last strip reach back over the one
+ * before, "the route should continue all the way to the left … chart 3 is useless, chart 2 should just finish the route to the LZ").
+ * Where all that is left of the route goes on one strip (restFits), that is the last, set in its middle. Else a strip's course is set
+ * by the longest run from its start that fitsStrip holds (allowing a turn back of up to a margin); the route then runs on, through
+ * any turn, for as long as it is on the strip, and the strip ends where it leaves an edge, top or side (or where the route ends, on
+ * it), moved across (`ACROSS`) where that carries the route further while it keeps off the sides (`SIDE_INSET`), and set in the
+ * middle of what it holds where the route ends on it. The next strip starts where it left, its foot's margin the overlap.
+ * Each piece carries its strip's course (`axis`), which its own chord need not be, and a strip not set with its start on its middle
+ * line its middle (`centre`, metres along and across from the start). The brief cuts its own as cutIntoStrips does.
  */
 const fillIntoStrips = (path, dims, budget) => {
+  const measured = withDistances(path);
+  const total = measured[measured.length - 1].d;
+  const run = (from, to) => pathBetween(measured, from, to);
   const pieces = [];
-  let piece = [path[0]];
-  for (let i = 1; i < path.length; ) {
+  let start = 0;
+  while (total - start >= 1) {
     if (pieces.length >= budget) return { pieces, more: true };
-    const next = path[i];
-    if (fitsStrip([...piece, next], dims, dims.margin)) {
-      piece.push(next);
-      i += 1;
-      continue;
+    // All that is left on this strip, where it holds it (turned a little if it must), set in its middle: no short last strip.
+    const rest = run(start, total);
+    const whole = restFits(rest, dims);
+    if (whole) {
+      rest.axis = { ux: whole.ux, uy: whole.uy };
+      rest.centre = whole.centre;
+      pieces.push(rest);
+      break;
     }
-    const from = piece[piece.length - 1];
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 40; k += 1) {
-      const mid = (lo + hi) / 2;
-      if (fitsStrip([...piece, between(from, next, mid)], dims, dims.margin)) lo = mid;
-      else hi = mid;
+    // Else the longest run from here that the strip holds, which sets its course.
+    let held = total;
+    let before = start;
+    for (const p of measured) {
+      if (p.d <= start) continue;
+      if (fitsStrip(run(start, p.d), dims, dims.margin)) {
+        before = p.d;
+        continue;
+      }
+      let lo = before;
+      let hi = p.d;
+      while (hi - lo > 0.5) {
+        const mid = (lo + hi) / 2;
+        if (fitsStrip(run(start, mid), dims, dims.margin)) lo = mid;
+        else hi = mid;
+      }
+      held = lo;
+      break;
     }
-    if (lo * metresBetween(from, next) >= 1) piece.push(between(from, next, lo));
-    else if (piece.length === 1) {
-      // Nothing of the leg fits a strip of its own (never so: a metre always does), so it is taken whole rather than looped on.
-      piece.push(next);
-      i += 1;
+    held = Math.max(held, Math.min(total, start + 1));
+    const course = run(start, held);
+    const origin = course[0];
+    const axis = axisOf(course.map((p) => localOf(origin, p)));
+    // Then on along the route for as long as it is on the strip: the rectangle from its margin below the start to the margin at its
+    // head, `offset` metres to the right of the line up from the start, `half` either side of its middle.
+    const leavesFrom = (from, offset, half) => {
+      const onIt = (p) => {
+        const q = localOf(origin, { lat: p.lat, lon: besideLon(p.lon, origin.lon) });
+        const along = q.x * axis.ux + q.y * axis.uy;
+        const cross = q.x * axis.uy - q.y * axis.ux - offset;
+        return along >= -dims.margin - 0.5 && along <= dims.length - dims.margin + 0.5 && Math.abs(cross) <= half + 0.5;
+      };
+      let on = from;
+      for (const p of measured) {
+        if (p.d <= from) continue;
+        if (onIt(p)) {
+          on = p.d;
+          continue;
+        }
+        // A straight stretch leaves a rectangle once: halved to where.
+        let lo = on;
+        let hi = p.d;
+        while (hi - lo > 0.5) {
+          const mid = (lo + hi) / 2;
+          if (onIt(placeAlong(measured, mid))) lo = mid;
+          else hi = mid;
+        }
+        return lo;
+      }
+      return total;
+    };
+    // Moved across (`ACROSS`) where that carries the route further while it keeps `SIDE_INSET` off the sides (a checkpoint is never on
+    // an edge); the least move that does it. It then runs on from there to where it leaves the strip's own edge.
+    const inner = dims.width / 2 - dims.width * SIDE_INSET;
+    let offset = 0;
+    let kept = leavesFrom(start, 0, inner);
+    for (const share of ACROSS) {
+      const further = leavesFrom(start, share * dims.width, inner);
+      if (further > kept + 1) [offset, kept] = [share * dims.width, further];
+    }
+    const leaves = Math.max(kept >= total ? total : leavesFrom(kept, offset, dims.width / 2), Math.min(total, start + 1));
+    const piece = run(start, leaves);
+    piece.axis = axis;
+    if (leaves >= total) {
+      // The route ends on this strip: set in the middle of what it holds, as much map round it each way.
+      const placed = piece.map((p) => localOf(origin, { lat: p.lat, lon: besideLon(p.lon, origin.lon) }));
+      const along = placed.map((q) => q.x * axis.ux + q.y * axis.uy);
+      const cross = placed.map((q) => q.x * axis.uy - q.y * axis.ux);
+      piece.centre = {
+        along: (Math.min(...along) + Math.max(...along)) / 2,
+        cross: (Math.min(...cross) + Math.max(...cross)) / 2,
+      };
+    } else if (offset) {
+      piece.centre = { along: dims.length / 2 - dims.margin, cross: offset };
     }
     pieces.push(piece);
-    piece = [piece[piece.length - 1]];
-  }
-  if (piece.length < 2) return { pieces, more: false };
-  const last = pieces[pieces.length - 1];
-  const length = (run) => run.slice(1).reduce((sum, p, k) => sum + metresBetween(run[k], p), 0);
-  if (!last) pieces.push(piece);
-  else if (length(piece) <= dims.margin) last.push(...piece.slice(1));
-  else {
-    // Reach back from the route's end as far as a strip still holds it: the furthest start, found by halving, that fits.
-    const measured = withDistances(path);
-    const end = measured[measured.length - 1].d;
-    const started = end - length(piece);
-    let lo = Math.max(0, end - dims.usable * 1.5);
-    let hi = started;
-    if (fitsStrip(pathBetween(measured, lo, end), dims, dims.margin)) hi = lo;
-    for (let k = 0; k < 40 && hi - lo > 1; k += 1) {
-      const mid = (lo + hi) / 2;
-      if (fitsStrip(pathBetween(measured, mid, end), dims, dims.margin)) hi = mid;
-      else lo = mid;
-    }
-    pieces.push(hi < started ? pathBetween(measured, hi, end) : piece);
+    start = leaves;
   }
   return { pieces, more: false };
 };
@@ -1334,22 +1420,20 @@ const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems, { cm = S
       if (made.length >= allowed) return;
       const origin = piece[0];
       const local = piece.map((p) => localOf(origin, p));
-      const { ux, uy } = axisOf(local);
+      const { ux, uy } = piece.axis ?? axisOf(local);
       const course = Math.round((((Math.atan2(ux, uy) / RAD) % 360) + 360) % 360 * 100) / 100 % 360;
-      // The brief's piece starts at the strip's foot, its margin below it. A filled strip's piece is set in its middle (from the least
-      // to the furthest it reaches up the strip), which for a full one is the same and for a short one (a whole route shorter than a
-      // strip, a turn back) leaves as much map at each end.
-      const reach = local.map((q) => q.x * ux + q.y * uy);
-      const centreAlong = fill ? (Math.min(...reach) + Math.max(...reach)) / 2 : dims.length / 2 - dims.margin;
-      const centre = placeOf(origin, ux * centreAlong, uy * centreAlong);
+      // A piece starts at its strip's foot, the margin below it. What is left of a route that all goes on one of the Export menu's
+      // strips is set in its middle instead (`centre`, metres along and across from its start), as much map round it each way.
+      const { along: centreAlong, cross: centreCross } = piece.centre ?? { along: dims.length / 2 - dims.margin, cross: 0 };
+      const centre = placeOf(origin, ux * centreAlong + uy * centreCross, uy * centreAlong - ux * centreCross);
       const first = piece[0].pos;
       const last = piece[piece.length - 1].pos;
-      // A filled strip draws the route on into its margins, as far along the route as each margin reaches, so the line runs to its
-      // edges and the overlap with the strip before and after shows the same route; what is on the route there is drawn on both.
+      // An Export strip draws the route from as far back as its foot's margin reaches (the overlap with the strip before, which shows
+      // the same route there, with what is on it) to where the route leaves the strip or ends.
       const [drawnFrom, drawnTo] = fill
         ? [
           Math.max(path[0].pos, along.posAt(along.at(first) - dims.margin)),
-          Math.min(path[path.length - 1].pos, along.posAt(along.at(last) + dims.margin)),
+          last,
         ]
         : [first, last];
       const placeAt = (pos) => {

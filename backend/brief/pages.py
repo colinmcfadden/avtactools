@@ -229,7 +229,7 @@ def _per_page(value):
     return value if value in (1, 2, 3) and not isinstance(value, bool) else 3
 
 
-def build_strips(body, layers=(), now=None):
+def build_strips(body, layers=()):
     """Strip charts printed on their own, as (index.html, header.html, footer.html, {file name: bytes}, paper): the strips the
     client cut (compile.js's ``stripChartsOfRoutes``, each with its grid and, where the person has them on, the doghouses and tick
     marks) to the size of ``perPage`` on the paper (STRIP_LAYOUTS; three, the brief's, unless it says one or two), that many to a
@@ -265,7 +265,7 @@ def build_strips(body, layers=(), now=None):
         if groups and groups[-1]['route'] == route and len(groups[-1]['strips']) < per_page:
             groups[-1]['strips'].append(shown)
         else:
-            groups.append({'route': route, 'title': shown['name'] or 'Route', 'strips': [shown]})
+            groups.append({'route': route, 'strips': [shown]})
     if not groups:
         raise BadModel('None of the strips could be drawn.')
     if landscape:
@@ -273,11 +273,10 @@ def build_strips(body, layers=(), now=None):
     # Two cards to a page are each a page of their own once cut: the header and footer are drawn over each, its edges the card's.
     halves = 2 if per_page == 2 else 1
     inner = float(width) / 2 - STRIP_MARGIN_IN - strip_w / 2.54 if halves == 2 else STRIP_MARGIN_IN
-    name = _text(body.get('name'), 100).strip() or 'STRIP CHARTS'
-    stamp = (now or datetime.now(timezone.utc)).strftime('%d %b %Y %H:%MZ')
-    html = _env.get_template('strips.html').render(title=f'{name} · strip charts', name=name, pages=groups, generated=stamp,
-                                                   page_size=size, strip_w=strip_w, strip_l=strip_l, per_page=per_page)
+    name = _text(body.get('name'), 100).strip()
+    html = _env.get_template('strips.html').render(title=f'{name or "Untitled"} · strip charts', pages=groups, page_size=size,
+                                                   strip_w=strip_w, strip_l=strip_l, per_page=per_page)
     bar = {'halves': halves, 'outer': STRIP_MARGIN_IN, 'inner': round(max(0.1, inner), 3)}
-    header = _env.get_template('strips_header.html').render(mission_name=name, format_title='STRIP CHARTS', **bar)
+    header = _env.get_template('strips_header.html').render(mission_name=name, **bar)
     footer = _env.get_template('strips_footer.html').render(**bar)
     return html, header, footer, files, (width, height)
