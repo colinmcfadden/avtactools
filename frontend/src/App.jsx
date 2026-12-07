@@ -608,8 +608,9 @@ function App() {
     setPointClock: setImportedPointClock,
     updatePointName: updateImportedPointName,
     refreshRouteElevations: refreshImportedElevations,
+    settlePointAltitude: settleImportedPointAltitude,
     applyForecastWinds: applyImportedForecastWinds,
-  } = useMsnxImport();
+  } = useMsnxImport({ notify: toast });
 
   const importMission = async (file) => {
     const result = await importMsnxFile(file);
@@ -659,8 +660,9 @@ function App() {
     setSketchPointClock,
     updateSketchPointName,
     refreshRouteElevations,
+    settlePointAltitude,
     applyForecastWinds,
-  } = useRouteSketch({ aircraftProfile: activeProfile });
+  } = useRouteSketch({ aircraftProfile: activeProfile, notify: toast });
   const flotTools = useFlots();
   const phaseLineTools = usePhaseLines();
   // A FLOT or a phase line being drawn: a line of clicks on the map, as a route, a boundary and a backstop are.
@@ -2032,6 +2034,7 @@ function App() {
     setPointClock: setSketchPointClock,
     updatePointName: updateSketchPointName,
     refreshRouteElevations,
+    settlePointAltitude,
     applyForecastWinds,
     addPoint: addRoutePoint,
     removePoint: removeSketchPoint,
@@ -2042,6 +2045,7 @@ function App() {
     setPointClock: setImportedPointClock,
     updatePointName: updateImportedPointName,
     refreshRouteElevations: refreshImportedElevations,
+    settlePointAltitude: settleImportedPointAltitude,
     applyForecastWinds: applyImportedForecastWinds,
     // A mission's point splits the leg nearest it, in its file; AMPS's legs leave no way to take one out here.
     addPoint: (routeId, _after, { lat, lon, ...named }) => insertPoint(routeId, lat, lon, named),
