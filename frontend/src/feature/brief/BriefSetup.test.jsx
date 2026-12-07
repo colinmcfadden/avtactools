@@ -147,6 +147,19 @@ describe("brief setup, step 3", () => {
     expect(lastDoc.options).toEqual({ navLogs: false });
   });
 
+  it("prints the figures on USGS topo unless asked, and imagery is still asked for as satellite", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /Review/ }));
+    const maps = screen.getByRole("radiogroup", { name: "Map in the figures" });
+    expect(within(maps).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Topo", "Imagery", "Sectional"]);
+    expect(within(maps).getByRole("radio", { name: "Topo" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Topo is USGS's, imagery USDA's NAIP, the sectional the FAA's.")).toBeInTheDocument();
+    expect(screen.queryByText(/Mapbox|Satellite/)).toBeNull();
+    fireEvent.click(within(maps).getByRole("radio", { name: "Imagery" }));
+    expect(lastDoc.options).toEqual({ figureMap: "satellite" });
+    expect(within(maps).getByRole("radio", { name: "Imagery" })).toHaveAttribute("aria-checked", "true");
+  });
+
   it("offers the strip charts with their own map and scale, and lists their pages", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: /Review/ }));

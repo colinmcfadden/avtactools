@@ -85,7 +85,7 @@ What the person has answered, kept so that generating again starts from their an
   "answers": {"2.b": {"value": "..."}, "5.a.iii": {"mode": "standard"}, "5.a.v": {"mode": "custom", "fields": {...}}},
   "scripts": {"5.a": "edited text, kept until reset"},
   "options": {"script": true, "constants": true, "lzCards": true, "navLogs": true, "strips": true, "iimc": true, "writeIns": true,
-              "figureMap": "satellite", "paper": "letter", "stripMap": "topo", "stripScale": 100000},
+              "figureMap": "topo", "paper": "letter", "stripMap": "topo", "stripScale": 100000},
   "generated": [{"at": "...", "by": "...", "pages": 26}]
 }
 ```
@@ -150,8 +150,7 @@ of daylight saving before the departure they ask an hour off (AGENTS.md §15).
 
 A figure is not a screenshot of the map: the compiler gives each step a figure spec (bounds, page size, base map, and every layer as
 lat/lon geometry with its style), and the server only projects and draws it, so what a figure shows is decided by the fixtures, not the
-server. The base map's tiles for those bounds are fetched and stitched into one image with Pillow (as `export_service.py` already does
-for the LZ card's imagery, cached by tile), and the plan's layers (routes with the current leg lit, the LZ box, aircraft, go-arounds,
+server. The base map's tiles for those bounds are fetched and stitched into one image with Pillow (cached by tile), and the plan's layers (routes with the current leg lit, the LZ box, aircraft, go-arounds,
 rally points, threats' rings, the MGRS grid) are drawn over it as **SVG**, so lines and labels stay sharp in print. A north arrow, a scale
 and the tiles' attribution go on every figure. A tile that cannot be fetched leaves the vectors over a plain ground with a note, never a
 blank page. Projection is one function (`brief_figures.project`) with a test of where a point lands for given bounds.
@@ -358,6 +357,14 @@ Large: of the order of the mission-pack screens. Most of the risk is in B1 (the 
 8. **Only the presenter's map moves**; following through a pack is later.
 9. **Weather at planned times**: `/api/weather` gains `at` (§2.5).
 10. **Printing map tiles**: the terms are to be checked before the PDF ships (Mapbox's for printed figures; the FAA chart's and the topo's).
+    **Settled 2026-12-06:** Mapbox's Product Terms (§1.7, 20 Oct 2026) allow no printed or static digital copy (PDF, JPG, PNG) of its
+    maps, so nothing printed is drawn from Mapbox. The figures and strips are drawn from public-domain maps: **USGS's topographic map**
+    (`topo`, The National Map's `USGSTopo`, the default for the figures as well as the strips), **USDA's NAIP imagery** (`satellite`, the id
+    kept so saved briefs and older clients still ask for it: NAIP's own image service at 0.6 m where a figure is closer than USGS's cache
+    has tiles for, the cache's 2 m tiles enlarged when that service does not answer, and the topographic map outside the lower 48) and
+    the FAA's charts (`sectional`). The review step offers *Topo · Imagery · Sectional* for the figures and *Topo · Sectional · Imagery* for
+    the strips, on the web and Android. The LZ card and the LZ survey pages follow the same rules (AGENTS.md §4). NAIP is public domain by
+    USGS's own service descriptions; FSA's word on acquisitions from 2020 on is still the open question AGENTS.md §13 carries.
 11. **Strip charts are in** (B6, §2.6): the design left them out only for want of the 1:50K map.
 
-Still open: where the Gotenberg container runs (beside the API on the Coolify VM is the plan), and the Mapbox terms (10).
+Still open: where the Gotenberg container runs (beside the API on the Coolify VM is the plan). The Mapbox terms (10) are settled.

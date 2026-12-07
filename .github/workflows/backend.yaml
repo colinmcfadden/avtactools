@@ -55,8 +55,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      # The pinned versions from requirements.txt, for just what these tests import. (GET /api/config reads the
-      # Mapbox token from export_service, which pulls in rasterio, numpy and mercantile; the recorded terrain and
+      # The pinned versions from requirements.txt, for just what these tests import. (The terrain routes pull in
+      # rasterio, numpy and mercantile; the recorded terrain and
       # threat responses need OpenCV, headless, and a slope analysis's contour lines contourpy; the 3D view's LiDAR
       # routes pyproj, and streaming them from USGS's octree laspy, lazrs and scipy. Not torch, which the SAM,
       # terrain and LiDAR build tests need and these do not. Documents read PDFs with pypdf; map layers render one with pypdfium2.) The live service's websockets and the Postgres
@@ -87,4 +87,4 @@ jobs:
           tests/test_survey_measure.py tests/test_surveys.py tests/test_survey_books.py tests/test_survey_page.py tests/test_survey_revisions.py
           tests/test_survey_book_import.py tests/test_survey_import.py tests/test_survey_book_pdf.py tests/test_survey_obstacles.py tests/test_mask_rings.py tests/test_places.py
           tests/test_mission_overlay.py tests/test_threat_export.py tests/test_documents.py tests/test_map_layers.py
-          tests/test_charts.py tests/test_chart_jobs.py tests/test_chart_auto.py tests/test_chart_serve.py tests/test_brief_chart_figures.py
+          tests/test_charts.py tests/test_chart_jobs.py tests/test_chart_auto.py tests/test_chart_serve.py tests/test_brief_chart_figures.py tests/test_print_maps.py
