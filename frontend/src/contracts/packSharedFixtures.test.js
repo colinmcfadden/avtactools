@@ -5,8 +5,12 @@ import { sameData } from "../feature/missionPacks/packDiff";
 import { composeEdit } from "../feature/missionPacks/packEdit";
 import { describeLzChange, lzDiagramFromItem, lzItemData, sharedLzData } from "../feature/missionPacks/packLz";
 import { packLocalId } from "../feature/missionPacks/packRef";
-import { describeRouteChange, flotsFromItem, phaseLinesFromItem, routeSetData, routesFromItem, sharedRouteData } from "../feature/missionPacks/packRoutes";
-import { actorName, createSummary, measuresCreateSummary, newItemOp, updateFromOriginalSummary } from "../feature/missionPacks/packSentences";
+import {
+  describeRouteChange, flotsFromItem, packRouteSetsOf, phaseLinesFromItem, routeSetData, routesFromItem, routesIntoSetOps, sharedRouteData,
+} from "../feature/missionPacks/packRoutes";
+import {
+  actorName, createSummary, emptySetOp, linesIntoSummary, measuresCreateSummary, newItemOp, routesIntoSummary, updateFromOriginalSummary,
+} from "../feature/missionPacks/packSentences";
 import { describePointsChange, newPointSetOp, pointsForPack } from "../feature/missionPacks/usePackPoints";
 import { ROUTE_COLORS } from "../feature/msnxImport/colorPalette";
 import { defaultRoutePlan } from "../feature/msnxImport/routeCalc";
@@ -1271,6 +1275,55 @@ const SUMMARY_CASES = [
   { name: "the pack's control measures are started, not added as a route set", helper: "measuresCreateSummary", actor: ACTOR, itemName: "CONTROL MEASURES" },
   { name: "control measures started by no one named are Someone's", helper: "measuresCreateSummary", itemName: "CONTROL MEASURES" },
   { name: "control measures started by an empty name are Someone's too", helper: "measuresCreateSummary", actor: "", itemName: "OP DK LINES" },
+  // A pack's route set a move left with nothing in it leaves the pack (usePackRoutes.removeEmpty), and so does one closed empty.
+  { name: "a route set left empty is removed from the pack", helper: "emptySetOp", actor: ACTOR, uuid: "rt-serial-2", itemName: "SERIAL 2" },
+  { name: "a route set left empty by no one named is Someone's", helper: "emptySetOp", uuid: "rt-serial-2", itemName: "SERIAL 2" },
+  // A Library route set added into a route set the pack has (packRoutes.routesIntoSetOps), in place of a set of its own.
+  { name: "a Library set's routes added into one of the pack's", helper: "routesIntoSummary", actor: ACTOR, recordName: "CHALK 4", setName: "DEC DRILL EXFILL" },
+  { name: "a Library set with no name is a route set's", helper: "routesIntoSummary", actor: "", recordName: "", setName: "SERIAL 2" },
+  { name: "its lines added to the pack's control measures", helper: "linesIntoSummary", actor: ACTOR, recordName: "CHALK 4", setName: "CONTROL MEASURES" },
+  {
+    name: "its routes go after the set's own under ids of their own, its lines to the control measures, a taken id made new",
+    helper: "routesIntoSetOps",
+    actor: ACTOR,
+    recordName: "CHALK 4",
+    data: {
+      version: 1,
+      flots: [{ id: "f-1", points: [{ lat: 34, lon: -84 }, { lat: 34.1, lon: -84.1 }] }],
+      phaseLines: [{ id: "pl-1", name: "RED", points: [{ lat: 35, lon: -85 }, { lat: 35.1, lon: -85.1 }] }],
+      routes: [
+        { id: "r-1", name: "COMIT", color: "#FF453A", visible: false, setId: "opened-here", points: [{ id: "p-1", lat: 34.5, lon: -84.1, kind: "amps", name: ".SP" }] },
+        { id: "r-2", name: "MOON", color: "#0A84FF", points: [{ id: "p-2", lat: 34.7, lon: -84.3, kind: "amps", name: ".RP" }] },
+        "not a route",
+      ],
+    },
+    into: { uuid: "rt-exfill", name: "DEC DRILL EXFILL" },
+    items: [
+      { uuid: "lz-1", kind: "lz", name: "LZ HAWK", data: {} },
+      { uuid: "rt-exfill", kind: "route", name: "DEC DRILL EXFILL", data: { version: 1, routes: [{ id: "r-1", name: "COMIT", points: [] }] } },
+      { uuid: "rt-cm", kind: "route", name: "CONTROL MEASURES", data: { version: 1, phaseLines: [{ id: "pl-1", name: "BLUE", points: [] }], routes: [] } },
+    ],
+  },
+  {
+    name: "into an empty set its routes go first, and a pack with no control measures has them started for its lines",
+    helper: "routesIntoSetOps",
+    actor: "",
+    recordName: "SERIAL 4",
+    data: { version: 1, flots: [{ id: "f-1", points: [] }], routes: [{ id: "r-9", name: "ROUTE 1", points: [] }] },
+    into: { uuid: "rt-empty", name: "SERIAL 9" },
+    items: [{ uuid: "rt-empty", kind: "route", name: "SERIAL 9", data: { version: 1, routes: [] } }],
+  },
+  {
+    name: "the sets a Library set can join are the route sets, never the control measures or another kind",
+    helper: "packRouteSetsOf",
+    items: [
+      { uuid: "lz-1", kind: "lz", name: "LZ HAWK", data: {} },
+      { uuid: "rt-exfill", kind: "route", name: "DEC DRILL EXFILL", data: { version: 1, routes: [{ id: "r-1" }, { id: "r-2" }, null] } },
+      { uuid: "rt-cm", kind: "route", name: "CONTROL MEASURES", data: { version: 1, routes: [] } },
+      { uuid: "rt-lines", kind: "route", name: "OP DK LINES", data: { version: 1, flots: [{ id: "f-1", points: [] }], routes: [] } },
+      { uuid: "rt-empty", kind: "route", name: "SERIAL 9", data: { version: 1, routes: [] } },
+    ],
+  },
 ];
 
 const summarise = (c) => {
@@ -1296,6 +1349,19 @@ const summarise = (c) => {
     case "createSummary": return { ...c, summary: createSummary(c.actor, c.kind, c.itemName, c.pointCount) };
     case "updateFromOriginalSummary": return { ...c, summary: updateFromOriginalSummary(c.actor, c.itemName) };
     case "measuresCreateSummary": return { ...c, summary: measuresCreateSummary(c.actor, c.itemName) };
+    case "emptySetOp": return { ...c, op: emptySetOp({ uuid: c.uuid, name: c.itemName, actor: c.actor }) };
+    case "routesIntoSummary": return { ...c, summary: routesIntoSummary(c.actor, c.recordName, c.setName) };
+    case "linesIntoSummary": return { ...c, summary: linesIntoSummary(c.actor, c.recordName, c.setName) };
+    case "routesIntoSetOps": {
+      // Ids are taken in order, each its prefix and how many were taken before it.
+      let taken = 0;
+      const newId = (prefix) => {
+        taken += 1;
+        return `${prefix}-new-${taken}`;
+      };
+      return { ...c, ops: routesIntoSetOps({ data: c.data, recordName: c.recordName, into: c.into, items: c.items, actor: c.actor, newId }) };
+    }
+    case "packRouteSetsOf": return { ...c, sets: packRouteSetsOf(c.items) };
     default: throw new Error(`unknown helper ${c.helper}`);
   }
 };
@@ -1388,7 +1454,18 @@ const describeFixture = () => withoutClockOrRandomness(() => ({
     + "every three digits (toLocaleString(\"en-US\"): 1,234,567), and \"point\" when k is 1. "
     + "updateFromOriginalSummary(actor, itemName) -> `summary`, sent with POST /api/packs/<uuid>/items/<item>/update-from-original. "
     + "measuresCreateSummary(actor, itemName) -> `summary`: `A started the pack's control measures (\"N\").`, the item.create of the "
-    + "route set item a pack's FLOTs and phase lines are kept in (usePackRoutes, a set with no routes made when the first line is drawn).",
+    + "route set item a pack's FLOTs and phase lines are kept in (usePackRoutes, a set with no routes made when the first line is drawn). "
+    + "emptySetOp({uuid, name: itemName, actor}) -> `op`: the item.delete of a route set a move left with nothing in it (no routes, "
+    + "FLOTs or phase lines), or that is closed so: `A removed the empty route set \"N\".`. "
+    + "routesIntoSummary(actor, recordName, setName) -> `summary`: `A added the routes of \"R\" to \"S\" (a copy from their library).`, "
+    + "R \"ROUTE SET\" when blank; linesIntoSummary the same with \"the lines of\". "
+    + "packRouteSetsOf(items) -> `sets`: [{uuid, name, routeCount}] of every route item but the control measures (no routes, and lines "
+    + "or the name CONTROL MEASURES), in order, routeCount the routes that are objects with an id. "
+    + "routesIntoSetOps({data, recordName, into, items, actor, newId}) -> `ops`, newId(prefix) giving prefix + \"-new-\" + k, k counting "
+    + "from 1: each route of data (an object with an id) an insert at [\"routes\"] of `into`, after its last route (null for none) or the "
+    + "one inserted before it, under newId(\"sketch\"), without its visible and setId; then each FLOT and phase line an insert at "
+    + "[\"flots\"] or [\"phaseLines\"] of the pack's control measures, after its last, keeping its id unless that list has it "
+    + "(newId(\"flot\") or newId(\"pl\")), or with none an item.create of newId(\"rt\") named CONTROL MEASURES holding them.",
   generatedBy: GENERATED_BY,
   lz: LZ_CASES.map(sentence(describeLzChange)),
   routes: ROUTE_CASES.map(sentence(describeRouteChange)),
@@ -1771,7 +1848,7 @@ describe("mission pack shared-data and history fixtures", () => {
     const { summaries } = describeFixture();
     [
       "renameSummary", "deleteItemOp", "copyFromLibrary", "actorName", "newItemOp", "newPointSetOp", "createSummary", "updateFromOriginalSummary",
-      "measuresCreateSummary",
+      "measuresCreateSummary", "emptySetOp", "routesIntoSummary", "linesIntoSummary", "routesIntoSetOps", "packRouteSetsOf",
     ].forEach((helper) => expect(summaries.some((c) => c.helper === helper)).toBe(true));
     summaries.filter((c) => c.helper === "newItemOp").forEach((c) => {
       expect(c.op.summary).toBe(createSummary(c.actor, c.kind, c.op.name));

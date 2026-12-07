@@ -2,6 +2,8 @@ import { flotsFromData, savedFlots } from "../flot/flots";
 import { phaseLineLabel, phaseLinesFromData, savedPhaseLines } from "../phaseLines/phaseLines";
 import { restoreSketchRoute } from "../msnxImport/useRouteSketch";
 import { sameData } from "./packDiff";
+import { isMeasuresSet, MEASURES_NAME } from "../setLines/setLines";
+import { linesIntoSummary, measuresCreateSummary, routesIntoSummary } from "./packSentences";
 
 /*
  * A set of sketched routes as a mission pack item. Its data is what the library saves for sketched
@@ -54,6 +56,68 @@ export const flotsFromItem = (item) => flotsFromData(item?.data);
 
 /** The phase lines of a pack item. */
 export const phaseLinesFromItem = (item) => phaseLinesFromData(item?.data);
+
+// -- A Library route set added into a set the pack has ---------------------------------------
+
+const objectsWithIds = (list) => (Array.isArray(list) ? list.filter((e) => e && typeof e === "object" && !Array.isArray(e) && e.id !== undefined) : []);
+
+/** Whether a pack's item is its control measures: a route set's item with no routes, holding lines or named for them. */
+const isMeasuresItem = (item) => item?.kind === "route" && isMeasuresSet(item.data ?? {}, item.name === MEASURES_NAME);
+
+/** The route sets of a pack a Library set can be added into (`items`, as the pack has them): every route set but its control measures. */
+export const packRouteSetsOf = (items) =>
+  (items ?? [])
+    .filter((item) => item.kind === "route" && !isMeasuresItem(item))
+    .map((item) => ({ uuid: item.uuid, name: item.name, routeCount: objectsWithIds(item.data?.routes).length }));
+
+/**
+ * The operations that add a Library route set (`data`, its saved document) into the pack's route set `into` ({ uuid, name }), in
+ * place of a set of its own (the owner's request of 2026-12-06). Its routes go after the set's own, in their order, each under a
+ * new id (`newId("sketch")`), so two sets never hold a route of one id and the same set can be added twice; nothing else of them
+ * changes. Its FLOTs and phase lines, which are no route set's (control measures, AGENTS.md §4), go to the pack's control measures,
+ * made for them (`newId("rt")`) where it has none; a line keeps its id unless that set holds it already. `items`: the pack's.
+ */
+export const routesIntoSetOps = ({ data, recordName, into, items, actor, newId }) => {
+  const routes = objectsWithIds(data?.routes);
+  const flots = objectsWithIds(data?.flots);
+  const phaseLines = objectsWithIds(data?.phaseLines);
+  const target = (items ?? []).find((item) => item.uuid === into.uuid);
+  const ops = [];
+  const said = routesIntoSummary(actor, recordName, into.name);
+  let after = objectsWithIds(target?.data?.routes).at(-1)?.id ?? null;
+  routes.forEach((route) => {
+    const id = newId("sketch");
+    ops.push({ type: "insert", item: into.uuid, path: ["routes"], after, value: { ...withoutOwn(route), id }, summary: said });
+    after = id;
+  });
+  if (flots.length === 0 && phaseLines.length === 0) return ops;
+  const measures = (items ?? []).find(isMeasuresItem);
+  if (!measures) {
+    const item = newId("rt");
+    ops.push({
+      type: "item.create",
+      item,
+      kind: "route",
+      name: MEASURES_NAME,
+      data: { version: 1, ...(flots.length ? { flots } : {}), ...(phaseLines.length ? { phaseLines } : {}), routes: [] },
+      summary: measuresCreateSummary(actor, MEASURES_NAME),
+    });
+    return ops;
+  }
+  const lineSaid = linesIntoSummary(actor, recordName, measures.name);
+  [["flots", flots, "flot"], ["phaseLines", phaseLines, "pl"]].forEach(([key, lines, prefix]) => {
+    const held = objectsWithIds(measures.data?.[key]);
+    const taken = new Set(held.map((line) => line.id));
+    let last = held.at(-1)?.id ?? null;
+    lines.forEach((line) => {
+      const id = taken.has(line.id) ? newId(prefix) : line.id;
+      taken.add(id);
+      ops.push({ type: "insert", item: measures.uuid, path: [key], after: last, value: { ...line, id }, summary: lineSaid });
+      last = id;
+    });
+  });
+  return ops;
+};
 
 // -- What a change was, in words, for the pack's history -----------------------------------
 

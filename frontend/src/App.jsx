@@ -805,6 +805,8 @@ function App() {
     library: {
       history,
       savedRoutes,
+      // A route set's whole record, for its routes to join a set the pack has (the Add dialogs' "goes into").
+      loadRoute: loadSavedRoute,
       savedPointSets: localPoints.savedPointSets,
       // No tab for an account that cannot keep threats in a Library, or copy them into a pack.
       savedThreatSets: threatSets.canSave ? threatSets.savedSets : undefined,

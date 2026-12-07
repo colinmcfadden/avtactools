@@ -63,6 +63,14 @@ export const deleteSummary = (actor, name) => `${actor || "Someone"} removed "${
 export const copySummary = (actor, kind, recordName) =>
   `${actor || "Someone"} added "${recordName || KIND_WORDS[kind].toUpperCase()}" (a copy from their library).`;
 
+/** The history's sentence for a Library route set's routes added into a route set the pack has (`setName`). */
+export const routesIntoSummary = (actor, recordName, setName) =>
+  `${actor || "Someone"} added the routes of "${recordName || "ROUTE SET"}" to "${setName}" (a copy from their library).`;
+
+/** The history's sentence for those routes' FLOTs and phase lines, added to the pack's control measures (`setName`). */
+export const linesIntoSummary = (actor, recordName, setName) =>
+  `${actor || "Someone"} added the lines of "${recordName || "ROUTE SET"}" to "${setName}" (a copy from their library).`;
+
 /** The history's sentence for an item updated from the original in the library of whoever copied it in. */
 export const updateFromOriginalSummary = (actor, name) => `${actor || "Someone"} updated "${name}" from their library.`;
 
