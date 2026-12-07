@@ -24,6 +24,7 @@ from routes import strip_routes  # noqa: E402
 from routes.strip_routes import strip_bp  # noqa: E402
 
 FIXTURE = json.loads((BACKEND_DIR.parent / 'contracts' / 'fixtures' / 'brief' / 'compile.json').read_text(encoding='utf-8'))
+LAYOUTS = json.loads((BACKEND_DIR.parent / 'contracts' / 'fixtures' / 'brief' / 'strip-layouts.json').read_text(encoding='utf-8'))
 MODEL = FIXTURE['cases'][0]['expected']          # OP DK, air movement brief
 STRIP = MODEL['strips'][0]                       # ALDERAAN 1/6: 3MILE up the first leg, 031°
 GREEN = (60, 90, 60)
@@ -35,6 +36,12 @@ def _strip(**changes):
     strip = copy.deepcopy(STRIP)
     strip.update(changes)
     return strip
+
+
+def _sized(paper, per_page, **changes):
+    """The fixture's strip cut to a layout's size, as the web cuts it."""
+    width, length, _landscape, _most = pages.STRIP_LAYOUTS[paper][per_page]
+    return _strip(width=width / 100 * STRIP['scale'], length=length / 100 * STRIP['scale'], **changes)
 
 
 def _base(*_args, **_kwargs):
@@ -262,9 +269,68 @@ def test_a_routes_strips_are_three_to_a_page_and_the_next_route_starts_a_page():
 
 def test_strips_that_cannot_be_printed_are_refused():
     for body in (None, {}, {'strips': []}, {'strips': 'x'}, {'strips': [_strip(width=1)]},
-                 {'strips': [_strip()] * (pages.MAX_EXPORT_STRIPS + 1)}):
+                 {'strips': [_strip()] * 61}, {'perPage': 1, 'strips': [_sized('letter', 1)] * 21}):
         with pytest.raises(pages.BadModel):
             pages.build_strips(body)
+
+
+def test_the_layouts_are_the_webs():
+    """The server lays the pages out by the table the web cuts the strips to (contracts/fixtures/brief/strip-layouts.json)."""
+    ours = {paper: {str(n): {'width': w, 'length': l, 'landscape': landscape, 'max': most}
+                    for n, (w, l, landscape, most) in layouts.items()}
+            for paper, layouts in pages.STRIP_LAYOUTS.items()}
+    assert ours == LAYOUTS['layouts']
+
+
+def test_a_strip_is_drawn_at_the_size_it_was_cut_to_and_only_where_that_size_is_asked():
+    card = _sized('letter', 2)
+    assert not figures.valid_strip(card)                       # the brief takes its own strip only
+    assert figures.valid_strip(card, ((12.0, 16.0),))
+    assert figures.draw_strip(card, 'topo') is None
+    made = figures.draw_strip(card, 'topo', sizes=((12.0, 16.0),))
+    assert (made['width'], made['height']) == (round(12 * figures.STRIP_PX_PER_CM), round(16 * figures.STRIP_PX_PER_CM))
+    assert _pixels(made).size == (made['width'], made['height'])
+    frame = figures.StripFrame(card, 'topo')
+    assert frame.metres_per_px == pytest.approx(STRIP['scale'] * 2.54 / 100 / 200, rel=1e-3)   # 200 px to the inch, to the pixel
+
+
+def test_one_a_page_fills_a_portrait_page():
+    body = {'paper': 'a4', 'perPage': 1, 'strips': [_sized('a4', 1, part=i, parts=3) for i in (1, 2, 3)]}
+    html, header, footer, files, paper = pages.build_strips(body)
+    assert paper == ('8.27', '11.69') and 'size: A4;' in html
+    assert [len(re.findall(r'<figure class="strip">', p)) for p in html.split('<section class="page">')[1:]] == [1, 1, 1]
+    assert 'width: 18.0cm; height: 24.0cm' in html
+    assert header.count('UNCLASSIFIED') == 1 and footer.count('UNCLASSIFIED') == 1
+
+
+def test_two_a_page_are_cards_on_a_landscape_page_each_with_its_heading_and_markings():
+    body = {'paper': 'letter', 'perPage': 2, 'name': 'OP DK', 'strips': [_sized('letter', 2, part=i, parts=3) for i in (1, 2, 3)]}
+    html, header, footer, files, paper = pages.build_strips(body)
+    assert paper == ('11', '8.5') and 'size: letter landscape;' in html
+    assert [len(re.findall(r'<figure class="strip">', p)) for p in html.split('<section class="page">')[1:]] == [2, 1]
+    assert html.count('<h2>') == 3                           # a heading on each card, none for the page
+    assert 'width: 12.0cm; height: 16.0cm' in html
+    # Each card's own header and footer, its edges the card's: 0.5 in outside, and inside what is left of the half.
+    assert header.count('UNCLASSIFIED') == 2 and header.count('OP DK') == 2 and footer.count('UNCLASSIFIED') == 2
+    inner = 11 / 2 - 0.5 - 12 / 2.54
+    assert f'padding: 0 {inner:.3f}in 0 0.5in' in header and f'padding: 0 0.5in 0 {inner:.3f}in' in header
+
+
+def test_strips_drawn_at_once_keep_their_order():
+    """Strips are drawn a few at a time (the tiles are most of the wait); the pages hold them in the order they were sent."""
+    strips = [_sized('letter', 2, part=i, parts=7, name=f'ROUTE {i}', ref='route:x/1') for i in range(1, 8)]
+    with mock.patch.object(figures, 'draw_strip', wraps=figures.draw_strip) as drawn:
+        html, *_rest = pages.build_strips({'perPage': 2, 'strips': strips})
+    assert drawn.call_count == 7
+    assert re.findall(r'(\d)/7</b>', html) == [str(i) for i in range(1, 8)]
+
+
+def test_a_strip_not_cut_to_the_page_asked_is_left_out_and_three_is_the_brief_strip():
+    with pytest.raises(pages.BadModel):
+        pages.build_strips({'perPage': 2, 'strips': [_strip()]})
+    for per_page in (None, 0, 4, True, '2'):
+        html, *_rest, paper = pages.build_strips({'perPage': per_page, 'strips': [_strip()]})
+        assert paper == ('8.5', '11') and 'width: 5.5cm; height: 21.5cm' in html
 
 
 def test_a4_and_the_sectional_when_asked():

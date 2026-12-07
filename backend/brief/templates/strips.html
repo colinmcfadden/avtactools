@@ -15,24 +15,44 @@
   .figure { position: relative; border: 0.6pt solid #8a857a; }
   .figure img { display: block; }
   .figure svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  /* As the brief's appendix: three to a page, each 5.5 by 21.5 cm as it was cut (its scale holds on paper), to cut out. */
+  /* So many to a page, each {{ strip_w }} by {{ strip_l }} cm as it was cut (its scale holds on paper), to cut out. */
   .strips { display: flex; gap: 0.2in; margin-top: 4pt; }
-  .strip { margin: 0; width: 5.5cm; break-inside: avoid; }
+  .strip { margin: 0; width: {{ strip_w }}cm; break-inside: avoid; }
   .strip figcaption { font-size: 7.5pt; color: #16181b; margin-bottom: 2pt; overflow-wrap: anywhere; }
-  /* The border outside the box, so what is drawn is the strip's 5.5 by 21.5 cm exactly, as its scale needs. */
-  .strip .figure { box-sizing: content-box; width: 5.5cm; height: 21.5cm; margin: 0; }
+  /* The border outside the box, so what is drawn is the strip's size exactly, as its scale needs. */
+  .strip .figure { box-sizing: content-box; width: {{ strip_w }}cm; height: {{ strip_l }}cm; margin: 0; }
   .strip .figure img { width: 100%; height: 100%; }
   .strip .squares { font-size: 7pt; color: #555b62; margin-top: 2pt; }
+{% if per_page < 3 %}
+  /* A strip a page, or two cards: the words above and below kept to a line each, so the page's height is always the same. */
+  .strip figcaption, .strip .squares { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+{% else %}
+  /* Three narrow strips: the words above kept to two lines and below to three, so a long route's name never pushes one off the page. */
+  .strip figcaption, .strip .squares { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  .strip figcaption { -webkit-line-clamp: 2; }
+  .strip .squares { -webkit-line-clamp: 3; }
+{% endif %}
+{% if per_page == 2 %}
+  /* Two cards on a landscape page, one each side of its middle, where it is cut: each with its own heading. */
+  .strips { justify-content: space-between; margin-top: 0; }
+  .strip h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+{% endif %}
 </style>
 </head>
 <body>
 {% for page in pages %}
 <section class="page">
+  {% if per_page != 2 %}
   <div class="kicker">Strip charts · direction of flight up · {{ generated }}</div>
   <h2>{{ page.title }}</h2>
+  {% endif %}
   <div class="strips">
     {% for s in page.strips %}
     <figure class="strip">
+      {% if per_page == 2 %}
+      <div class="kicker">Strip charts · direction of flight up · {{ generated }}</div>
+      <h2>{{ page.title }}</h2>
+      {% endif %}
       <figcaption><b>{{ s.course }} · {{ s.scale }} · {{ s.part }}/{{ s.parts }}</b> {{ s.name }}</figcaption>
       <div class="figure"><img src="{{ s.figure.file }}" alt="">{{ s.figure.svg }}</div>
       <div class="squares">{% if s.gridded %}{% if s.squares %}MGRS {{ s.squares }}{% if s.others %} · also {{ s.others }}{% endif %} · {% endif %}eastings left, northings right, others marked E or N{% else %}No MGRS grid was sent with this strip.{% endif %}</div>
