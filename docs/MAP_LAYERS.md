@@ -75,8 +75,12 @@ source's own nodata and mask kept). **A PDF page is rendered** at 300 dpi, at mo
 
 ## 5. Storage and limits
 
-- `MAP_LAYERS_DIR`: a persistent mount, **one per deployment** (`/data/layers/prod`, `/data/layers/staging`), read-write. Unset: the
-  system's temp directory (a bare local run, lost on reboot), and production logs a warning at startup.
+- `MAP_LAYERS_DIR`: a persistent mount, **one per deployment** (`/data/maplayers/prod`, `/data/maplayers/staging`), read-write. Unset:
+  the system's temp directory (a bare local run, lost on reboot). **Production makes no layer it could not keep** (`files.store_problem`,
+  since 2026-12-07): with it unset, or on the container's own disk (no volume mounted over it, `data_admin.volumes.on_container_disk`,
+  the Data tab's own check), an upload is refused at its start, 503 `no_store`, and the startup log says why. A layer made before that,
+  on staging's first deploy, kept its record (the database) and lost its file with the next container: the links answer lists such a
+  file in `missing`, and the web says so (§7).
   - `files/<aa>/<sha256>.mbtiles`: the MBTiles we wrote, by its SHA-256: one file however many records and pack items name it, deleted
     once no live Library record or pack item does (as documents': `maplayers/files.py`, `release` after the commit and a daily sweep).
   - `incoming/<upload>/`: an upload's pieces as one file, its state (`upload.json`) and, while it converts, its output. Removed when
@@ -125,7 +129,8 @@ spin, costs that process and never the API; a refusal is said in the app's words
 ### 6.3 Serving the tiles: signed links
 
 Leaflet's tile requests carry no bearer token. `POST /api/map-layers/links` `{files: [sha256, …]}` answers, for each file the caller
-may see (a live layer of their Library, or a live item of a pack they are a member of: `maplayers/access.files_seen_by`), `{tiles, file}`:
+may see (a live layer of their Library, or a live item of a pack they are a member of: `maplayers/access.files_seen_by`), `{tiles, file}`,
+and in `missing` each such file that is not on this server (its record stands; the file went with a container, §5):
 
 - `tiles`: `/api/map-layer-tiles/<sha256>/<token>/{z}/{x}/{y}`: public, no JWT, the token checked (an HMAC under a key made from
   `JWT_SECRET_KEY`, naming the file, the person and when it ends), answered from the file's read-only connection
@@ -182,7 +187,10 @@ themselves are the web's and not in `contracts/openapi.yaml` until Android draws
   panel lists each upload with its progress, and when it is made it is switched on and the map goes to it.
 - **The map** (`feature/mapLayers/`): one Leaflet tile layer for each layer switched on, in a pane of their own (z-index 250, above the
   base map's 200 and under the KMZ overlays' 310), within the layer's bounds and levels (`bounds`, `minNativeZoom`, `maxNativeZoom`),
-  at its opacity. Its links are asked for once and every hour, and again (at most once a minute) after a tile fails.
+  at its opacity. Its links are asked for once and every hour, and again (at most once a minute) after a tile fails. A file an answer
+  left out (not the caller's to see, or `missing`) is not asked for again until the links are due: before 2026-12-07 a page asked
+  again the moment each such answer came, without end. One `missing` is still listed in the Layers control, which says it cannot be
+  drawn (remove it and import it again), and so do its *Show* and *Download MBTiles*.
 - **The Layers control**: *Imported layers*, below the switches: every layer of the Library and of the open pack, each with a switch
   and, while on, an opacity slider (10 to 100%, steps of 5). Which are on and their opacity are this browser's (`ezpz.mapLayers`, by
   file, so a Library layer and its copy in a pack are one switch), never saved with a plan. A pack's layers are every member's to

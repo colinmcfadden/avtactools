@@ -1,5 +1,5 @@
 import React, { useId } from "react";
-import { LAYER_OPACITY, prefOf } from "./mapLayers";
+import { LAYER_OPACITY, missingWords, prefOf } from "./mapLayers";
 import "./mapLayers.css";
 
 /*
@@ -7,7 +7,8 @@ import "./mapLayers.css";
  * with a switch and, while it is on, its opacity. Which are on, and how opaque, are this browser's. A layer in the Library and its
  * copy in a pack are one file, and so one switch (the pack's name is said beside it).
  *
- * `mapLayers`: what useMapLayers gives (`layers`, `prefs`, `setOn`, `setOpacity`). Nothing is drawn while there is no layer.
+ * `mapLayers`: what useMapLayers gives (`layers`, `prefs`, `missing`, `setOn`, `setOpacity`). Nothing is drawn while there is no
+ * layer. One whose file the server has not got is still listed (its record stands) and says so, since the map can draw none of it.
  */
 
 const Opacity = ({ name, value, onChange }) => {
@@ -49,12 +50,15 @@ const MapLayerSwitches = ({ mapLayers }) => {
         {rows.map((layer) => {
           const { sha256 } = layer.tiles;
           const pref = prefOf(mapLayers.prefs, sha256);
+          const gone = mapLayers.missing?.has(sha256);
+          const noteId = `map-layer-missing-${sha256}`;
           return (
             <div key={sha256} className="map-layer-imported__row">
               <button
                 type="button"
                 role="switch"
                 aria-checked={pref.on}
+                aria-describedby={gone ? noteId : undefined}
                 className="map-layer-switch"
                 title={layer.where === "pack" ? `${layer.name}, in the open pack` : layer.name}
                 onClick={() => mapLayers.setOn(sha256, !pref.on)}
@@ -64,7 +68,12 @@ const MapLayerSwitches = ({ mapLayers }) => {
                 <span className="map-layer-switch__state" aria-hidden="true">{pref.on ? "On" : "Off"}</span>
                 <span className="map-layer-switch__track" aria-hidden="true" />
               </button>
-              {pref.on && <Opacity name={layer.name} value={pref.opacity} onChange={(value) => mapLayers.setOpacity(sha256, value)} />}
+              {gone && (
+                <p id={noteId} className="map-layer-imported__missing">
+                  {missingWords(layer.name)}
+                </p>
+              )}
+              {pref.on && !gone && <Opacity name={layer.name} value={pref.opacity} onChange={(value) => mapLayers.setOpacity(sha256, value)} />}
             </div>
           );
         })}

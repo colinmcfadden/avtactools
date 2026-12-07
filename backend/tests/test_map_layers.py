@@ -457,10 +457,10 @@ class LayerStore:
                 jobs.run_queue()
         return self.client.get(f"/api/map-layers/uploads/{upload['id']}", headers=head).get_json()
 
-    def links(self, head, *digests):
+    def links(self, head, *digests, whole=False):
         response = self.client.post('/api/map-layers/links', headers=head, json={'files': list(digests)})
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
-        return response.get_json()['links']
+        return response.get_json() if whole else response.get_json()['links']
 
     def tile(self, template, z, x, y):
         return self.client.get('/api' + template.replace('{z}', str(z)).replace('{x}', str(x)).replace('{y}', str(y)))
@@ -516,8 +516,9 @@ class LibraryTests(LibraryCase):
         self.assertEqual([one['id'] for one in listed.get_json()], [layer['id']])
         self.assertIn('private', listed.headers['Cache-Control'])
         # Nothing of the upload is left but its state, kept to be asked about.
-        self.assertEqual(os.listdir(os.path.join(self.store_dir, 'incoming', status['id'])), ['upload.json', 'convert.log'] if
-                         len(os.listdir(os.path.join(self.store_dir, 'incoming', status['id']))) == 2 else ['upload.json'])
+        # Sorted: os.listdir gives a folder's names in the file system's order, which on CI's Linux is not the Mac's.
+        self.assertIn(sorted(os.listdir(os.path.join(self.store_dir, 'incoming', status['id']))),
+                      (['upload.json'], ['convert.log', 'upload.json']))
 
         link = self.links(self.head, tiles['sha256'])[tiles['sha256']]
         self.assertTrue(link['tiles'].startswith(f"/map-layer-tiles/{tiles['sha256']}/"))
@@ -627,8 +628,38 @@ class LibraryTests(LibraryCase):
         digest = layer['data']['tiles']['sha256']
         self.assertEqual(self.client.delete(f"/api/map-layers/{layer['id']}", headers=self.head).status_code, 200)
         self.assertEqual(self.kept(), [])
+        # Deleted, it is no longer the caller's to see: left out, not said to be missing.
+        self.assertEqual(self.links(self.head, digest, whole=True)['missing'], [])
         self.assertEqual(self.links(self.head, digest), {})
         self.assertEqual(self.client.get(f"/api/map-layers/{layer['id']}", headers=self.head).status_code, 404)
+
+    def test_a_file_lost_with_a_redeploy_is_said_to_be_missing(self):
+        layer = self.upload_layer()
+        digest = layer['data']['tiles']['sha256']
+        self.assertEqual(self.links(self.head, digest, whole=True)['missing'], [])
+        # The store was the container's own disk: the record stays (the database), its file does not.
+        shutil.rmtree(os.path.join(self.store_dir, 'files'))
+        serve.reset()
+        answer = self.links(self.head, digest, 'c' * 64, whole=True)
+        self.assertEqual((answer['links'], answer['missing']), ({}, [digest]))
+
+    def test_no_layer_is_made_where_it_would_not_last(self):
+        start = {'file_name': 'x.tif', 'size': 10}
+        production = {'TRUSTED_PROXY': 'cloudflare', 'MAP_LAYERS_DIR': self.store_dir}
+        with patch.dict(os.environ, production), patch('data_admin.volumes.on_container_disk', return_value=True):
+            self.assertIsNotNone(files.store_problem())
+            refused = self.client.post('/api/map-layers/uploads', headers=self.head, json={**start, 'client_uuid': str(uuid.uuid4())})
+            self.assertEqual((refused.status_code, refused.get_json()['code']), (503, 'no_store'))
+            self.assertIn('Ask an administrator', refused.get_json()['error'])
+        with patch.dict(os.environ, production), patch.dict(os.environ, {'MAP_LAYERS_DIR': ''}):
+            self.assertEqual(files.store_problem(), 'MAP_LAYERS_DIR is not set')
+        with patch.dict(os.environ, production), patch('data_admin.volumes.on_container_disk', return_value=False):
+            self.assertIsNone(files.store_problem())
+            made = self.client.post('/api/map-layers/uploads', headers=self.head, json={**start, 'client_uuid': str(uuid.uuid4())})
+            self.assertEqual(made.status_code, 201, made.get_data(as_text=True))
+        # A local run keeps them wherever it can.
+        with patch('data_admin.volumes.on_container_disk', return_value=True):
+            self.assertIsNone(files.store_problem({'MAP_LAYERS_DIR': self.store_dir}))
 
     def test_the_same_file_twice_is_one_file_kept_while_either_names_it(self):
         data = self.sample('map.tif', samples.geotiff)

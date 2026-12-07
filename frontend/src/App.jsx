@@ -58,6 +58,7 @@ import useVfrCharts from "./feature/vfrCharts/useVfrCharts";
 import { VFR_STYLE_ID } from "./feature/vfrCharts/vfrCharts";
 import useMgrsGrid from "./feature/mgrsGrid/useMgrsGrid";
 import useRouteDoghouses from "./feature/routeDoghouses/useRouteDoghouses";
+import useRouteTicks from "./feature/routeTicks/useRouteTicks";
 import { doghousesBesideLegs, flightDataWithLegs, lzLegs } from "./feature/routeDoghouses/lzLegs";
 import useSlopeOpacity from "./feature/terrain/slopeOpacity";
 import { useLocalPoints } from "./feature/localPoints/useLocalPoints";
@@ -67,6 +68,8 @@ import { setNameFromFile } from "./feature/threats/threatSets";
 import ThreatDialog from "./feature/threats/ThreatDialog";
 import ThreatExportModal from "./feature/threats/ThreatExportModal";
 import MissionOverlayDialog from "./feature/missionOverlay/MissionOverlayDialog";
+import StripChartsDialog from "./feature/stripExport/StripChartsDialog";
+import { routeReady } from "./feature/stripExport/stripExport";
 import UnitBuilder from "./feature/unit/UnitBuilder";
 import { useLzWorkspace } from "./feature/lzWorkspace/useLzWorkspace";
 import { withLzMeasure } from "./feature/lzMeasure/lzMeasure";
@@ -167,6 +170,8 @@ function App() {
   const { showMgrsGrid, setShowMgrsGrid } = useMgrsGrid();
   // A doghouse on each leg of the routes shown: this browser's preference too, on until turned off.
   const { showRouteDoghouses, setShowRouteDoghouses } = useRouteDoghouses();
+  // Tick marks along the routes shown every interval of flight, and the interval: this browser's preference too.
+  const { showRouteTicks, setShowRouteTicks, routeTickInterval, setRouteTickInterval } = useRouteTicks();
   // How opaque the slope map is drawn: this browser's too.
   const { slopeOpacity, setSlopeOpacity } = useSlopeOpacity();
 
@@ -695,6 +700,8 @@ function App() {
   const [showThreatExport, setShowThreatExport] = useState(null);
   // The mission overlay dialog (feature/missionOverlay).
   const [showOverlay, setShowOverlay] = useState(false);
+  // The strip charts dialog (feature/stripExport).
+  const [showStrips, setShowStrips] = useState(false);
   // The top bar's Export menu: the whole mission as one image, and every open threat in one file.
   const exportKinds = [
     feat.exports && {
@@ -923,6 +930,7 @@ function App() {
     isExportModalOpen,
     setIsExportModalOpen,
     exportSuccess,
+    cardMap,
     enableExportMode,
     updateExportBox,
     deleteExportBox,
@@ -1960,6 +1968,16 @@ function App() {
     const ref = packLocalRef(localId);
     return ref && ref.pack === packs.open ? packItemsByUuid.get(ref.item) ?? null : null;
   };
+  // The Export menu's strip charts: the routes on the map, the LZ/PZs and threats on them, and the map layers switched on.
+  const stripRoutes = [...shownImported, ...shownSketches].filter((route) => route.visible !== false);
+  const stripsKind = feat.exports && feat.routes && {
+    kind: "strips",
+    icon: "route",
+    title: "Strip charts",
+    text: stripRoutes.some(routeReady) ? "The routes on the map as kneeboard strips · .pdf to print" : "No route with two named points is shown",
+    disabled: !stripRoutes.some(routeReady),
+  };
+  const menuExportKinds = stripsKind ? [...exportKinds.filter((k) => k.kind === "overlay"), stripsKind, ...exportKinds.filter((k) => k.kind !== "overlay")] : exportKinds;
   const selectCard = (id) => {
     if (lzWorkspace.workspace.diagramsById[id]) handleSelectDiagram(id);
     else if (packItemOf(id)) packs.packLz.openItem(packLocalRef(id).item);
@@ -2149,8 +2167,8 @@ function App() {
           // The same places as a document: the Library (with cloud save) or the open pack for an editor (mapLayerRules).
           maplayer: feat.map_layers ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
         }}
-        exportKinds={exportKinds}
-        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : setShowThreatExport({ setId: null }))}
+        exportKinds={menuExportKinds}
+        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : kind === "strips" ? setShowStrips(true) : setShowThreatExport({ setId: null }))}
         pack={packs.topPack}
         packStatus={packs.topStatus ?? "live"}
         people={packPeople}
@@ -2315,6 +2333,10 @@ function App() {
           setShowMgrsGrid={setShowMgrsGrid}
           showRouteDoghouses={showRouteDoghouses}
           setShowRouteDoghouses={feat.routes ? setShowRouteDoghouses : undefined}
+          showRouteTicks={showRouteTicks}
+          setShowRouteTicks={feat.routes ? setShowRouteTicks : undefined}
+          routeTickInterval={routeTickInterval}
+          setRouteTickInterval={feat.routes ? setRouteTickInterval : undefined}
           vfrCharts={vfrCharts}
           overlays={overlayTools.overlays}
           onToggleOverlay={overlayTools.toggle}
@@ -2466,6 +2488,8 @@ function App() {
           vfrCharts={vfrCharts}
           showMgrsGrid={showMgrsGrid}
           showRouteDoghouses={showRouteDoghouses}
+          showRouteTicks={showRouteTicks}
+          routeTickInterval={routeTickInterval}
           mapOverlays={overlayTools.overlays}
           overlayFit={overlayTools.fit}
           importedLayers={drawsMapLayers ? mapLayers : null}
@@ -2982,6 +3006,7 @@ function App() {
         flightData={judgedFlightData}
         proximityAlerts={proximityAlerts}
         activeNotams={activeNotams}
+        cardMap={cardMap}
       />
 
       <ForeFlightModal
@@ -3015,6 +3040,21 @@ function App() {
           mapStyle={mapStyle}
           notify={toast}
           onClose={() => setShowOverlay(false)}
+        />
+      )}
+
+      {showStrips && (
+        <StripChartsDialog
+          routes={stripRoutes}
+          stops={lzCards.filter((d) => d?.target).map((d) => ({ name: d.name, target: d.target }))}
+          threats={feat.threats ? threats.filter((t) => t.visible !== false) : []}
+          layers={mapLayers.drawn}
+          showDoghouses={showRouteDoghouses}
+          showTicks={showRouteTicks}
+          tickInterval={routeTickInterval}
+          defaultName={inPack ? packs.meta?.name || "ROUTES" : "ROUTES"}
+          notify={toast}
+          onClose={() => setShowStrips(false)}
         />
       )}
 

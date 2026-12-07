@@ -51,7 +51,7 @@ class RouteDoghouseLabelsTest {
         val placed = RouteDoghouseLabels.placed(listOf(doghouse), view, camera).single()
         val point = view.toScreen(LatLon(doghouse.lat, doghouse.lon))
         assertEquals(90.0, placed.rotationDeg, 0.1)                                          // flown east
-        assertEquals(1.0, placed.scale, 0.0)                                                 // 2 km is long on the screen at zoom 15
+        assertEquals(1.0, placed.scale, 0.0)                                                 // MapLibre's 15 is Leaflet's 16, nearer than its full zoom
         assertEquals(point.x, placed.middle.x, 0.5)                                         // to the right of a leg flown east is south: down the screen
         assertEquals(point.y + 44.0, placed.middle.y, 0.5)
     }
@@ -72,8 +72,10 @@ class RouteDoghouseLabelsTest {
         val doghouse = RouteDoghouses.of(listOf(east)).single()
         val (camera, view) = view(zoom = 9.0)
         val placed = RouteDoghouseLabels.placed(listOf(doghouse), view, camera).single()
-        assertEquals(RouteDoghouses.MIN_SCALE, placed.scale, 0.0)
-        assertEquals(view.toScreen(LatLon(doghouse.lat, doghouse.lon)).y + 44.0 * RouteDoghouses.MIN_SCALE, placed.middle.y, 0.5)
+        assertEquals(0.35, placed.scale, 0.0)                                                // Leaflet's 10, three levels out: 2^-1.5
+        assertEquals(view.toScreen(LatLon(doghouse.lat, doghouse.lon)).y + 44.0 * 0.35, placed.middle.y, 0.5)
+        val (outCamera, outView) = view(zoom = 3.0)
+        assertEquals(RouteDoghouses.MIN_SCALE, RouteDoghouseLabels.placed(listOf(doghouse), outView, outCamera).single().scale, 0.0)
         val (farCamera, farView) = CameraState(LatLon(here.lat + 0.2, here.lon), 15.0).let { it to MapProjection(it, 1000.0, 2000.0, 1.0) }
         assertTrue(RouteDoghouseLabels.placed(listOf(doghouse), farView, farCamera).isEmpty())
     }

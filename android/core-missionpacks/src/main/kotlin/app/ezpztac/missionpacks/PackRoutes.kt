@@ -32,6 +32,20 @@ public object PackRoutes {
         return JsonObject(fields)
     }
 
+    // -- A route set with nothing in it --------------------------------------------------------------------------------------
+
+    /**
+     * What *Close here* is called on a pack's route set with nothing in it, which takes it out of the pack for everyone (the web's `CLOSING_EMPTY`, the owner's
+     * call of 2026-12-06: an empty set is nobody's work).
+     */
+    public const val CLOSING_EMPTY: String = "Close and remove from pack"
+
+    /** Whether a route set's [data] holds nothing: no route, FLOT or phase line, each counted as JavaScript counts a list (`holdsNothing`). */
+    public fun holdsNothing(data: JsonElement?): Boolean {
+        val doc = data as? JsonObject
+        return lengthOf(doc?.get("routes")) == 0 && lengthOf(doc?.get("flots")) == 0 && lengthOf(doc?.get("phaseLines")) == 0
+    }
+
     // -- A Library route set added into a set the pack has ---------------------------------------------------------------------
 
     /** The name a pack's control measures are made under (the web's `MEASURES_NAME`). */

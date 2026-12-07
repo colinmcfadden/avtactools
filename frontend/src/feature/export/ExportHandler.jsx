@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import { captureCard } from "./captureCard";
 
-/** Draws the LZ card's picture once an export is asked for (captureCard.js says how), and hands the JPEG up. */
+/** Draws the LZ card's picture once an export is asked for (captureCard.js says how), and hands the JPEG up with the words for
+ * the map it was drawn on in place of Mapbox's, if it was. */
 const ExportHandler = ({ isExporting, exportBox, setExportProgress, onExportComplete }) => {
   const map = useMap();
   const processingRef = useRef(false);
@@ -14,9 +15,15 @@ const ExportHandler = ({ isExporting, exportBox, setExportProgress, onExportComp
       processingRef.current = true;
       setExportProgress(10);
       try {
-        const blob = await captureCard(map, exportBox, { onProgress: setExportProgress });
+        let base = null;
+        const blob = await captureCard(map, exportBox, {
+          onProgress: setExportProgress,
+          onBase: (words) => {
+            base = words;
+          },
+        });
         setExportProgress(60);
-        onExportComplete(blob);
+        onExportComplete(blob, base);
       } catch (err) {
         console.error("Export Failed:", err);
         alert("Export failed: " + err.message);

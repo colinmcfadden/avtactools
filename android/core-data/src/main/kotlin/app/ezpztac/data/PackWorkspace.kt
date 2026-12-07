@@ -6,6 +6,7 @@ import app.ezpztac.missionpacks.PackKeeper
 import app.ezpztac.missionpacks.PackLz
 import app.ezpztac.missionpacks.PackNotice
 import app.ezpztac.missionpacks.PackRef
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.missionpacks.PackSentences
 import app.ezpztac.missionpacks.PackState
 import app.ezpztac.missionpacks.PackStatus
@@ -211,6 +212,26 @@ class PackWorkspace @Inject constructor(
             measures?.closeIfOpen(localId)
             threats.hide(localId)
         }
+    }
+
+    /**
+     * *Close here* (the web's `usePackWorkspace.closeItem`): item [itemUuid] closed in its editor, its last change sent first ([closeItem]), and a route set
+     * with nothing in it then taken out of the pack for everyone, with the history's sentence ([PackSentences.emptySetOp]: *removed the empty route set*): an
+     * empty set is nobody's work (the owner's call of 2026-12-06). Whether it is empty is asked of what this person sees ([seenData]: the editor's document
+     * while it is open in one), and again of the pack once it is closed. Never in a pack that would refuse it (read-only, still loading, paused, gone):
+     * there it is only closed. Whether it left the pack; a removal the pack would not take is told ([PackNotice.Refused]) and it stays, closed here.
+     */
+    override suspend fun closeHere(itemUuid: String): Boolean = withContext(main) {
+        val state = engine.open.value ?: return@withContext false
+        val item = state.item(itemUuid)
+        val removable = item != null && item.kind == "route" && state.session != null && !state.readOnly &&
+            state.status != PackStatus.PAUSED && state.status != PackStatus.GONE && PackRoutes.holdsNothing(seenData(itemUuid))
+        closeItem(itemUuid)
+        if (!removable) return@withContext false
+        // What it sent as it closed may be something after all; so may what someone else did meanwhile.
+        val now = engine.open.value?.takeIf { it.uuid == state.uuid }?.item(itemUuid) ?: return@withContext false
+        if (!PackRoutes.holdsNothing(now.data)) return@withContext false
+        made(state.uuid, PackSentences.emptySetOp(itemUuid, now.name, engine.me.value?.name))
     }
 
     /**

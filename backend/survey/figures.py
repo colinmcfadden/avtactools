@@ -1,5 +1,5 @@
 """A survey page's figures, drawn on the server from the snapshot (docs/LZ_SURVEYS.md §5), never screenshots of the editor, so the
-page is the same whoever prints it: the plan (satellite tiles stitched as the brief's are, the slope map at the asked opacity, the
+page is the same whoever prints it: the plan (USDA's NAIP imagery as the brief's figures draw it, the slope map at the asked opacity, the
 contours, the boundary, the approach and exit), the compass rose with the LZ's shape, the slope profiles as the web's
 ``SlopeProfile.jsx`` draws them, and the field survey's profile.
 
@@ -191,7 +191,7 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
     extent = max((max(lats) - min(lats)) * METRES_PER_DEG,
                  (max(lons) - min(lons)) * METRES_PER_DEG * math.cos(math.radians(target[0])), 60.0)
     bounds = brief_figures.bounds_around(points, pad_m=max(90.0, extent * 0.38))
-    frame = brief_figures.Frame(bounds, "satellite", width_px, height_px)
+    frame = brief_figures.Frame(bounds, brief_figures._figure_source("satellite", bounds), width_px, height_px)
     image, missing = brief_figures.base_image(frame, "satellite")
     image = _overlay(image, frame, spec.get("overlay"), spec.get("overlayBounds"), spec.get("opacity") or 0.55)
     parts = []
@@ -267,7 +267,7 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
     parts.append(_ticks(frame))
     parts.append(_north(frame))
     parts.append(_scale_bar(frame))
-    note = frame.source["attribution"]
+    note = brief_figures._attribution(frame)
     if missing:
         note = f"{missing} map tile{'s' if missing != 1 else ''} could not be fetched · {note}"
     parts.append(_text(frame.width - 12, frame.height - 12, note, 14, anchor="end", weight=400, halo_w=4))
@@ -648,7 +648,7 @@ def overview(spec, width_px=OVERVIEW_W, height_px=OVERVIEW_H):
     parts.extend(labels)
     parts.append(_north(frame))
     parts.append(_scale_bar(frame))
-    note = frame.source["attribution"]
+    note = brief_figures._attribution(frame)
     if missing:
         note = f"{missing} map tile{'s' if missing != 1 else ''} could not be fetched · {note}"
     parts.append(_text(frame.width - 12, frame.height - 12, note, 16, anchor="end", weight=400, halo_w=4))

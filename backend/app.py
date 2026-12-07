@@ -42,6 +42,7 @@ from routes.export_routes import export_bp
 from routes.auth import auth_bp, keep_unconfirmed_mil_addresses_pending
 from routes.lz_routes import lz_bp
 from routes.brief_routes import brief_bp
+from routes.strip_routes import strip_bp
 from routes.saved_routes import saved_routes_bp
 from routes.point_sets import point_sets_bp
 from routes.overlay_routes import overlay_bp
@@ -138,6 +139,7 @@ app.register_blueprint(weather_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(lz_bp)
 app.register_blueprint(brief_bp)
+app.register_blueprint(strip_bp)
 app.register_blueprint(saved_routes_bp)
 app.register_blueprint(point_sets_bp)
 app.register_blueprint(overlay_bp)
@@ -189,9 +191,12 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     if is_production(os.environ) and not os.environ.get("DOCUMENTS_DIR"):
         app.logger.warning("Documents: DOCUMENTS_DIR is not set, so documents are kept in a temporary directory and lost on "
                            "redeploy. Point it at a persistent mount (docs/DOCUMENTS.md §5.1).")
-    if is_production(os.environ) and not os.environ.get("MAP_LAYERS_DIR"):
-        app.logger.warning("Map layers: MAP_LAYERS_DIR is not set, so imported map layers are kept in a temporary directory and "
-                           "lost on redeploy. Point it at a persistent mount (docs/MAP_LAYERS.md §5).")
+    from maplayers import files as _layer_files
+
+    _layer_store = _layer_files.store_problem()
+    if _layer_store:
+        app.logger.warning("Map layers: %s, so a layer would be lost on redeploy: uploads are refused (no_store) until it is a "
+                           "persistent mount (docs/MAP_LAYERS.md §5).", _layer_store)
 
 @app.route('/')
 def health_check():

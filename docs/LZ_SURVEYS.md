@@ -168,7 +168,8 @@ figures, lays the page out as HTML and has Gotenberg print it (`GOTENBERG_URL`, 
 - **Facts:** grid, lat/long, PPR; best approach, best exit, LZ axis, max A/C, elevation; hazards (the computed slope call first, then the
   field's); surface, slope at the best approach, altimeter source; the numbered notes; a compass rose with the boundary's shape, its size
   and area.
-- **Plan:** satellite tiles stitched as the brief's figures are (`brief/figures.base_image`), the slope map at the person's opacity, the
+- **Plan:** USDA's NAIP imagery stitched as the brief's figures draw it (`brief/figures.base_image`; never Mapbox's, whose terms allow no
+  printed copy: since 2026-12-06, and the PDFs printed before stay as they were), the slope map at the person's opacity, the
   contours with their labels, the boundary dashed, the approach and exit arrows, lat/long ticks and a scale in metres. Upright against its
   right edge under the north arrow (along the top it covered contour heights), small, a key to the slope map's colours (SLOPE <3, 3–6, 6–10, 10–15, 15+°: `compile.SLOPE_KEY`, held to the
   raster's own colours by a test), in place of the colours in words in the notes (the owner, 2026-12-02).
@@ -188,6 +189,8 @@ profile is drawn in Python to the rules `contracts/fixtures/planning/profile.jso
 the best approach; *Capture* renders one frame at the page's shape (1600 × 887, §17) and uploads it (`view_3d`), with its camera's heading, tilt and range and the
 tileset's survey and year. Cesium must draw with `preserveDrawingBuffer` for the capture, and its imagery is fetched with CORS (Mapbox
 allows it), or the canvas cannot be read. A server-side render of the point cloud, so the book can be regenerated unattended, is later.
+**The capture still shows Mapbox's satellite on the ground**, which its terms do not allow in print: moving the 3D view's ground to NAIP is
+the follow-up of 2026-12-06 (AGENTS.md §15).
 
 **The book:** a cover (the book's name, the unit, the date, UNCLASSIFIED), an index of the LZs with their pages and an overview map, then
 every published survey's latest revision in page order, numbered "n OF N". Printed on request and kept until a survey in it changes

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import app.ezpztac.data.HandoffFormat
 import app.ezpztac.data.MeasureKind
+import app.ezpztac.data.PackFacts
 import app.ezpztac.designsystem.Banner
 import app.ezpztac.designsystem.BannerKind
 import app.ezpztac.designsystem.EzpzIcons
@@ -60,6 +61,7 @@ import app.ezpztac.designsystem.PillStyle
 import app.ezpztac.designsystem.SectionLabel
 import app.ezpztac.designsystem.TextAction
 import app.ezpztac.designsystem.Tokens
+import app.ezpztac.missionpacks.PackRoutes
 
 // -- The sets open now -----------------------------------------------------------------------------------------------------------
 
@@ -283,9 +285,20 @@ private fun SetMoreMenu(open: OpenSetUi, actions: RoutesActions, onDelete: () ->
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(if (open.inPack != null) "Close here" else "Close")
+                        // A pack's set with nothing in it leaves the pack when it is closed (OpenPack.closeHere), and says so.
                         Text(
-                            if (open.inPack != null) "It stays in the pack" else "Takes these routes out of this session",
+                            when {
+                                open.inPack == null -> "Close"
+                                open.closesEmpty -> PackRoutes.CLOSING_EMPTY
+                                else -> "Close here"
+                            },
+                        )
+                        Text(
+                            when {
+                                open.inPack == null -> "Takes these routes out of this session"
+                                open.closesEmpty -> PackFacts.EMPTY_SET_LEAVES
+                                else -> "It stays in the pack"
+                            },
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
