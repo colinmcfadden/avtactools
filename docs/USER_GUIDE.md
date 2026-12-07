@@ -220,11 +220,11 @@ The **paper plane** on a route opens its export screen:
 |---|---|
 | ![The paper plane beside a set's name](images/24-route-set-send.jpg) | ![The export screen showing a set](images/25-route-set-foreflight.jpg) |
 
-- **Download GPX** is **one file with every route of the set**, in the order the panel lists them and with every point of each. Routes you have hidden on the map are in it too. A route with fewer than two points is left out, and the screen says which. A FLOT is not a route and is never exported.
-- The **QR code** opens a page to download that same file (you need to be signed in and online to make it; the link lasts 30 minutes).
-- A Garmin `.fpl`, the route text and ForeFlight's direct QR code hold **one route each**, by their formats. For those, choose a route under **Send** at the top of the screen; the first choice there, all the routes as one file, goes back to the set. A set with a single route is offered all of them straight away.
-- Apps differ in what they do with several routes in one file. If one shows only the first, choose each route under **Send** and send them one at a time.
-- Opened again with **Import**, the file comes back as a route set with the same routes, in the same order, named for the file. As with any GPX, a point's name comes back as letters and digits (`.TGT` as `TGT`).
+- **Download GPX · ROUTE NAME**, one for each route, is **a GPX file for each route of the set**, with every point of it. Import them into ForeFlight one at a time: each comes in as a flight plan of its own. Routes you have hidden on the map are offered too. A route with fewer than two points is left out, and the screen says which. A FLOT is not a route and is never exported.
+- The **QR code** opens a page with the same files, a download for each route (you need to be signed in and online to make it; the link lasts 30 minutes).
+- **Download one GPX**, below them, is **one file with every route of the set**, in the order the panel lists them, for EZ/PZ itself and other apps. **Do not send it to ForeFlight**: ForeFlight joins the routes of one file into one flight plan, with a straight line from each route's end to the next route's start. The share page offers it last, with the same warning.
+- A Garmin `.fpl`, the route text and ForeFlight's direct QR code hold **one route each**, by their formats. For those, choose a route under **Send** at the top of the screen; the first choice there, every route a file each, goes back to the set. A set with a single route is offered all of them straight away.
+- Opened again with **Import**, the one file comes back as a route set with the same routes, in the same order, named for the file. As with any GPX, a point's name comes back as letters and digits (`.TGT` as `TGT`).
 
 The paper plane is greyed out while the set has no route of two points, and says why. It is there in a finished Mission Pack too: sending changes nothing. On a phone it is in the Routes sheet:
 
