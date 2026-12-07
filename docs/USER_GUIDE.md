@@ -276,6 +276,22 @@ Keep the OPORD, its annexes and the other papers of a mission beside the plan, t
 
 ![A Mission Pack's documents](images/42-pack-documents.jpg)
 
+### Map layers of your own
+
+Lay a map of your own over any base map: a sectional or a topo cut for the operation, a scanned overlay, a photo map. EZ-PZ takes three kinds of file, each up to 2 GB:
+
+- **MBTiles**: a file of map tiles, as made by QGIS, Mobile Atlas Creator or ForeFlight's own exports. Picture tiles only; a vector MBTiles is refused.
+- **GeoTIFF**: an image that says where it lies on the earth, in any projection.
+- **Georeferenced PDF** (a GeoPDF, such as a USGS topo map): the map inside its border, from the first page. The page's margins and legend are left off.
+
+**Import** the file from **Import › Map layer**, the Library's **Map layers** tab, or a drop on the map. A PDF that could be either a document or a map asks which you mean (**Read as**); one with a map's georeferencing in it is offered as a map layer first. The review asks where the layer goes: your Library, or the open Mission Pack, where everyone in the pack sees it. The server then makes the file into map tiles. A large file can take some minutes; the **Imports** panel shows how far it has got, and you can carry on planning meanwhile. Once it is ready the layer is switched on and the map goes to it.
+
+**Layers** lists every map layer of yours and of the open pack under **Imported layers**. Each has a switch and, while it is on, an **Opacity** slider. They are drawn over the base map and under everything you plan. What you switch on and how see-through you make it are kept in this browser only. They are never saved with a plan or shared.
+
+In the Library's **Map layers** tab, **Show** switches a layer on and goes to it. **⋯** renames it, switches it off, downloads it as an MBTiles file, adds it to a Mission Pack, or deletes it. In a pack's panel, a layer's row goes to it; its **⋯** switches it off, saves a copy to your Library or downloads it. Map layers are not in the mission overlay export.
+
+![Two imported map layers in Layers, each with its opacity](images/44-map-layers.jpg)
+
 ### Mission Packs
 
 A Mission Pack is a shared space for one operation: everyone in it edits the same LZ/PZs, route sets, point sets and threats, reads the same documents, and sees each other's changes as they are made. Use the workspace switcher at the top left (it says **Library** until a pack is open).

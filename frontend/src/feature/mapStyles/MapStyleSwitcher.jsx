@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MAP_STYLES, getMapStyle, previewTileUrl } from "./mapStyles";
 import { VFR_STYLE_ID, chartPreviewUrl } from "../vfrCharts/vfrCharts";
+import MapLayerSwitches from "../mapLayers/MapLayerSwitches";
 import "./MapStyleSwitcher.css";
 
 /**
@@ -11,7 +12,8 @@ import "./MapStyleSwitcher.css";
  * Below the tiles, the MGRS grid's switch (when setShowMgrsGrid is given). The
  * grid goes over any base map, and while it is on the collapsed button says so,
  * so lines on the map are never a mystery. Then the route doghouses' switch (when setShowRouteDoghouses is given), and
- * under that, a switch for each map overlay open.
+ * under that, a switch for each map overlay open, and last the imported map layers (`mapLayers`, feature/mapLayers), each with
+ * its opacity.
  */
 const MapStyleSwitcher = ({
   mapStyle,
@@ -23,6 +25,7 @@ const MapStyleSwitcher = ({
   vfrCharts,
   overlays = [],
   onToggleOverlay,
+  mapLayers,
 }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
@@ -132,6 +135,7 @@ const MapStyleSwitcher = ({
               ))}
             </div>
           )}
+          <MapLayerSwitches mapLayers={mapLayers} />
         </div>
       )}
     </div>

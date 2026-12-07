@@ -97,6 +97,9 @@ import useDocuments from "./feature/documents/useDocuments";
 import { acceptFor } from "./feature/documents/documentWords";
 import { getDocumentPdf } from "./feature/documents/documentsApi";
 import ImportsPanel from "./feature/imports/ImportsPanel";
+import { useMapLayerLibrary, useMapLayers } from "./feature/mapLayers/useMapLayers";
+import { libraryLayerKey, packLayerKey } from "./feature/mapLayers/mapLayers";
+import MapLayerUploads from "./feature/mapLayers/MapLayerUploads";
 import { setSummary } from "./feature/saveDialog/useRouteSaves";
 import { ConfirmDialog } from "./feature/ui/Dialog";
 import { useMenu } from "./feature/ui/Menu";
@@ -538,6 +541,8 @@ function App() {
     place_search: Boolean(uf && uf.place_search === true),
     // Documents (docs/DOCUMENTS.md): the papers of a mission, read as PDFs in the Library and in packs.
     documents: Boolean(uf && uf.documents === true),
+    // Imported map layers (docs/MAP_LAYERS.md): MBTiles, GeoTIFFs and georeferenced PDFs, made into tiles by the server.
+    map_layers: Boolean(uf && uf.map_layers === true),
   };
   const { history, isLoadingHistory, historyError, fetchHistory, saveMap, loadMap, updateMap, deleteMap } =
     useSavedMaps();
@@ -554,6 +559,9 @@ function App() {
     toast,
   });
   const documentsInLibrary = feat.documents && feat.cloud_save;
+  // The Library's imported map layers (feature/mapLayers); what the map draws of them, and their uploads, follow the packs below.
+  const mapLayerLibrary = useMapLayerLibrary({ enabled: feat.map_layers && user != null });
+  const mapLayersInLibrary = feat.map_layers && feat.cloud_save;
   // The top bar's workspace switcher, held here so the Library's footer can open it.
   const workspaceSwitcher = useMenu();
   const openWorkspaceSwitcher = () => {
@@ -808,18 +816,32 @@ function App() {
       // No tab for an account that cannot keep threats in a Library, or copy them into a pack.
       savedThreatSets: threatSets.canSave ? threatSets.savedSets : undefined,
       savedDocuments: documentsInLibrary ? documents.entries : undefined,
+      savedMapLayers: mapLayersInLibrary ? mapLayerLibrary.entries : undefined,
       refreshAll: () => {
         fetchHistory();
         fetchSavedRoutes();
         localPoints.fetchSavedPointSets();
         if (threatSets.canSave) threatSets.fetchSavedSets();
         if (documentsInLibrary) documents.refresh();
+        if (mapLayersInLibrary) mapLayerLibrary.refresh();
       },
     },
     documents,
     onOpenLibrary: () => openLibrary("lz"),
   });
   const inPack = Boolean(packs.open);
+  // The imported map layers the map draws: the Library's and the open pack's, each switched on, and at its opacity, in this browser
+  // (docs/MAP_LAYERS.md §7). A pack's are every member's to draw, the feature or not, as its documents are every member's to read.
+  const drawsMapLayers = user != null && (feat.map_layers || inPack);
+  const mapLayers = useMapLayers({
+    enabled: drawsMapLayers,
+    library: mapLayerLibrary,
+    pack: packs.open,
+    packItems: packs.items,
+    refreshPack: packs.refresh,
+    toast,
+  });
+  const packLayerOf = (item) => mapLayers.layerOf(packLayerKey(packs.open, item.uuid));
   const packItemsByUuid = new Map(packs.items.map((item) => [item.uuid, item]));
 
   // --- The LZ survey book (docs/LZ_SURVEYS.md): admins only, a window of its own over the planning frame -------------
@@ -1594,6 +1616,7 @@ function App() {
     threatsSaved: threatSets.canSave,
     overlaysSaved: Boolean(feat.cloud_save),
     documents: { on: feat.documents, saved: Boolean(feat.cloud_save), conversion: documents.conversion },
+    mapLayers: { on: feat.map_layers, saved: Boolean(feat.cloud_save) },
     importers: {
       msnx: importMission,
       lps: (file, options) => localPoints.importLpsFile(file, options),
@@ -1605,6 +1628,7 @@ function App() {
       routefile: openRouteFile,
       overlay: (file, options) => overlayTools.importFile(file, options),
       document: (file, options) => documents.upload(file, options),
+      maplayer: (file, { name, clientUuid }) => mapLayers.upload(file, { name, clientUuid }),
     },
     destinations: {
       library: {
@@ -1630,6 +1654,7 @@ function App() {
           return parsed.length;
         },
         document: (file, options) => packs.uploadDocument(file, options),
+        maplayer: (file, { name, item }) => mapLayers.upload(file, { name, pack: packs.open, item, packName: packs.meta?.name }),
       },
     },
     onDone: (allKinds, allImported = []) => {
@@ -1639,10 +1664,13 @@ function App() {
       if (docs.some((item) => item.destination === "library")) {
         toast({ message: "Kept in your Library under Documents.", action: { label: "Open Library", onClick: () => openLibrary("documents") } });
       }
-      const kinds = allKinds.filter((kind) => kind !== "document");
-      const imported = allImported.filter((item) => item.kind !== "document");
+      // A map layer is still being made: the Imports panel shows how it goes (feature/mapLayers).
+      const madeLayers = allImported.some((item) => item.kind === "maplayer");
+      const kinds = allKinds.filter((kind) => kind !== "document" && kind !== "maplayer");
+      const imported = allImported.filter((item) => item.kind !== "document" && item.kind !== "maplayer");
       if (imported.length === 0) {
-        if (docs.some((item) => item.destination === "pack")) dock.show("pack");
+        if (madeLayers) dock.show("imports");
+        else if (docs.some((item) => item.destination === "pack")) dock.show("pack");
         return;
       }
       // In a pack only the pack's own things are shown (docs/MISSION_PACKS.md §5a): say where a file that
@@ -1672,10 +1700,11 @@ function App() {
     routefile: useFilePicker({ accept: ".fpl,.FPL,.gpx,.GPX", multiple: true, onFiles: imports.begin }),
     overlay: useFilePicker({ accept: ".kmz,.KMZ,.kml,.KML", multiple: true, onFiles: imports.begin }),
     document: useFilePicker({ accept: acceptFor(documents.conversion), multiple: true, onFiles: imports.begin }),
+    maplayer: useFilePicker({ accept: ".mbtiles,.MBTILES,.tif,.TIF,.tiff,.TIFF,.pdf,.PDF", multiple: true, onFiles: imports.begin }),
     // The Library's own Upload: to the Library unless the person chooses the pack in the review.
     documentToLibrary: useFilePicker({ accept: acceptFor(documents.conversion), multiple: true, onFiles: (files) => imports.begin(files, { prefer: "library" }) }),
     any: useFilePicker({
-      accept: `.msnx,.lps,.LPS,.ths,.THS,.fpl,.FPL,.gpx,.GPX,.kmz,.KMZ,.kml,.KML${feat.documents ? `,${acceptFor(documents.conversion)}` : ""}`,
+      accept: `.msnx,.lps,.LPS,.ths,.THS,.fpl,.FPL,.gpx,.GPX,.kmz,.KMZ,.kml,.KML${feat.documents ? `,${acceptFor(documents.conversion)}` : ""}${feat.map_layers ? ",.mbtiles,.MBTILES,.tif,.TIF,.tiff,.TIFF,.pdf,.PDF" : ""}`,
       multiple: true,
       onFiles: imports.begin,
     }),
@@ -1789,6 +1818,32 @@ function App() {
           },
         }
       : {}),
+    ...(mapLayersInLibrary
+      ? {
+          maplayers: {
+            entries: mapLayerLibrary.entries,
+            loading: mapLayerLibrary.loading,
+            error: mapLayerLibrary.error,
+            openIds: mapLayers.openIds,
+            openWords: "On the map",
+            openLabel: "Show",
+            openingLabel: "Showing",
+            // Show stays offered while a layer is on: it goes to the layer, wherever the map is.
+            reopens: true,
+            refresh: mapLayerLibrary.refresh,
+            // Open switches it on and goes to it: a layer is drawn, not opened into the session.
+            onOpen: async (entry) => mapLayers.show(mapLayers.layerOf(libraryLayerKey(entry.id))),
+            onDelete: (entry) => mapLayerLibrary.remove(entry),
+            onRenamed: () => mapLayerLibrary.refresh(),
+            action: { icon: "upload", label: "Import map layer", onClick: () => pickers.maplayer.open() },
+            menu: (entry) => [
+              { icon: "eyeOff", title: "Switch off", onSelect: () => mapLayers.setOn(entry.data?.tiles?.sha256, false), hidden: !mapLayers.openIds.has(entry.id) },
+              { icon: "download", title: "Download MBTiles", onSelect: () => mapLayers.download(mapLayers.layerOf(libraryLayerKey(entry.id)) ?? { name: entry.name, tiles: entry.data?.tiles }) },
+            ],
+            duplicable: false,
+          },
+        }
+      : {}),
     ...(threatSets.canSave
       ? {
           threats: {
@@ -1809,21 +1864,21 @@ function App() {
   };
   const recentLz = history.filter((entry) => !sessionLzIds.has(entry.id)).slice(0, 3);
   // In a pack, opening something from the Library adds a copy of it to the pack.
-  const PACK_KIND = { lz: "lz", routes: "route", points: "pointset", threats: "threatset", documents: "document" };
+  const PACK_KIND = { lz: "lz", routes: "route", points: "pointset", threats: "threatset", documents: "document", maplayers: "maplayer" };
   const libraryView = inPack
     ? Object.fromEntries(
         Object.entries(librarySources).map(([tab, source]) => [
           tab,
           // An overlay never goes in a pack: it is this person's own, opened as it is anywhere else. A document is read wherever it is,
-          // and offered to the pack from its menu.
-          tab === "documents"
+          // and a map layer drawn wherever it is: each is offered to the pack from its menu.
+          tab === "documents" || tab === "maplayers"
             ? {
                 ...source,
-                openLabel: "Open",
-                openingLabel: "Opening",
+                openLabel: tab === "maplayers" ? "Show" : "Open",
+                openingLabel: tab === "maplayers" ? "Showing" : "Opening",
                 menu: (entry) => [
                   ...source.menu(entry),
-                  { icon: "layers", title: `Add to ${packs.meta?.name ?? "the pack"}`, onSelect: () => packs.copyIn("document", entry).catch((err) => toast({ tone: "error", message: err.message })), hidden: packs.readOnly },
+                  { icon: "layers", title: `Add to ${packs.meta?.name ?? "the pack"}`, onSelect: () => packs.copyIn(PACK_KIND[tab], entry).catch((err) => toast({ tone: "error", message: err.message })), hidden: packs.readOnly },
                 ],
               }
             : PACK_KIND[tab]
@@ -2079,6 +2134,8 @@ function App() {
           // Into the Library, or the open pack for an editor (documentRules says the same of a file dropped on the map); not offered
           // at all to an account without documents.
           document: feat.documents ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
+          // The same places as a document: the Library (with cloud save) or the open pack for an editor (mapLayerRules).
+          maplayer: feat.map_layers ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
         }}
         exportKinds={exportKinds}
         onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : setShowThreatExport({ setId: null }))}
@@ -2249,6 +2306,7 @@ function App() {
           vfrCharts={vfrCharts}
           overlays={overlayTools.overlays}
           onToggleOverlay={overlayTools.toggle}
+          mapLayers={drawsMapLayers ? mapLayers : undefined}
         />
         {isMobile && (
           <MobileQuickAccess
@@ -2398,6 +2456,7 @@ function App() {
           showRouteDoghouses={showRouteDoghouses}
           mapOverlays={overlayTools.overlays}
           overlayFit={overlayTools.fit}
+          importedLayers={drawsMapLayers ? mapLayers : null}
           localPointSets={shownPointSets}
           onAddLocalPointToRoute={mapEdit(handleAddLocalPointToRoute)}
           threats={threats}
@@ -2430,13 +2489,21 @@ function App() {
               members={packs.session?.members ?? []}
               audience={packs.packForPanels?.memberCount}
               items={feat.threats ? packs.items : packs.items.filter((item) => item.kind !== "threatset")}
-              openIds={packs.openIds}
+              // A map layer is "open" while this browser draws it.
+              openIds={new Set([...packs.openIds, ...packs.items.filter((item) => item.kind === "maplayer" && mapLayers.shownKeys.has(packLayerKey(packs.open, item.uuid))).map((item) => item.uuid)])}
               people={packs.others}
               me={user?.id}
               newSince={packs.seen.newSince}
               readOnly={packs.readOnly}
               // Every member reads a pack's documents; uploading one, or a new version, needs the feature (§9.3).
-              actions={feat.documents ? { ...packs.actions, uploadDocument: pickers.document.open } : { ...packs.actions, newVersion: undefined }}
+              actions={{
+                ...packs.actions,
+                ...(feat.documents ? { uploadDocument: pickers.document.open } : { newVersion: undefined }),
+                // A map layer is drawn, not opened: Open switches it on and goes to it, Close switches it off in this browser.
+                open: (item) => (item.kind === "maplayer" ? mapLayers.show(packLayerOf(item)) : packs.actions.open(item)),
+                close: (item) => (item.kind === "maplayer" ? item.data?.tiles?.sha256 && mapLayers.setOn(item.data.tiles.sha256, false) : packs.actions.close(item)),
+                downloadLayer: (item) => mapLayers.download(packLayerOf(item) ?? { name: item.name, tiles: item.data?.tiles }),
+              }}
               tab={packs.panelTab}
               setTab={packs.setPanelTab}
               dropped={packs.dropped}
@@ -2596,6 +2663,11 @@ function App() {
               onRemovePoint={(set, point) => setPointRemoval({ set, point })}
               onExportPoints={exportPoints}
               onRenamePoints={localPoints.renamePointSet}
+              layerUploads={
+                mapLayers.uploads.length > 0 ? (
+                  <MapLayerUploads uploads={mapLayers.uploads} onRetry={mapLayers.retryUpload} onDismiss={mapLayers.dismissUpload} />
+                ) : null
+              }
               overlays={overlayTools.overlays}
               onToggleOverlay={overlayTools.toggle}
               onSaveOverlay={feat.cloud_save ? saveOverlay : undefined}

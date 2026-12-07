@@ -5,10 +5,10 @@
  * packActions.js re-exports what was there first.
  */
 
-// A document's item is made by the server, from the file it checked (docs/DOCUMENTS.md §7): the client still names it, so an upload
-// asked again after a lost answer is the same item.
-const PREFIX = { lz: "lz", route: "rt", pointset: "ps", threatset: "ts", document: "doc" };
-const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document" };
+// A document's item and a map layer's are made by the server, from the file it checked (docs/DOCUMENTS.md §7, docs/MAP_LAYERS.md
+// §6.5): the client still names it, so an upload asked again after a lost answer is the same item.
+const PREFIX = { lz: "lz", route: "rt", pointset: "ps", threatset: "ts", document: "doc", maplayer: "layer" };
+const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document", maplayer: "map layer" };
 
 /** Who a person is in the history: their name, else their sign-in address, else "Someone". */
 export const actorName = (user) => user?.name || user?.email || "Someone";

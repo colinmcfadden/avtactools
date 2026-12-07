@@ -6,6 +6,7 @@ import { parseRouteFile } from "../msnxImport/parseRouteFile";
 import { leftOutWords, mainKmlIn, parseKmz } from "../overlays/parseKmz";
 import { parseThsFile } from "../threats/parseThs";
 import { decodeXml } from "../../utils/xmlFiles";
+import { MAP_LAYER_MAX_BYTES, hasGeoMarks, isTiff, namesTiles } from "../mapLayers/mapLayers";
 
 /*
  * What a file someone dropped or picked is, worked out from its content rather than its name (an AMPS
@@ -19,13 +20,28 @@ import { decodeXml } from "../../utils/xmlFiles";
  * .pptx is a zip too, so a zip is asked for Office's parts before it is taken for a mission, as the server reads it (documents/core.py);
  * a legacy .doc, .xls or .ppt is an OLE file, told apart by its name. Nothing of it is read here but enough to say what it is: the
  * server checks it.
+ *
+ * A map layer (docs/MAP_LAYERS.md §7) is an MBTiles (a SQLite file whose schema names `tiles`, read before the AMPS files are tried: a
+ * reader of those would read a file of gigabytes whole), a GeoTIFF (any TIFF: the server says whether it is georeferenced) or a
+ * georeferenced PDF. A PDF can be a document or a map layer, and the review offers both where the account has both: the layer is
+ * chosen first where the PDF's bytes hold a mark of georeferencing (`/GPTS`, `/LGIDict`, `/Subtype /GEO`). Nothing more of it is read
+ * here: the server makes the layer.
  */
 
-const IMAGE_OVERLAY_EXTENSIONS = new Set(["tif", "tiff", "geotiff", "png", "jpg", "jpeg", "pgw", "jgw", "tfw"]);
+// A picture beside a world file: not one of the layers the server makes (a TIFF is read by its content, above).
+const IMAGE_OVERLAY_EXTENSIONS = new Set(["png", "jpg", "jpeg", "pgw", "jgw", "tfw"]);
 const OVERLAY_EXTENSIONS = new Set(["kmz", "kml"]);
 const ROUTE_EXTENSIONS = new Set(["gpx", "fpl"]);
 
-export const KIND_LABELS = { lps: "Local points", msnx: "Mission file", ths: "Threats", routefile: "Route file", overlay: "Map overlay", document: "Document" };
+export const KIND_LABELS = {
+  lps: "Local points",
+  msnx: "Mission file",
+  ths: "Threats",
+  routefile: "Route file",
+  overlay: "Map overlay",
+  document: "Document",
+  maplayer: "Map layer",
+};
 
 /** The most a document upload can be (the server's `MAX_UPLOAD_BYTES`). */
 export const DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;
@@ -82,11 +98,51 @@ export const officeKindOf = (zip) => {
   return null;
 };
 
-const withoutExtension = (name) => {
+const withoutExtension = (name, fallback = "DOCUMENT") => {
   const base = (name ?? "").replace(/^.*[\\/]/, "");
   const at = base.lastIndexOf(".");
-  return (at > 0 ? base.slice(0, at) : base).trim().slice(0, 100) || "DOCUMENT";
+  return (at > 0 ? base.slice(0, at) : base).trim().slice(0, 100) || fallback;
 };
+
+const LAYER_LABELS = {
+  mbtiles: "MBTiles · its tiles copied, and the levels below made",
+  geotiff: "GeoTIFF · made into map tiles on the server",
+  pdf: "Georeferenced PDF · made into map tiles on the server",
+};
+
+const asMapLayer = (file, layerType) => {
+  if (file.size > MAP_LAYER_MAX_BYTES) throw new Error("This file is larger than 2 GB, the most a map layer can be.");
+  return { kind: "maplayer", layerType, summary: LAYER_LABELS[layerType], name: withoutExtension(file.name, "MAP LAYER").toUpperCase() };
+};
+
+// Enough of a PDF's start and end to find the marks of georeferencing, which writers put in its pages' dictionaries or near its end.
+const PDF_LOOK = 2 * 1024 * 1024;
+const pdfIsGeo = async (file) => {
+  const start = new Uint8Array(await file.slice(0, PDF_LOOK).arrayBuffer());
+  if (hasGeoMarks(start)) return true;
+  if (file.size <= PDF_LOOK) return false;
+  return hasGeoMarks(new Uint8Array(await file.slice(Math.max(PDF_LOOK, file.size - PDF_LOOK)).arrayBuffer()));
+};
+
+/**
+ * A PDF, which can be read as a document or made into a map layer: `{ kind, docType: "pdf", layerType: "pdf", choices, summaries }`,
+ * `kind` the one its bytes suggest. One over a document's 25 MB is a map layer only.
+ */
+const asPdf = async (file) => {
+  const geo = await pdfIsGeo(file);
+  const tooLarge = file.size > DOCUMENT_MAX_BYTES;
+  if (file.size > MAP_LAYER_MAX_BYTES) throw new Error("This file is larger than 2 GB, the most a map layer can be.");
+  const choices = tooLarge ? ["maplayer"] : ["document", "maplayer"];
+  const kind = geo || tooLarge ? "maplayer" : "document";
+  const summaries = { document: DOCUMENT_LABELS.pdf, maplayer: LAYER_LABELS.pdf };
+  const names = { document: withoutExtension(file.name), maplayer: withoutExtension(file.name, "MAP LAYER").toUpperCase() };
+  // Why it is no document, said if it cannot be a map layer either (an account without them).
+  const refused = tooLarge ? "This file is larger than 25 MB, the most a document can be." : undefined;
+  return { kind, docType: "pdf", layerType: "pdf", choices, summaries, names, refused, summary: summaries[kind], name: names[kind] };
+};
+
+// An MBTiles' schema, which sits on its first page: a page is at most 64 KB.
+const isMbtiles = async (file, ext) => ext === "mbtiles" || namesTiles(new Uint8Array(await file.slice(0, 65536).arrayBuffer()));
 
 const asDocument = (file, docType) => {
   if (file.size > DOCUMENT_MAX_BYTES) throw new Error("This file is larger than 25 MB, the most a document can be.");
@@ -152,7 +208,8 @@ const rootElementOf = async (file) => {
 };
 
 /**
- * { kind: "lps" | "msnx" | "ths" | "routefile" | "overlay" | "document" | null, label, summary, name, error, parsed?, docType? }
+ * { kind: "lps" | "msnx" | "ths" | "routefile" | "overlay" | "document" | "maplayer" | null, label, summary, name, error, parsed?,
+ * docType?, layerType? }
  * for one file. `kind` null means nothing will be imported from it, and `error` says why in words.
  * `parsed` is what was read, where the import can use it rather than read the file again; `docType` is a document's type (pdf,
  * docx, xlsx, pptx, doc, xls, ppt, or office for a legacy file its name does not settle).
@@ -169,6 +226,8 @@ export const detectImport = async (file) => {
   try {
     if (isOle(bytes)) return { ...base, ...asDocument(file, OLE_EXTENSIONS.has(ext) ? ext : "office") };
     if (isZip(bytes)) return { ...base, ...(await asZip(file)) };
+    if (isTiff(bytes)) return { ...base, ...asMapLayer(file, "geotiff") };
+    if (isSqlite(bytes) && (await isMbtiles(file, ext))) return { ...base, ...asMapLayer(file, "mbtiles") };
     if (isSqlite(bytes)) {
       const order = ext === "ths" ? [asThreats, asPoints] : [asPoints, asThreats];
       try {
@@ -182,7 +241,7 @@ export const detectImport = async (file) => {
       }
     }
     // After the formats whose mark is at the very start: a PDF's may be a little way in.
-    if (isPdf(bytes)) return { ...base, ...asDocument(file, "pdf") };
+    if (isPdf(bytes)) return { ...base, ...(await asPdf(file)) };
     const root = await rootElementOf(file);
     if (root === "kml") return { ...base, ...(await asOverlay(file)) };
     if (root === "gpx" || root === "flight-plan") return { ...base, ...(await asRouteFile(file)) };
@@ -193,8 +252,11 @@ export const detectImport = async (file) => {
     // Some readers already say so in a whole sentence.
     return { ...base, kind: null, error: /^This file /.test(err.message) ? err.message : `This file could not be read: ${err.message}` };
   }
+  if (ext === "tif" || ext === "tiff") {
+    return { ...base, kind: null, error: "This file is named as a TIFF but is not one. Nothing will be imported from it." };
+  }
   if (IMAGE_OVERLAY_EXTENSIONS.has(ext)) {
-    return { ...base, kind: null, error: "Image overlays are not supported yet. Nothing will be imported from this file." };
+    return { ...base, kind: null, error: "A picture with a world file is not supported yet: import it as a GeoTIFF, an MBTiles or a georeferenced PDF." };
   }
   return { ...base, kind: null, error: "Not supported. Nothing will be imported from this file." };
 };

@@ -1,0 +1,129 @@
+"""Serving a layer's tiles and its file to a browser that sends no token of its own: signed links (docs/MAP_LAYERS.md §6.3).
+
+Leaflet's tile requests carry no bearer token, and Safari keeps no cookie for an API on another site, so a tile's address carries a
+token: ``<end>.<user>.<signature>``, the signature an HMAC (under a key made from ``JWT_SECRET_KEY``) of the file, the person and when
+the token ends. Who may see a file is decided when a link is made (``routes/map_layer_routes.links``); a tile's request is checked by
+its signature alone and answered from the file, with no database. A token ends at the second 6-hour boundary from when it was made, so
+it lives 6 to 12 hours and is the same all through a window: a tile's address is stable, and the browser's cache holds it.
+
+One read-only connection per file (``immutable``: a file never changes under its hash), in one registry for the process, used under
+a lock per file; one not used for 10 minutes is closed, so a deleted file's space comes back.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import sqlite3
+import threading
+import time
+
+from . import core, files
+
+WINDOW_S = 6 * 3600
+IDLE_S = 600
+
+_registry_lock = threading.Lock()
+_open = {}                     # digest -> [connection, lock, last used]
+
+
+def _key(secret: str) -> bytes:
+    return hmac.new(secret.encode('utf-8'), b'ezpz map layer tiles', hashlib.sha256).digest()
+
+
+def _signature(secret: str, digest: str, user_id: int, ends: int) -> str:
+    mac = hmac.new(_key(secret), f'{digest}|{user_id}|{ends}'.encode('ascii'), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac[:24]).decode('ascii')
+
+
+def ends_for(now: float | None = None) -> int:
+    """When a token made now ends: the second 6-hour boundary from now."""
+    now = time.time() if now is None else now
+    return (int(now) // WINDOW_S + 2) * WINDOW_S
+
+
+def token(secret: str, digest: str, user_id: int, now: float | None = None) -> tuple[str, int]:
+    ends = ends_for(now)
+    return f'{ends:x}.{int(user_id)}.{_signature(secret, digest, int(user_id), ends)}', ends
+
+
+def check(secret: str, digest: str, value: str, now: float | None = None) -> bool:
+    """Whether ``value`` is a token for ``digest`` that has not ended."""
+    now = time.time() if now is None else now
+    try:
+        ends_text, user_text, signature = value.split('.', 2)
+        ends, user_id = int(ends_text, 16), int(user_text)
+    except (ValueError, AttributeError):
+        return False
+    if ends <= now or ends > now + 2 * WINDOW_S + 60 or not core.is_sha256(digest):
+        return False
+    return hmac.compare_digest(signature, _signature(secret, digest, user_id, ends))
+
+
+def _connection(digest: str):
+    path = files.path_of(digest)
+    if path is None:
+        return None
+    with _registry_lock:
+        entry = _open.get(digest)
+        if entry is None:
+            db = sqlite3.connect(f'file:{path}?mode=ro&immutable=1', uri=True, check_same_thread=False)
+            entry = _open[digest] = [db, threading.Lock(), time.monotonic()]
+        entry[2] = time.monotonic()
+        _close_idle()
+        return entry
+
+
+def _close_idle():
+    now = time.monotonic()
+    for digest, entry in list(_open.items()):
+        if now - entry[2] > IDLE_S and entry[1].acquire(blocking=False):
+            try:
+                entry[0].close()
+            finally:
+                entry[1].release()
+            _open.pop(digest, None)
+
+
+def forget(digest: str) -> None:
+    """Close a file's connection (it was deleted)."""
+    with _registry_lock:
+        entry = _open.pop(digest, None)
+    if entry is not None:
+        with entry[1]:
+            entry[0].close()
+
+
+def tile(digest: str, z: int, x: int, y: int) -> bytes | None:
+    """A tile's bytes (rows from the north in the address, from the south in the file), or None. Raises ``LookupError`` for a file
+    that is not here."""
+    if not (0 <= z <= 24 and 0 <= x < (1 << z) and 0 <= y < (1 << z)):
+        return None
+    entry = _connection(digest)
+    if entry is None:
+        raise LookupError(digest)
+    with entry[1]:
+        row = entry[0].execute('SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?',
+                               (z, x, (1 << z) - 1 - y)).fetchone()
+    return bytes(row[0]) if row else None
+
+
+def content_type(data: bytes) -> str:
+    if data[:8] == b'\x89PNG\r\n\x1a\n':
+        return 'image/png'
+    if data[:3] == b'\xff\xd8\xff':
+        return 'image/jpeg'
+    if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+        return 'image/webp'
+    return 'application/octet-stream'
+
+
+def reset():
+    """For tests: close every connection."""
+    with _registry_lock:
+        entries = list(_open.values())
+        _open.clear()
+    for db, lock, _used in entries:
+        with lock:
+            db.close()
