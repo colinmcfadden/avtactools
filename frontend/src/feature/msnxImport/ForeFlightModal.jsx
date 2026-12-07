@@ -9,6 +9,7 @@ import {
   buildGpxXml,
   buildFplXml,
   buildSetGpxXml,
+  buildSetRouteGpxFiles,
   downloadFpl,
   downloadGpx,
   downloadSetGpx,
@@ -30,19 +31,21 @@ const routeLinkFailed = (unauth) =>
     : "This route has too many points for a direct QR code. Use the file downloads below to import it into ForeFlight.";
 
 const setLinkFailed = (status) => {
-  if (status === 401) return "A whole set's QR code is a link to its file. Sign in to make one, or use Download GPX below: it is the same file.";
-  if (status === 413) return "This set is too large for a download link. Use Download GPX below.";
-  return "A whole set's QR code is a link to its file, and the link could not be made. Use Download GPX below: it is the same file.";
+  if (status === 401) return "A whole set's QR code is a link to its files. Sign in to make one, or use the downloads below: they are the same files.";
+  if (status === 413) return "This set is too large for a download link. Use the downloads below.";
+  return "A whole set's QR code is a link to its files, and the link could not be made. Use the downloads below: they are the same files.";
 };
 
 /**
  * The export screen of a route, or of a whole route set: pass `route`, or `set` as `{ name, routes }`.
  *
- * A set goes as ONE GPX file with every route in it (foreflight.js, buildSetGpxXml), which is the one
- * of these formats that holds more than one. What holds one route by its format (ForeFlight's own
- * link, so the direct QR code; a Garmin .fpl; the route text) is offered for one route: the route
- * asked for, a set's only route, or the one chosen at the top of a set's screen. So a whole set's QR
- * code is always the download link, to a page with its GPX.
+ * A set goes to ForeFlight as a GPX file for each route: ForeFlight joins the routes of one GPX into one
+ * flight plan, a straight line from each route's end to the next route's start (the owner's, 2026-12-06),
+ * so a route must reach it in a file of its own to come in as itself. The one GPX with every route in it
+ * (foreflight.js, buildSetGpxXml) is still offered below them, for EZ/PZ and other apps. What holds one
+ * route by its format (ForeFlight's own link, so the direct QR code; a Garmin .fpl; the route text) is
+ * offered for one route: the route asked for, a set's only route, or the one chosen at the top of a set's
+ * screen. So a whole set's QR code is always the download link, to a page with a file for each route.
  */
 const ForeFlightModal = ({ route = null, set = null, onClose }) => {
   const nodeRef = useRef(null);
@@ -122,8 +125,14 @@ const ForeFlightModal = ({ route = null, set = null, onClose }) => {
         });
     } else {
       setQrStatus("loading");
-      // No flight plan for a set: a .fpl holds one route, and the page offers what it is given.
-      drawShareQr(group, () => ({ name: group.name, gpx: buildSetGpxXml(routes) }), reqId, setLinkFailed);
+      // No flight plan for a set: a .fpl holds one route, and the page offers what it is given: a file for
+      // each route, and the one file of them all below.
+      drawShareQr(
+        group,
+        () => ({ name: group.name, gpx: buildSetGpxXml(routes), routes: buildSetRouteGpxFiles(routes) }),
+        reqId,
+        setLinkFailed,
+      );
     }
     return () => {
       reqRef.current += 1;
@@ -148,7 +157,7 @@ const ForeFlightModal = ({ route = null, set = null, onClose }) => {
       : qrStatus === "share"
         ? single
           ? "This route is large, so the QR opens a page to download the route file (GPX or .fpl), then share it into ForeFlight. Link expires in 30 min."
-          : `Scan with the iPad camera: it opens a page to download all ${plural(routes.length, "route")} as one GPX file, then share that file into ForeFlight. Link expires in 30 min.`
+          : `Scan with the iPad camera: it opens a page with a GPX file for each of the ${plural(routes.length, "route")}. Import each into ForeFlight, and each comes in as a flight plan of its own. Link expires in 30 min.`
         : qrStatus === "loading"
           ? "Generating QR code…"
           : "";
@@ -174,7 +183,7 @@ const ForeFlightModal = ({ route = null, set = null, onClose }) => {
                 value={String(pickedIndex)}
                 onChange={(event) => setPick({ set: group, index: Number(event.target.value) })}
               >
-                <option value={String(WHOLE)}>All {routes.length} routes, as one GPX file</option>
+                <option value={String(WHOLE)}>Every route, a GPX file each</option>
                 {routes.map((r, index) => (
                   <option key={`${index}-${r.id ?? r.name}`} value={String(index)}>
                     {r.name} only
@@ -209,43 +218,66 @@ const ForeFlightModal = ({ route = null, set = null, onClose }) => {
             />
           </div>
 
-          <div className="form-divider">{whole && !single ? "Route set file (import into ForeFlight)" : "Route files (import into ForeFlight)"}</div>
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button
-              className="export-btn"
-              style={{ flex: 1 }}
-              disabled={nothing}
-              onClick={() => (whole ? downloadSetGpx({ name: group.name, routes }) : downloadGpx(single))}
-            >
-              {whole && !single && !nothing ? `Download GPX · ${plural(routes.length, "route")}` : "Download GPX"}
-            </button>
-            {single && (
-              <button
-                className="cancel-btn"
-                style={{ flex: 1 }}
-                onClick={() => downloadFpl(single)}
-              >
-                Download .fpl
-              </button>
-            )}
-          </div>
-          {single ? (
-            <p style={{ fontSize: "0.7rem", opacity: 0.6, lineHeight: 1.5 }}>
-              On the iPad: open the file (Files app), then <b>Share → ForeFlight</b>.
-              The route appears under <b>Flights</b> and its points under{" "}
-              <b>User Waypoints</b>. GPX is the most reliable; .fpl is Garmin
-              flight-plan format.
-            </p>
-          ) : (
-            !nothing && (
+          {whole && !single && !nothing ? (
+            <>
+              <div className="form-divider">A file for each route (import into ForeFlight)</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {routes.map((r, index) => (
+                  <button key={`${index}-${r.id ?? r.name}`} className="export-btn" onClick={() => downloadGpx(r)}>
+                    Download GPX · {r.name}
+                  </button>
+                ))}
+              </div>
               <p style={{ fontSize: "0.7rem", opacity: 0.6, lineHeight: 1.5 }}>
-                All {routes.length} routes are in the one GPX file, hidden on the map or not, in the
-                order listed and with every point of each. On the iPad: open the file (Files app),
-                then <b>Share → ForeFlight</b>. A Garmin .fpl, the route text and the direct QR code
-                hold one route each: choose a route under <b>Send</b> for those, and if an app shows
-                only one route of this file, send the others that way.
+                Each route is a file of its own, hidden on the map or not, with every point of it. On the
+                iPad: open a file (Files app), then <b>Share → ForeFlight</b>, and the same for the next;
+                each comes in as a flight plan of its own. A Garmin .fpl, the route text and the direct QR
+                code are a route&apos;s: choose the route under <b>Send</b>.
               </p>
-            )
+
+              <div className="form-divider">Every route in one file (other apps)</div>
+              <button className="cancel-btn" style={{ width: "100%" }} onClick={() => downloadSetGpx({ name: group.name, routes })}>
+                Download one GPX · {plural(routes.length, "route")}
+              </button>
+              <p style={{ fontSize: "0.7rem", opacity: 0.6, lineHeight: 1.5 }}>
+                All {routes.length} routes in the order listed, for EZ/PZ and the apps that keep the routes of a file apart.
+              </p>
+              <p style={{ fontSize: "0.7rem", opacity: 0.6, lineHeight: 1.5 }}>
+                ForeFlight joins the routes of one file into one flight plan, with a straight line from each route&apos;s
+                end to the next route&apos;s start: send it the routes above, one at a time.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="form-divider">Route files (import into ForeFlight)</div>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button
+                  className="export-btn"
+                  style={{ flex: 1 }}
+                  disabled={nothing}
+                  onClick={() => (whole ? downloadSetGpx({ name: group.name, routes }) : downloadGpx(single))}
+                >
+                  Download GPX
+                </button>
+                {single && (
+                  <button
+                    className="cancel-btn"
+                    style={{ flex: 1 }}
+                    onClick={() => downloadFpl(single)}
+                  >
+                    Download .fpl
+                  </button>
+                )}
+              </div>
+              {single && (
+                <p style={{ fontSize: "0.7rem", opacity: 0.6, lineHeight: 1.5 }}>
+                  On the iPad: open the file (Files app), then <b>Share → ForeFlight</b>.
+                  The route appears under <b>Flights</b> and its points under{" "}
+                  <b>User Waypoints</b>. GPX is the most reliable; .fpl is Garmin
+                  flight-plan format.
+                </p>
+              )}
+            </>
           )}
 
           {single && (

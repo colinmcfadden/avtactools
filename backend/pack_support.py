@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 import notify
 from models import (
     MissionPack, MissionPackEvent, MissionPackInvite, MissionPackItem, MissionPackMember, MissionPackSeen,
-    SavedDocument, SavedLZ, SavedPointSet, SavedRoute, SavedThreatSet, SurveyBook, Team, TeamMember, User, db,
+    SavedDocument, SavedLZ, SavedMapLayer, SavedPointSet, SavedRoute, SavedThreatSet, SurveyBook, Team, TeamMember, User, db,
 )
 
 ROLES = ('owner', 'editor', 'viewer')
@@ -53,6 +53,9 @@ MAX_SUMMARY = 300
 SYSTEM_ACTOR = 'EZ-PZ'
 
 LIBRARY_MODELS = {'lz': SavedLZ, 'route': SavedRoute, 'pointset': SavedPointSet, 'threatset': SavedThreatSet, 'document': SavedDocument}
+# What a pack item may be copied from. A map layer is one of them, but not counted in ``item_counts``: a new field there is one the
+# apps' strict readers of the recorded answers would have to learn first (docs/MAP_LAYERS.md §6.5).
+SOURCE_MODELS = {**LIBRARY_MODELS, 'maplayer': SavedMapLayer}
 # Everything a pack holds, which goes when the pack does (a deleted pack keeps only its tombstone row).
 PACK_CONTENT = (MissionPackEvent, MissionPackItem, MissionPackInvite, MissionPackMember, MissionPackSeen)
 
@@ -195,7 +198,7 @@ def original_of(item, viewer_id):
     """
     if not item.source_kind or not item.source_uuid or item.created_by is None or item.created_by != viewer_id:
         return None, None
-    model = LIBRARY_MODELS.get(item.source_kind)
+    model = SOURCE_MODELS.get(item.source_kind)
     original = model.query.filter_by(user_id=viewer_id, client_uuid=item.source_uuid).first() if model else None
     if original is None or original.deleted_at is not None:
         return 'deleted', None

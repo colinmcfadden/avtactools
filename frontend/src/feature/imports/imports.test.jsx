@@ -48,7 +48,7 @@ describe("working out what a file is", () => {
 
     const overlay = await detectImport(fakeFile(Buffer.from("not really a tiff"), "KJZP_CHART.tif"));
     expect(overlay.kind).toBeNull();
-    expect(overlay.error).toMatch(/Image overlays are not supported yet/);
+    expect(overlay.error).toMatch(/named as a TIFF but is not one/);
 
     const empty = await detectImport(fixture("sqlite/threats-empty.ths"));
     expect(empty.kind).toBeNull();
@@ -117,8 +117,8 @@ describe("telling route files and map overlays apart", () => {
     expect(await detectImport(textFile(hostile, "a.gpx"))).toMatchObject({ kind: null, error: expect.stringMatching(/document type/) });
   });
 
-  it("says plainly that an image is no overlay yet", async () => {
-    expect((await detectImport(textFile("x", "chart.png"))).error).toMatch(/Image overlays are not supported yet/);
+  it("says plainly that a picture with a world file is no layer yet", async () => {
+    expect((await detectImport(textFile("x", "chart.png"))).error).toMatch(/world file is not supported yet/);
   });
 
   it("saves an overlay to the Library where it can be, else keeps it for the session", () => {
