@@ -5,6 +5,7 @@ import app.ezpztac.missionpacks.PackFixtures.name
 import app.ezpztac.missionpacks.PackFixtures.text
 import app.ezpztac.missionpacks.PackFixtures.webBug
 import app.ezpztac.testing.Fixtures
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
@@ -146,6 +147,38 @@ class PackDescribeFixtureTest {
                 case.getValue("summary").jsonPrimitive.content,
                 PackSentences.updateFromOriginalSummary(actor, case.getValue("itemName").jsonPrimitive.content),
             )
+            "emptySetOp" -> assertValue(
+                case.getValue("op"),
+                PackSentences.emptySetOp(case.getValue("uuid").jsonPrimitive.content, case.getValue("itemName").jsonPrimitive.content, actor),
+                name(case),
+            )
+            "routesIntoSummary" -> assertEquals(
+                case.getValue("summary").jsonPrimitive.content,
+                PackSentences.routesIntoSummary(actor, text(case["recordName"]), case.getValue("setName").jsonPrimitive.content),
+            )
+            "linesIntoSummary" -> assertEquals(
+                case.getValue("summary").jsonPrimitive.content,
+                PackSentences.linesIntoSummary(actor, text(case["recordName"]), case.getValue("setName").jsonPrimitive.content),
+            )
+            "routesIntoSetOps" -> {
+                var taken = 0
+                val into = case.getValue("into").jsonObject
+                val ops = PackRoutes.routesIntoSetOps(
+                    data = case["data"],
+                    recordName = text(case["recordName"]),
+                    into = PackRoutes.RouteSetChoice(into.getValue("uuid").jsonPrimitive.content, into.getValue("name").jsonPrimitive.content, 0),
+                    items = case.getValue("items").jsonArray.map { it.jsonObject },
+                    actor = actor,
+                ) { prefix -> "$prefix-new-${++taken}" }
+                assertValue(case.getValue("ops"), JsonArray(ops), name(case))
+            }
+            "packRouteSetsOf" -> assertEquals(
+                case.getValue("sets").jsonArray.map {
+                    val set = it.jsonObject
+                    PackRoutes.RouteSetChoice(set.getValue("uuid").jsonPrimitive.content, set.getValue("name").jsonPrimitive.content, set.getValue("routeCount").jsonPrimitive.int)
+                },
+                PackRoutes.routeSetsOf(case.getValue("items").jsonArray.map { it.jsonObject }),
+            )
             else -> throw AssertionError("a helper this port does not know: $helper")
         }
     }
@@ -154,7 +187,10 @@ class PackDescribeFixtureTest {
     fun `every helper the web has is here, and every case of each is replayed`() {
         val helpers = cases("summaries").map { it.getValue("helper").jsonPrimitive.content }.toSet()
         assertEquals(
-            setOf("renameSummary", "deleteItemOp", "copyFromLibrary", "actorName", "newItemOp", "newPointSetOp", "createSummary", "updateFromOriginalSummary", "measuresCreateSummary"),
+            setOf(
+                "renameSummary", "deleteItemOp", "copyFromLibrary", "actorName", "newItemOp", "newPointSetOp", "createSummary", "updateFromOriginalSummary",
+                "measuresCreateSummary", "emptySetOp", "routesIntoSummary", "linesIntoSummary", "routesIntoSetOps", "packRouteSetsOf",
+            ),
             helpers,
         )
         assertEquals(2, summaries("newPointSetOp").count { it.getValue("made").jsonObject["refused"] is JsonPrimitive && text(it.getValue("made").jsonObject["refused"]) != null })

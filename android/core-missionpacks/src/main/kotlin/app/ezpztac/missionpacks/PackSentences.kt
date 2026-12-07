@@ -97,6 +97,26 @@ public object PackSentences {
      */
     public fun measuresCreateSummary(actor: String?, name: String): String = "${who(actor)} started the pack's control measures (\"$name\")."
 
+    /** The history's sentence for a route set removed because it holds nothing (`emptySetSummary`): a move took its last route, or it was closed so. */
+    public fun emptySetSummary(actor: String?, name: String): String = "${who(actor)} removed the empty route set \"$name\"."
+
+    /** The `item.delete` of a route set that holds nothing (`emptySetOp`), with its sentence. */
+    public fun emptySetOp(uuid: String, name: String, actor: String?): JsonObject = JsonObject(
+        linkedMapOf(
+            "type" to JsonPrimitive("item.delete"),
+            "item" to JsonPrimitive(uuid),
+            "summary" to JsonPrimitive(emptySetSummary(actor, name)),
+        ),
+    )
+
+    /** The history's sentence for a Library set's routes added into one of the pack's route sets (`routesIntoSummary`). */
+    public fun routesIntoSummary(actor: String?, recordName: String?, setName: String): String =
+        "${who(actor)} added the routes of \"${recordName?.takeIf { it.isNotEmpty() } ?: "ROUTE SET"}\" to \"$setName\" (a copy from their library)."
+
+    /** The history's sentence for a Library set's lines added into the pack's control measures (`linesIntoSummary`). */
+    public fun linesIntoSummary(actor: String?, recordName: String?, setName: String): String =
+        "${who(actor)} added the lines of \"${recordName?.takeIf { it.isNotEmpty() } ?: "ROUTE SET"}\" to \"$setName\" (a copy from their library)."
+
     /** The history's sentence for an item renamed from [from] to [to]. Never cut. */
     public fun renameSummary(actor: String?, from: String, to: String): String = "${who(actor)} renamed \"$from\" to \"$to\"."
 
