@@ -359,7 +359,7 @@ The map is drawn in pieces, so a phone draws as much detail as a computer, and o
 
 ### Strip charts
 
-**Export → Strip charts** in the top bar prints the routes on the map as **kneeboard strips**, without making a brief: each route cut into strips, the direction of flight up the strip, a route's strips together and the next route on a page of its own, each with the MGRS grid. They are cut as the brief's strip charts are: a strip runs on along a leg until it is full, and a turn of more than 20° starts a new one.
+**Export → Strip charts** in the top bar prints the routes on the map as **kneeboard strips**, without making a brief: each route cut into strips, the direction of flight up the strip, a route's strips together and the next route on a page of its own, each with the MGRS grid. **The route fills each strip from its foot to its head**: a strip carries on through turns until it is full, and the next strip picks up where it ended. The top and bottom 5% of each strip show the route on into the next and from the one before, so neighbouring strips overlap a little and show the same stretch of route, checkpoints and tick marks there. A route shorter than a strip is set in its middle, and the last strip of a route reaches back along it so it is full too (so it may overlap the one before by more). Only a route that doubles back on itself starts a new strip early.
 
 - **Routes**: every route shown on the map with two named points or more, all ticked. A hidden route is not offered; one with fewer than two named points is listed but cannot be ticked.
 - **Strips a page**: how many go on a page, each sized to fill its share of it, so the fewer a page, the more you see round the route.
@@ -382,7 +382,7 @@ The strips are printed by the server when you press **Download PDF** and nothing
 
 ![The Strip charts dialog, with a 1:50,000 sheet switched on](images/strip-export/dialog.jpg)
 
-![Two kneeboard cards a page at 1:50,000, with doghouses and tick marks](images/strip-export/page-cards.jpg)
+![Two kneeboard cards a page at 1:50,000, the route filling each, with doghouses and tick marks](images/strip-export/page-cards.jpg)
 
 ![Three strips a page at 1:50,000](images/strip-export/page-topo.jpg)
 

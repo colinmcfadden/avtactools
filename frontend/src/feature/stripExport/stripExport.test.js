@@ -149,8 +149,81 @@ describe("the routes cut into strips for printing", () => {
       strip.ticks.forEach((tick) => expect(near(strip, tick)).toBe(true));
       strip.doghouses.forEach((house) => expect(near(strip, house)).toBe(true));
     });
-    // The leg to the target is drawn on the last strip alone, and so is its doghouse.
-    expect(strips.map((s) => s.doghouses.filter((d) => d.box.id === "TGT").length)).toEqual([0, 0, 1]);
+    // The second strip carries on through the turn at CP1, so the leg to the target starts on it: its doghouse is on that strip and
+    // the last, never on the first, which the leg only crosses.
+    expect(strips.map((s) => s.doghouses.filter((d) => d.box.id === "TGT").length)).toEqual([0, 1, 1]);
+  });
+
+  describe("the route fills every strip", () => {
+    // `km` along a true course from a place, on the planner's sphere near enough for a test.
+    const ahead = (from, course, km) => {
+      const c = (course * Math.PI) / 180;
+      return { lat: from.lat + (km * Math.cos(c)) / 111.2, lon: from.lon + (km * Math.sin(c)) / (111.2 * Math.cos((from.lat * Math.PI) / 180)) };
+    };
+    // OP OKTOBERFEST's ROUTE 3 as the owner printed it: 0.7 km to the SP, a turn of 82° and 12 km to the RP, then 0.6 km south to
+    // the target. Cut as the brief does, the first strip held the 0.7 km leg alone, the rest of it empty map.
+    const start = { lat: 34.85, lon: -84.2 };
+    const sp = ahead(start, 11, 0.7);
+    const rp = ahead(sp, 289, 12);
+    const tgt = ahead(rp, 178, 0.6);
+    const OKTOBERFEST = {
+      ...ROUTE,
+      points: [
+        point("START", start.lat, start.lon, { ptType: "turn" }),
+        point("SP", sp.lat, sp.lon, { ptType: "ip" }),
+        point("RP", rp.lat, rp.lon, { ptType: "ip" }),
+        point("TGT", tgt.lat, tgt.lon, { ptType: "target" }),
+      ],
+    };
+    // A place as metres along a strip's course from its centre.
+    const alongOf = (strip, [lat, lon]) => {
+      const [lat0, lon0] = strip.centre;
+      const x = (lon - lon0) * 111200 * Math.cos((lat0 * Math.PI) / 180);
+      const y = (lat - lat0) * 111200;
+      const c = (strip.course * Math.PI) / 180;
+      return x * Math.sin(c) + y * Math.cos(c);
+    };
+    const cut = exportStrips([OKTOBERFEST], { scale: 50000 }).strips;
+
+    it("runs the route from the foot of each strip to its head, through the turns", () => {
+      expect(cut.length).toBeGreaterThanOrEqual(2);
+      cut.forEach((strip) => {
+        const ends = [alongOf(strip, strip.path[0]), alongOf(strip, strip.path[strip.path.length - 1])];
+        // The route reaches each end, its margin included, but where the route itself begins or ends (5% of the strip is its margin).
+        expect(ends[0]).toBeLessThan(-strip.length * 0.4);
+        expect(ends[1]).toBeGreaterThan(strip.length * 0.4);
+        strip.path.forEach((p) => expect(onStrip(strip, p[0], p[1])).toBe(true));
+      });
+      // The 0.7 km to the SP no longer has a strip of its own: the first strip carries on past the turn.
+      expect(cut[0].points.map((p) => p.name)).toEqual(expect.arrayContaining(["START", "SP"]));
+      expect(alongOf(cut[0], cut[0].path[cut[0].path.length - 1]) - alongOf(cut[0], cut[0].path[0])).toBeGreaterThan(cut[0].length * 0.9);
+    });
+
+    it("overlaps each strip with the next: where one's route ends, the next's has begun", () => {
+      cut.slice(1).forEach((strip, k) => {
+        const before = cut[k];
+        const [lat, lon] = before.path[before.path.length - 1];
+        expect(onStrip(strip, lat, lon)).toBe(true);
+        const [lat1, lon1] = strip.path[0];
+        expect(onStrip(before, lat1, lon1)).toBe(true);
+      });
+    });
+
+    it("sets a route shorter than a strip in its middle, its last leg turning back into the target with it", () => {
+      const strips = exportStrips([OKTOBERFEST], { scale: 250000, size: { width: 12, length: 16 } }).strips;
+      expect(strips.length).toBe(1);
+      const reach = strips[0].path.map((p) => alongOf(strips[0], p));
+      expect(Math.abs(Math.min(...reach) + Math.max(...reach))).toBeLessThan(50);
+      expect(strips[0].points.map((p) => p.name)).toEqual(["START", "SP", "RP", "TGT"]);
+    });
+
+    it("keeps a short last leg that turns back on the strip with the rest, where the brief would start one for it", () => {
+      const strips = exportStrips([OKTOBERFEST], { scale: 50000 }).strips;
+      expect(strips.length).toBe(2);
+      expect(strips[1].points.map((p) => p.name)).toEqual(["RP", "TGT"]);
+      const reach = strips[1].path.map((p) => alongOf(strips[1], p));
+      expect(Math.max(...reach) - Math.min(...reach)).toBeGreaterThan(strips[1].length * 0.9);
+    });
   });
 
   it("leaves out a route that cannot be cut and says why not of one too long", () => {
