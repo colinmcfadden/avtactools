@@ -170,6 +170,10 @@ Routes are listed in the dock's **Routes** panel, one card per *route set*: the 
 - **Save** — the first time, asks for a name; after that it saves without asking. The card says *Not saved yet*, *Unsaved changes* or *Saved · 14:02*.
 - **Export .msnx** — sketched routes export as a new mission file; an imported file re-exports with your edits. Tick **Include threats as a .ths file** to get the threats beside it.
 - On each route: the **arrow** opens its plan (date, temperature, fuel flow, and the altitude, speed and wind *to* each point; **Get winds** and **Get elevations** fill them in), the **paper plane** sends it to ForeFlight, the **eye** hides it, and **⋯** removes it.
+- **An MSL altitude below the ground is raised.** When you set a point's altitude in MSL and it is under the ground at that point, EZ/PZ raises it to 100 ft above the ground (rounded up to the next 10 ft) and tells you the point, the ground and the new altitude; **Undo** puts back what you typed. If the ground there isn't known yet, it is fetched first. A mission that opens with points below the ground names them, with **Raise them** to fix them all at once, and an export with any still below the ground names them too. AMPS has trouble with a point planned under its terrain.
+
+  ![An MSL altitude below the ground, raised](images/43-msl-below-ground.jpg)
+
 - The **coloured dot** beside a route's name changes its colour.
 - **⋯** on a route also has **Combine with…** and **Move to another set…** (below).
 - Beside the set's name: the **pencil** renames it, and the **paper plane** sends the whole set to ForeFlight (below).
@@ -220,11 +224,11 @@ The **paper plane** on a route opens its export screen:
 |---|---|
 | ![The paper plane beside a set's name](images/24-route-set-send.jpg) | ![The export screen showing a set](images/25-route-set-foreflight.jpg) |
 
-- **Download GPX** is **one file with every route of the set**, in the order the panel lists them and with every point of each. Routes you have hidden on the map are in it too. A route with fewer than two points is left out, and the screen says which. A FLOT is not a route and is never exported.
-- The **QR code** opens a page to download that same file (you need to be signed in and online to make it; the link lasts 30 minutes).
-- A Garmin `.fpl`, the route text and ForeFlight's direct QR code hold **one route each**, by their formats. For those, choose a route under **Send** at the top of the screen; the first choice there, all the routes as one file, goes back to the set. A set with a single route is offered all of them straight away.
-- Apps differ in what they do with several routes in one file. If one shows only the first, choose each route under **Send** and send them one at a time.
-- Opened again with **Import**, the file comes back as a route set with the same routes, in the same order, named for the file. As with any GPX, a point's name comes back as letters and digits (`.TGT` as `TGT`).
+- **Download GPX · ROUTE NAME**, one for each route, is **a GPX file for each route of the set**, with every point of it. Import them into ForeFlight one at a time: each comes in as a flight plan of its own. Routes you have hidden on the map are offered too. A route with fewer than two points is left out, and the screen says which. A FLOT is not a route and is never exported.
+- The **QR code** opens a page with the same files, a download for each route (you need to be signed in and online to make it; the link lasts 30 minutes).
+- **Download one GPX**, below them, is **one file with every route of the set**, in the order the panel lists them, for EZ/PZ itself and other apps. **Do not send it to ForeFlight**: ForeFlight joins the routes of one file into one flight plan, with a straight line from each route's end to the next route's start. The share page offers it last, with the same warning.
+- A Garmin `.fpl`, the route text and ForeFlight's direct QR code hold **one route each**, by their formats. For those, choose a route under **Send** at the top of the screen; the first choice there, every route a file each, goes back to the set. A set with a single route is offered all of them straight away.
+- Opened again with **Import**, the one file comes back as a route set with the same routes, in the same order, named for the file. As with any GPX, a point's name comes back as letters and digits (`.TGT` as `TGT`).
 
 The paper plane is greyed out while the set has no route of two points, and says why. It is there in a finished Mission Pack too: sending changes nothing. On a phone it is in the Routes sheet:
 
@@ -275,6 +279,22 @@ Keep the OPORD, its annexes and the other papers of a mission beside the plan, t
 ![Reading a document, with Find](images/41-document-viewer.jpg)
 
 ![A Mission Pack's documents](images/42-pack-documents.jpg)
+
+### Map layers of your own
+
+Lay a map of your own over any base map: a sectional or a topo cut for the operation, a scanned overlay, a photo map. EZ-PZ takes three kinds of file, each up to 2 GB:
+
+- **MBTiles**: a file of map tiles, as made by QGIS, Mobile Atlas Creator or ForeFlight's own exports. Picture tiles only; a vector MBTiles is refused.
+- **GeoTIFF**: an image that says where it lies on the earth, in any projection.
+- **Georeferenced PDF** (a GeoPDF, such as a USGS topo map): the map inside its border, from the first page. The page's margins and legend are left off.
+
+**Import** the file from **Import › Map layer**, the Library's **Map layers** tab, or a drop on the map. A PDF that could be either a document or a map asks which you mean (**Read as**); one with a map's georeferencing in it is offered as a map layer first. The review asks where the layer goes: your Library, or the open Mission Pack, where everyone in the pack sees it. The server then makes the file into map tiles. A large file can take some minutes; the **Imports** panel shows how far it has got, and you can carry on planning meanwhile. Once it is ready the layer is switched on and the map goes to it.
+
+**Layers** lists every map layer of yours and of the open pack under **Imported layers**. Each has a switch and, while it is on, an **Opacity** slider. They are drawn over the base map and under everything you plan. What you switch on and how see-through you make it are kept in this browser only. They are never saved with a plan or shared.
+
+In the Library's **Map layers** tab, **Show** switches a layer on and goes to it. **⋯** renames it, switches it off, downloads it as an MBTiles file, adds it to a Mission Pack, or deletes it. In a pack's panel, a layer's row goes to it; its **⋯** switches it off, saves a copy to your Library or downloads it. Map layers are not in the mission overlay export.
+
+![Two imported map layers in Layers, each with its opacity](images/44-map-layers.jpg)
 
 ### Mission Packs
 

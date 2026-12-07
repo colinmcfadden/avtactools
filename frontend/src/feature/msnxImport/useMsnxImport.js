@@ -13,6 +13,17 @@ import { withRouteColor } from "./routeSetOps";
 import { defaultRoutePlan, fetchPointElevationsFt } from "./routeCalc";
 import { fetchForecastWinds, mergeWindsIntoPlan } from "./routeWinds";
 import { INITIAL_SKETCH_STATE, makeRouteReducer } from "./routeSketchReducer";
+import {
+  belowGround,
+  belowGroundOf,
+  needsGround,
+  openedBelowGroundWords,
+  pointName,
+  raiseBelowGround,
+  raisedWords,
+  raiseLabel,
+  uncheckedWords,
+} from "./terrainClearance";
 import { currentFieldVisit } from "../undo/fieldVisit";
 import { nextStepSeq, topRedo, topUndo } from "../undo/history";
 
@@ -23,7 +34,11 @@ const missionReducer = makeRouteReducer((route) => route.fileId);
 
 const mapRoute = (routeId, change) => (routes) => routes.map((route) => (route.id === routeId ? change(route) : route));
 
-export const useMsnxImport = () => {
+/**
+ * Imported AMPS missions. `notify` (the app's toast) is told when an MSL altitude below the ground is raised, and when
+ * a mission opens with some, with an action that raises them.
+ */
+export const useMsnxImport = ({ notify = null } = {}) => {
   const [{ routes: importedRoutes, history: missionHistory }, dispatch] = useReducer(missionReducer, INITIAL_SKETCH_STATE);
   const filesRef = useRef(new Map()); // fileId -> { zip, docs, originalName }
   const routesRef = useRef(importedRoutes);
@@ -87,9 +102,49 @@ export const useMsnxImport = () => {
     }));
 
     dispatch({ type: "append", routes: newRoutes });
+    // Points AMPS planned below the ground there are named, and raised only when the person says so: the file is theirs.
+    const low = belowGroundOf(newRoutes);
+    if (low.length > 0) {
+      notify?.({
+        tone: "warn",
+        message: openedBelowGroundWords(low),
+        action: { label: raiseLabel(low), onClick: () => raiseMission(fileId) },
+        duration: 20000,
+      });
+    }
     // The airframe AMPS recorded in the mission, so the caller can switch the
     // active aircraft to match what was actually planned.
     return { fileId, aircraft };
+  };
+
+  /** Raises every MSL altitude below the ground in the mission `fileId`, as one step to undo. */
+  const raiseMission = (fileId) => {
+    const low = belowGroundOf(routesRef.current.filter((route) => route.fileId === fileId));
+    if (low.length === 0) return;
+    dispatch({
+      type: "edit",
+      setKey: fileId,
+      update: (routes) => routes.map((route) => (route.fileId === fileId ? raiseBelowGround(route).route : route)),
+      step: { label: "Raise altitudes above the ground", key: null, seq: nextStepSeq() },
+    });
+    notify?.({ tone: "warn", message: raisedWords(low), duration: 12000 });
+  };
+
+  /**
+   * Raises the MSL altitudes of `ids` (null: every named point) of a route that are below the ground there, as one
+   * step of their own, and says so. `route` is the route as it is now (ground just fetched may not have rendered yet).
+   */
+  const raiseBelowGroundIn = (routeId, ids = null, route = routesRef.current.find((r) => r.id === routeId)) => {
+    const raised = route ? belowGround(route, ids) : [];
+    if (raised.length === 0) return raised;
+    const which = raised.map((p) => p.id);
+    editRoutes(
+      routeId,
+      raised.length === 1 ? "Raise altitude above the ground" : "Raise altitudes above the ground",
+      mapRoute(routeId, (r) => raiseBelowGround(r, which).route),
+    );
+    notify?.({ tone: "warn", message: raisedWords(raised), duration: 12000 });
+    return raised;
   };
 
   const toggleRouteVisibility = (routeId) => {
@@ -254,12 +309,27 @@ export const useMsnxImport = () => {
     );
   };
 
+  /** Fetches the ground at a route's points, then raises any MSL altitude it shows to be below it. */
   const refreshRouteElevations = async (routeId) => {
-    const route = importedRoutes.find((r) => r.id === routeId);
+    const route = routesRef.current.find((r) => r.id === routeId);
     if (!route) return;
     const elevations = await fetchPointElevationsFt(route);
     dispatch({ type: "quiet", routeId, change: (r) => ({ ...r, elevations: { ...r.elevations, ...elevations } }) });
+    const now = routesRef.current.find((r) => r.id === routeId);
+    if (now && Object.keys(elevations).length > 0) raiseBelowGroundIn(routeId, null, { ...now, elevations: { ...now.elevations, ...elevations } });
     return elevations;
+  };
+
+  /** After an altitude was set at a point: as useRouteSketch's settlePointAltitude. */
+  const settlePointAltitude = async (routeId, pointId) => {
+    const route = routesRef.current.find((r) => r.id === routeId);
+    if (!route) return;
+    if (!needsGround(route, [pointId])) {
+      raiseBelowGroundIn(routeId, [pointId], route);
+      return;
+    }
+    const fetched = await refreshRouteElevations(routeId);
+    if (fetched?.[pointId] == null) notify?.({ tone: "warn", message: uncheckedWords(pointName(route, pointId)) });
   };
 
   const applyForecastWinds = async (routeId) => {
@@ -338,6 +408,8 @@ export const useMsnxImport = () => {
     setPointClock,
     updatePointName,
     refreshRouteElevations,
+    settlePointAltitude,
+    raiseMission,
     applyForecastWinds,
   };
 };

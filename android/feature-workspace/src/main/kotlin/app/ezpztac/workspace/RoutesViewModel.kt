@@ -43,6 +43,7 @@ import app.ezpztac.planning.PointSpec
 import app.ezpztac.planning.RouteCalc
 import app.ezpztac.planning.SetLines
 import app.ezpztac.planning.SketchOps
+import app.ezpztac.planning.TerrainClearance
 import app.ezpztac.sync.ConflictResolver
 import app.ezpztac.sync.RecordKind
 import app.ezpztac.sync.SyncEngine
@@ -141,6 +142,9 @@ data class PackRoutesListUi(
 )
 
 /** `1 route`, `4 points`. */
+/** A mission opened with MSL altitudes below the ground ([TerrainClearance]): what is said of them, and the action that raises them ([RoutesViewModel.raiseMission]). */
+data class RaiseOffer(val setId: String, val words: String, val label: String)
+
 internal fun countOf(n: Int, one: String): String = if (n == 1) "1 $one" else "$n ${one}s"
 
 /** One route of the open set. */
@@ -339,6 +343,11 @@ class RoutesViewModel @Inject constructor(
     /** What the panel tells the person in a toast once it has happened: Saved "NIGHT INFIL" to your Library. */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
+    private val _raiseOffers = MutableSharedFlow<RaiseOffer>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A mission opened with MSL altitudes below the ground: said in a toast whose action ([RaiseOffer.label]) raises them ([raiseMission]). */
+    val raiseOffers: SharedFlow<RaiseOffer> = _raiseOffers.asSharedFlow()
+
     /**
      * The set made to sketch a route in, and the set that was on the map before it (or null), until that sketch ends. A sketch that ends without a route (cancelled,
      * or dropped because another set was opened) takes the set away again if it is still empty and still called by its made-up name, and puts the set before it back.
@@ -402,6 +411,15 @@ class RoutesViewModel @Inject constructor(
                 if (set != null && PackRef.parse(set.id) != null) lastPackSet = set.id
                 if (set?.id != shown) local.update { it.copy(planFor = null) }                  // another set, or none: the page was the last one's
                 shown = set?.id
+            }
+        }
+        // A mission opened with points AMPS planned below the ground there names them, and raises them only when the person says so: the file is theirs.
+        viewModelScope.launch {
+            session.active.map { it?.id }.distinctUntilChanged().collect {
+                val set = session.active.value?.takeIf { it.mission != null } ?: return@collect
+                if (locked() != null) return@collect
+                val low = TerrainClearance.belowGroundOf(set.routes)
+                if (low.isNotEmpty()) _raiseOffers.tryEmit(RaiseOffer(set.id, TerrainClearance.openedBelowGroundWords(low), TerrainClearance.raiseLabel(low)))
             }
         }
         // The plan page is the held route's: when the route held changes (undone out of existence, put down, another held), the page is not opened again by holding it later.
@@ -610,6 +628,7 @@ class RoutesViewModel @Inject constructor(
             }
             local.update { it.copy(exporting = false) }
             _exports.emit(ExportFile(link.fileName.replace(Regex("""\.msnx$""", RegexOption.IGNORE_CASE), "") + "_edited.msnx", bytes, withThreats))
+            session.active.value?.let { sayBelowGround(it.routes) }
         }
     }
 
@@ -633,6 +652,7 @@ class RoutesViewModel @Inject constructor(
                 is ExportResult.Ready -> {
                     local.update { it.copy(exporting = false, exportWarning = result.warning) }
                     _exports.emit(ExportFile(result.fileName, result.bytes, withThreats))
+                    sayBelowGround(routes)
                 }
                 is ExportResult.Refused -> local.update { it.copy(exporting = false, error = result.message) }
             }
@@ -875,12 +895,23 @@ class RoutesViewModel @Inject constructor(
     /** Fetches the wind at each named point of the held route and merges it into the plan. */
     fun fetchWinds() = fetch(PlanningKind.WINDS) { set, route -> planning.fetchWinds(set, route) }
 
-    /** Fetches the ground elevation at each named point of the held route, so altitudes can be read AGL and MSL. */
-    fun fetchElevations() = fetch(PlanningKind.ELEVATIONS) { set, route -> planning.fetchElevations(set, route) }
+    /**
+     * Fetches the ground elevation at each named point of the held route, so altitudes can be read AGL and MSL; then raises any MSL altitude the ground shows to be
+     * below it (TerrainClearance).
+     */
+    fun fetchElevations() = fetchGround(routeId = null, checking = null)
 
-    private fun fetch(kind: PlanningKind, ask: suspend (setId: String, routeId: String) -> PlanningOutcome) {
+    private fun fetchGround(routeId: String?, checking: String?) =
+        fetch(PlanningKind.ELEVATIONS, routeId, after = { setId, route, fetched -> afterGround(setId, route, checking, fetched) }) { set, route -> planning.fetchElevations(set, route) }
+
+    private fun fetch(
+        kind: PlanningKind,
+        routeFor: String? = null,
+        after: (setId: String, routeId: String, done: Boolean) -> Unit = { _, _, _ -> },
+        ask: suspend (setId: String, routeId: String) -> PlanningOutcome,
+    ) {
         val set = session.active.value ?: return
-        val routeId = selection.held.value?.routeId?.takeIf { set.route(it) != null } ?: return
+        val routeId = (routeFor ?: selection.held.value?.routeId)?.takeIf { set.route(it) != null } ?: return
         locked()?.let { return fail(it) }                                                     // asked of nobody: what came back would be put back
         if (local.value.fetching != null) return                                          // one at a time: the server's answers would otherwise cross
         local.update { it.copy(fetching = kind, note = null, noteFor = routeId) }
@@ -897,7 +928,58 @@ class RoutesViewModel @Inject constructor(
                 PlanningNote("That could not be fetched.", failed = true, kind)
             }
             local.update { it.copy(fetching = null, note = note) }
+            after(set.id, routeId, !note.failed)
         }
+    }
+
+    // -- MSL altitudes below the ground (TerrainClearance) -------------------------------------------------------------------
+
+    /**
+     * An altitude was set at [pointId] of [routeId] (its field left with a new value, or its reference chosen): an MSL altitude below the ground there is raised to 100 ft
+     * above it, as a step of its own, and the toast says so. With the ground there not known, the route's ground is fetched first, and every point it shows to be below
+     * the ground is raised. Nothing in a read-only pack.
+     */
+    fun settleAltitude(routeId: String, pointId: String) {
+        val set = session.active.value ?: return
+        val route = set.route(routeId) ?: return
+        if (locked() != null) return
+        if (TerrainClearance.needsGround(route, setOf(pointId))) fetchGround(routeId, checking = pointId) else raiseBelowGround(set.id, routeId, setOf(pointId))
+    }
+
+    // Ground has come for [routeId] (or not, [fetched] false): what it shows below the ground is raised, and a point the person set that still has none is said not checked.
+    private fun afterGround(setId: String, routeId: String, checking: String?, fetched: Boolean) {
+        if (fetched) raiseBelowGround(setId, routeId, null)
+        val route = session.active.value?.takeIf { it.id == setId }?.route(routeId) ?: return
+        if (checking != null && TerrainClearance.needsGround(route, setOf(checking))) _notices.tryEmit(TerrainClearance.uncheckedWords(TerrainClearance.pointName(route, checking)))
+    }
+
+    // Raises the MSL altitudes of [ids] (null: every named point) of a route of the open set [setId] that are below the ground there: one step to undo, said in a toast.
+    private fun raiseBelowGround(setId: String, routeId: String, ids: Set<String>?) {
+        val route = session.active.value?.takeIf { it.id == setId }?.route(routeId) ?: return
+        if (locked() != null) return
+        val raised = TerrainClearance.belowGround(route, ids)
+        if (raised.isEmpty()) return
+        val which = raised.mapTo(HashSet()) { it.id }
+        session.edit(if (raised.size == 1) "Raise altitude above the ground" else "Raise altitudes above the ground") { set ->
+            set.mapRoute(routeId) { TerrainClearance.raise(it, which).route }
+        }
+        _notices.tryEmit(TerrainClearance.raisedWords(raised))
+    }
+
+    /** Raises every MSL altitude below the ground in the open mission [setId] (a [RaiseOffer]'s action), as one step to undo. */
+    fun raiseMission(setId: String) {
+        val set = session.active.value?.takeIf { it.id == setId } ?: return
+        if (locked() != null) return
+        val low = TerrainClearance.belowGroundOf(set.routes)
+        if (low.isEmpty()) return
+        session.edit("Raise altitudes above the ground") { open -> open.copy(routes = open.routes.map { TerrainClearance.raise(it).route }) }
+        _notices.tryEmit(TerrainClearance.raisedWords(low))
+    }
+
+    // A file made with a point still below the ground: it goes, and the toast names the point (the person may mean to fix it in AMPS).
+    private fun sayBelowGround(routes: List<SketchRoute>) {
+        val low = TerrainClearance.belowGroundOf(routes)
+        if (low.isNotEmpty()) _notices.tryEmit(TerrainClearance.exportedBelowGroundWords(low))
     }
 
     // -- The held route's plan and points ------------------------------------------------------------------------

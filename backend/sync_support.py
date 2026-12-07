@@ -32,7 +32,9 @@ from datetime import datetime
 from flask import jsonify
 from sqlalchemy import select, update
 
-from models import AircraftProfile, SavedBrief, SavedDocument, SavedLZ, SavedPointSet, SavedRoute, SavedThreatSet, SyncCounter, db
+from models import (
+    AircraftProfile, SavedBrief, SavedDocument, SavedLZ, SavedMapLayer, SavedPointSet, SavedRoute, SavedThreatSet, SyncCounter, db,
+)
 
 IF_MATCH_ANY = '*'
 INVALID = object()
@@ -173,6 +175,7 @@ _KINDS = (
     ('brief', SavedBrief),
     ('threatset', SavedThreatSet),
     ('document', SavedDocument),
+    ('maplayer', SavedMapLayer),
 )
 
 
@@ -246,6 +249,9 @@ def _change(kind, record):
     elif kind == 'document':
         # What names the PDF and its text; the files themselves are fetched by the record (docs/DOCUMENTS.md §6).
         body['data'] = record.doc_data
+    elif kind == 'maplayer':
+        # What names the layer's MBTiles; its tiles are fetched by signed link (docs/MAP_LAYERS.md §6.3).
+        body['data'] = record.layer_data
     else:
         body['data'] = record.points_data
     return body

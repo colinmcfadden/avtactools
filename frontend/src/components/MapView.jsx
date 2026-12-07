@@ -42,6 +42,7 @@ import { VFR_STYLE_ID } from "../feature/vfrCharts/vfrCharts";
 import VfrAttribution from "../feature/vfrCharts/VfrAttribution";
 import VfrChartLayers from "../feature/vfrCharts/VfrChartLayers";
 import KmzOverlayLayer from "../feature/overlays/KmzOverlayLayer";
+import MapLayerTiles from "../feature/mapLayers/MapLayerTiles";
 import MgrsGridLayer from "../feature/mgrsGrid/MgrsGridLayer";
 import SlopeLayer from "../feature/terrain/SlopeLayer";
 import { SLOPE_OPACITY } from "../feature/terrain/slopeOpacity";
@@ -261,6 +262,8 @@ const MapView = ({
   showRouteDoghouses = true,
   mapOverlays = [],
   overlayFit = null,
+  // The imported map layers switched on (feature/mapLayers): { drawn, links, base, fit, tileFailed } of useMapLayers.
+  importedLayers = null,
   // The slope map's opacity, a percentage of its own: this browser's (slopeOpacity.js).
   slopeOpacity = SLOPE_OPACITY.DEFAULT,
   localPointSets,
@@ -339,6 +342,17 @@ const MapView = ({
           url={activeMapStyle.url}
           crossOrigin="anonymous"
           {...activeMapStyle.options}
+        />
+      )}
+
+      {/* The imported map layers switched on: over the base map, under the KMZ overlays and everything else */}
+      {importedLayers && (
+        <MapLayerTiles
+          layers={importedLayers.drawn}
+          links={importedLayers.links}
+          base={importedLayers.base}
+          fit={importedLayers.fit}
+          onExpired={importedLayers.tileFailed}
         />
       )}
 

@@ -493,11 +493,15 @@ private fun LiveField(
     key: String,
     suffix: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
+    /** Told when the field is left with other text than it was entered with. */
+    onLeftChanged: (() -> Unit)? = null,
     onType: (text: String, coalesce: String) -> String?,
 ) {
     var text by rememberSaveable(key) { mutableStateOf(value) }
     var error by remember(key) { mutableStateOf<String?>(null) }
     val (visit, nextVisit) = rememberVisit(key)
+    // What the field held as it took the focus: null while it does not have it.
+    var entered by remember(key) { mutableStateOf<String?>(null) }
     val readOnly = LocalPlanReadOnly.current
     LaunchedEffect(value) { if (!sameNumber(text, value)) { text = value; error = null } }
     // Read-only now: the field shows the plan's value, never text that was refused or not applied, which could no longer be.
@@ -507,8 +511,15 @@ private fun LiveField(
         onValueChange = { typed -> text = typed; error = onType(typed, visit) },
         readOnly = readOnly,
         modifier = modifier.onFocusChanged {
-            if (it.isFocused) nextVisit()
-            else if (text.isBlank()) { text = value; error = null }
+            if (it.isFocused) {
+                nextVisit()
+                if (entered == null) entered = text
+            } else {
+                val changed = entered != null && !sameNumber(entered!!, text)
+                entered = null
+                if (text.isBlank()) { text = value; error = null }
+                if (changed && !readOnly) onLeftChanged?.invoke()
+            }
         },
         label = { Text(label, maxLines = 1) },
         suffix = suffix?.let { { Text(it) } },
@@ -736,7 +747,7 @@ private fun OpenPointCard(routeId: String, point: PlanPointUi, color: Color, cro
                     TextAction("Save name", onClick = saveName, modifier = Modifier.padding(start = 24.dp))
                 }
                 if (clockOpen && !readOnly) ClockEditor(point, onSet = { text -> apply(values.copy(clock = text), null) }, onClose = { clockOpen = false })
-                PointValues(routeId, point, wide, ::apply)
+                PointValues(routeId, point, wide, ::apply) { actions.settleAltitude(routeId, point.id) }
                 HorizontalDivider(Modifier.padding(top = Tokens.Spacing.sm.dp, end = Tokens.Spacing.sm.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.heightIn(min = 44.dp).padding(end = Tokens.Spacing.sm.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
                     Icon(painterResource(EzpzIcons.east), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -769,14 +780,20 @@ private fun OpenPointCard(routeId: String, point: PlanPointUi, color: Color, cro
  * own. The first point has only its altitude. Each field's label says what it is; the open card is the one point it is for.
  */
 @Composable
-private fun PointValues(routeId: String, point: PlanPointUi, wide: Boolean, apply: (PointDraft, String?) -> String?) {
+private fun PointValues(routeId: String, point: PlanPointUi, wide: Boolean, apply: (PointDraft, String?) -> String?, settleAltitude: () -> Unit) {
     val values = point.values
     val title = pointName(point)
+    // An altitude is checked against the ground once it is set (TerrainClearance): its field left with a new value, or its reference chosen. Never as it is typed,
+    // when "1" on the way to "1500" would be below any ground.
     val altitude: @Composable (Modifier) -> Unit = { m ->
-        LiveField(values.altitudeValue, if (point.first) "Start alt" else "Alt to", m, key = "alt:$routeId:${point.id}", suffix = "ft") { text, key -> apply(values.copy(altitudeValue = text), key) }
+        LiveField(
+            values.altitudeValue, if (point.first) "Start alt" else "Alt to", m, key = "alt:$routeId:${point.id}", suffix = "ft", onLeftChanged = settleAltitude,
+        ) { text, key -> apply(values.copy(altitudeValue = text), key) }
     }
     val altitudeRef: @Composable (Modifier) -> Unit = { m ->
-        Segmented(ALTITUDE_CHOICES, values.altitudeRef, "Altitude reference for $title", m, words = ALTITUDE_WORDS) { ref -> apply(values.copy(altitudeRef = ref), null) }
+        Segmented(ALTITUDE_CHOICES, values.altitudeRef, "Altitude reference for $title", m, words = ALTITUDE_WORDS) { ref ->
+            if (apply(values.copy(altitudeRef = ref), null) == null) settleAltitude()
+        }
     }
     val speed: @Composable (Modifier) -> Unit = { m ->
         LiveField(values.speedValue, "Speed to", m, key = "spd:$routeId:${point.id}", suffix = "kt", keyboardType = KeyboardType.Decimal) { text, key -> apply(values.copy(speedValue = text), key) }
