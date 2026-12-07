@@ -121,13 +121,24 @@ export const drawnLayers = (layers, prefs) => {
 /** The files whose links are wanted: every layer listed, each once, at most the server's 200. */
 export const filesOf = (layers) => [...new Set(layers.map((layer) => layer.tiles.sha256))].slice(0, 200);
 
-/** Whether links in hand serve `files` at `now`: none missing, and an hour short of when they end. */
+/**
+ * Whether links in hand serve `files` at `now`: an hour short of when they end, and each file linked or already asked about
+ * (`links.asked`, the files the answer was for). A file the server left out (not the caller's to see, or not on the server: its
+ * `missing`) is answered all the same, so it is not asked for again until the links are due, which a page once did without pause.
+ */
 export const linksServe = (links, files, now) => {
   if (!links?.expires) return files.length === 0;
   const ends = Date.parse(links.expires);
   if (!Number.isFinite(ends) || ends - now < LINK_REFRESH_MS) return false;
-  return files.every((sha) => links.links?.[sha]);
+  const asked = new Set(links.asked ?? []);
+  return files.every((sha) => links.links?.[sha] || asked.has(sha));
 };
+
+/** What a layer whose file is gone says: the record stands, so it is listed, but nothing of it can be drawn or downloaded. */
+export const missingWords = (name) => `“${name}” cannot be drawn: its file is not on the server any more. Remove it and import it again.`;
+
+/** The files the caller may see whose file the server has not got (kept outside a lasting mount, and lost with a redeploy). */
+export const missingOf = (links) => new Set(Array.isArray(links?.missing) ? links.missing : []);
 
 /** The API's base, which a link's path is under: VITE_API_URL, ending in /api. */
 export const apiBase = (env = import.meta.env) => String(env?.VITE_API_URL ?? "").replace(/\/+$/, "");

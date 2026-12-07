@@ -10,6 +10,8 @@ import {
   layersOf,
   libraryLayerKey,
   linksServe,
+  missingOf,
+  missingWords,
   opacityOf,
   packLayerKey,
   prefOf,
@@ -123,7 +125,7 @@ export const useMapLayers = ({ enabled, library, pack = null, packItems = NONE, 
     lastLinkAsk.current = Date.now();
     try {
       const answer = await layerLinks(files);
-      if (ask === linkAsk.current) setLinks(answer);
+      if (ask === linkAsk.current) setLinks({ ...answer, asked: files });
     } catch {
       // Tried again on the hour, or when a tile fails once these may have ended.
     }
@@ -172,14 +174,17 @@ export const useMapLayers = ({ enabled, library, pack = null, packItems = NONE, 
     if (layer?.tiles) setFit((before) => ({ bounds: latLngBoundsOf(layer.tiles), key: (before?.key ?? 0) + 1 }));
   }, []);
 
-  /** Switches a layer on and goes to it: the Library's Open, a pack row. */
+  const missing = useMemo(() => missingOf(links), [links]);
+
+  /** Switches a layer on and goes to it: the Library's Open, a pack row. One whose file the server has not got says so. */
   const show = useCallback(
     (layer) => {
       if (!layer?.tiles) return;
       setOn(layer.tiles.sha256, true);
       goTo(layer);
+      if (missing.has(layer.tiles.sha256)) toast?.({ tone: "error", message: missingWords(layer.name) });
     },
-    [setOn, goTo],
+    [setOn, goTo, missing, toast],
   );
 
   const showKey = useCallback((key) => show(layers.find((layer) => layer.key === key)), [show, layers]);
@@ -287,7 +292,7 @@ export const useMapLayers = ({ enabled, library, pack = null, packItems = NONE, 
       }
       const link = answer?.links?.[layer.tiles.sha256];
       if (!link) {
-        toast?.({ tone: "error", message: `“${layer.name}” is not on the server any more.` });
+        toast?.({ tone: "error", message: missingWords(layer.name) });
         return;
       }
       downloadUrl(`${apiBase()}${link.file}?name=${encodeURIComponent(layer.name)}`, `${layer.name}.mbtiles`);
@@ -305,6 +310,7 @@ export const useMapLayers = ({ enabled, library, pack = null, packItems = NONE, 
     drawn,
     prefs,
     links,
+    missing,
     base: apiBase(),
     fit,
     setOn,

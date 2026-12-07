@@ -136,6 +136,10 @@ def create(user_id: int, name: str, file_name: str, size: int, target: dict) -> 
     if len(open_uploads(user_id)) >= core.MAX_OPEN_UPLOADS:
         raise UploadError(f'You have {core.MAX_OPEN_UPLOADS} map layers on their way already: let one finish first.',
                           'too_many_uploads', 429)
+    if files.store_problem() is not None:
+        # A layer made here would be gone with the next redeploy, its record left naming nothing.
+        raise UploadError('Map layers cannot be kept on this server yet: its storage for them is not set up. Ask an administrator.',
+                          'no_store', 503)
     if not files.room_for(size * 3):
         raise UploadError('The server has no room for this map layer just now.', 'no_room', 503)
     upload_id = secrets.token_urlsafe(12)
