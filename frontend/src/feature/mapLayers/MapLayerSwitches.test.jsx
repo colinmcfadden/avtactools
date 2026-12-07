@@ -13,7 +13,7 @@ const A = "a".repeat(64);
 const B = "b".repeat(64);
 const data = (sha256) => ({ tiles: { sha256, bytes: 1000, format: "png", minzoom: 8, maxzoom: 14, bounds: [-84.47, 34.62, -84.25, 34.81], count: 9 } });
 
-const Harness = ({ withPack = true }) => {
+const Harness = ({ withPack = true, missing = new Set() }) => {
   const [prefs, setPrefs] = React.useState({ [B]: { on: true, opacity: 70 } });
   const layers = layersOf({
     library: [{ id: 1, name: "ELLIJAY 1-50K", data: data(A) }],
@@ -23,6 +23,7 @@ const Harness = ({ withPack = true }) => {
   const mapLayers = {
     layers,
     prefs,
+    missing,
     setOn: (sha, on) => setPrefs((before) => ({ ...before, [sha]: { opacity: 100, ...before[sha], on } })),
     setOpacity: (sha, opacity) => setPrefs((before) => ({ ...before, [sha]: { ...before[sha], opacity } })),
   };
@@ -69,5 +70,13 @@ describe("the imported layers in Layers", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Layers/ }));
     fireEvent.click(screen.getByRole("switch", { name: /ELLIJAY 1-50K/ }));
     expect(mapLayers.setOn).toHaveBeenCalledWith(A, true);
+  });
+
+  it("says of a layer whose file is gone that it cannot be drawn, with no opacity to set", () => {
+    render(<Harness missing={new Set([B])} />);
+    const gone = screen.getByRole("switch", { name: /SECTIONAL/ });
+    expect(gone).toHaveAccessibleDescription(/“SECTIONAL” cannot be drawn: its file is not on the server any more/);
+    expect(screen.queryByRole("slider", { name: "SECTIONAL opacity" })).toBeNull();
+    expect(screen.getByRole("switch", { name: /ELLIJAY/ })).not.toHaveAccessibleDescription(/cannot be drawn/);
   });
 });

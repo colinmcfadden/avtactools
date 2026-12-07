@@ -191,9 +191,12 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     if is_production(os.environ) and not os.environ.get("DOCUMENTS_DIR"):
         app.logger.warning("Documents: DOCUMENTS_DIR is not set, so documents are kept in a temporary directory and lost on "
                            "redeploy. Point it at a persistent mount (docs/DOCUMENTS.md §5.1).")
-    if is_production(os.environ) and not os.environ.get("MAP_LAYERS_DIR"):
-        app.logger.warning("Map layers: MAP_LAYERS_DIR is not set, so imported map layers are kept in a temporary directory and "
-                           "lost on redeploy. Point it at a persistent mount (docs/MAP_LAYERS.md §5).")
+    from maplayers import files as _layer_files
+
+    _layer_store = _layer_files.store_problem()
+    if _layer_store:
+        app.logger.warning("Map layers: %s, so a layer would be lost on redeploy: uploads are refused (no_store) until it is a "
+                           "persistent mount (docs/MAP_LAYERS.md §5).", _layer_store)
 
 @app.route('/')
 def health_check():

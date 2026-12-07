@@ -9,6 +9,7 @@ import {
   layerDetail,
   layersOf,
   linksServe,
+  missingOf,
   namesTiles,
   opacityOf,
   readPrefs,
@@ -126,6 +127,17 @@ describe("the links", () => {
     expect(linksServe(null, [], now)).toBe(true);
     expect(linksServe(null, [A], now)).toBe(false);
     expect(linksServe({ expires: "whenever", links: {} }, [A], now)).toBe(false);
+  });
+
+  it("serve a file they were asked about and left out, until they are due", () => {
+    const answered = { ...links("2026-12-06T18:00:00Z"), links: {}, missing: [B], asked: [A, B] };
+    expect(linksServe(answered, [B], now)).toBe(true);
+    expect(linksServe(answered, [A, B], now)).toBe(true);
+    expect(linksServe({ ...answered, expires: new Date(now + LINK_REFRESH_MS - 1000).toISOString() }, [B], now)).toBe(false);
+    expect(linksServe(answered, ["c".repeat(64)], now)).toBe(false);
+    expect([...missingOf(answered)]).toEqual([B]);
+    expect(missingOf(null).size).toBe(0);
+    expect(missingOf({ missing: "nope" }).size).toBe(0);
   });
 });
 

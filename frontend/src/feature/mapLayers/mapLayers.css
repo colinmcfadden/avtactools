@@ -124,3 +124,11 @@
   display: flex;
   gap: 4px;
 }
+
+/* A layer whose file the server has not got: listed, and said, in the warning colour. */
+.map-layer-imported__missing {
+  margin: 6px 4px 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #f0c56f;
+}
