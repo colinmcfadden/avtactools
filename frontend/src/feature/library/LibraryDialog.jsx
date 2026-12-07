@@ -253,7 +253,7 @@ const LibraryDialog = ({ initialTab = "lz", sources, onClose, onAddToPack, onOpe
                   <button
                     type="button"
                     className="ui-btn ui-btn--34 library__open"
-                    disabled={isOpen || busyId === entry.id}
+                    disabled={(isOpen && !source.reopens) || busyId === entry.id}
                     aria-label={`${source.openLabel ?? openLabel} ${entry.name}`}
                     onClick={() => open(entry)}
                   >

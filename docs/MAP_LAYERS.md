@@ -169,9 +169,10 @@ themselves are the web's and not in `contracts/openapi.yaml` until Android draws
 
 ## 7. The web
 
-- **Import** (`feature/imports/`): an MBTiles (SQLite holding `tiles` and `metadata`), a TIFF or BigTIFF, and a PDF go through the one
-  review. A PDF offers *Document* or *Map layer* (the second chosen where its bytes name a `/GPTS`, `/LGIDict` or `/Measure`, the first
-  otherwise: a GeoPDF that keeps them compressed is still one choice away). A layer goes to the Library, or into the open pack for an
+- **Import** (`feature/imports/`): the Import menu's *Map layer*, the Library tab's *Import map layer*, or a drop on the map. An MBTiles
+  (SQLite holding `tiles` and `metadata`), a TIFF or BigTIFF, and a PDF go through the one review. A PDF offers *Document* or *Map
+  layer* (the second chosen where its bytes name a `/GPTS`, `/LGIDict` or `/Subtype /GEO`, the first otherwise: a GeoPDF that keeps
+  them compressed is still one choice away; past 25 MB a PDF is a map layer only). A layer goes to the Library, or into the open pack for an
   editor; never this session (it must be on the server to be tiled). Started from the review, it goes on after it closes: the Imports
   panel lists each upload with its progress, and when it is made it is switched on and the map goes to it.
 - **The map** (`feature/mapLayers/`): one Leaflet tile layer for each layer switched on, in a pane of their own (z-index 250, above the
@@ -181,7 +182,7 @@ themselves are the web's and not in `contracts/openapi.yaml` until Android draws
   and, while on, an opacity slider (10 to 100%, steps of 5). Which are on and their opacity are this browser's (`ezpz.mapLayers`, by
   file, so a Library layer and its copy in a pack are one switch), never saved with a plan. A pack's layers are every member's to
   draw, the feature or not (the links route answers them for `mission_packs` alone), as a pack's documents are every member's to read.
-- **The Library**: a *Map layers* tab (open: switched on and gone to; rename, delete, *Download MBTiles*, *Add to Mission Pack…*).
+- **The Library**: a *Map layers* tab (*Show*: switched on and gone to, offered while it is on too; switch off, rename, delete, *Download MBTiles*, *Add to Mission Pack…*).
 - **The Pack panel**: a *Map layers* group (a row switches it on and goes to it; rename, remove, *Save a copy to Library…*, *Download
   MBTiles*).
 - **Left out**: the mission overlay (each piece is drawn with them off, as the base map is); the LZ card shows them as the screen does.

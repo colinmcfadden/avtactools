@@ -1828,6 +1828,8 @@ function App() {
             openWords: "On the map",
             openLabel: "Show",
             openingLabel: "Showing",
+            // Show stays offered while a layer is on: it goes to the layer, wherever the map is.
+            reopens: true,
             refresh: mapLayerLibrary.refresh,
             // Open switches it on and goes to it: a layer is drawn, not opened into the session.
             onOpen: async (entry) => mapLayers.show(mapLayers.layerOf(libraryLayerKey(entry.id))),
@@ -2132,6 +2134,8 @@ function App() {
           // Into the Library, or the open pack for an editor (documentRules says the same of a file dropped on the map); not offered
           // at all to an account without documents.
           document: feat.documents ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
+          // The same places as a document: the Library (with cloud save) or the open pack for an editor (mapLayerRules).
+          maplayer: feat.map_layers ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
         }}
         exportKinds={exportKinds}
         onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : setShowThreatExport({ setId: null }))}
