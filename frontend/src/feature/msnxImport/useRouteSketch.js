@@ -19,6 +19,7 @@ import {
   withPointOverride,
 } from "./sketchOps";
 import { INITIAL_SKETCH_STATE, routeSketchReducer, setKeyOf, SKETCHES } from "./routeSketchReducer";
+import { belowGround, needsGround, pointName, raiseBelowGround, raisedWords, uncheckedWords } from "./terrainClearance";
 import { currentFieldVisit } from "../undo/fieldVisit";
 import { nextStepSeq } from "../undo/history";
 
@@ -66,7 +67,7 @@ export const isOpenedSetId = (setId) => String(setId ?? "").startsWith(`${OPENED
 /** The reducer's key of the set `setId` (null: this session's own sketches; undefined: not said). */
 const keyOfSet = (setId) => (setId === undefined ? undefined : setId ?? SKETCHES);
 
-export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
+export const useRouteSketch = ({ aircraftProfile = null, notify = null } = {}) => {
   const [isSketching, setIsSketching] = useState(false);
   const [draftPoints, setDraftPoints] = useState([]);
   const [madeSets, setMadeSets] = useState([]);
@@ -306,13 +307,49 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
     return { winds };
   };
 
-  /** Fetches ground elevations for a route's points (AGL altitudes, TAS). */
+  /**
+   * Raises the MSL altitudes of `ids` (null: every named point) of `route` that are below the ground there
+   * (terrainClearance.js), as one step to undo of its own, and says so. `route` is the route as it is now, which
+   * the caller may know before this render does (ground just fetched). Returns what was raised.
+   */
+  const raiseBelowGroundIn = (routeId, ids = null, route = routesRef.current.find((r) => r.id === routeId)) => {
+    const raised = route ? belowGround(route, ids) : [];
+    if (raised.length === 0) return raised;
+    const which = raised.map((p) => p.id);
+    // Worked out again from the route as the step finds it, so a point changed meanwhile is raised only if it still needs to be.
+    editRoute(routeId, raised.length === 1 ? "Raise altitude above the ground" : "Raise altitudes above the ground", (r) => raiseBelowGround(r, which).route);
+    notify?.({ tone: "warn", message: raisedWords(raised), duration: 12000 });
+    return raised;
+  };
+
+  /**
+   * Fetches ground elevations for a route's points (AGL altitudes, TAS), then raises any MSL altitude the ground
+   * shows to be below it.
+   */
   const refreshRouteElevations = async (routeId) => {
-    const route = sketchedRoutes.find((r) => r.id === routeId);
+    const route = routesRef.current.find((r) => r.id === routeId);
     if (!route) return;
     const elevations = await fetchPointElevationsFt(route);
     dispatch({ type: "quiet", routeId, change: (r) => ({ ...r, elevations: { ...r.elevations, ...elevations } }) });
+    const now = routesRef.current.find((r) => r.id === routeId);
+    if (now && Object.keys(elevations).length > 0) raiseBelowGroundIn(routeId, null, { ...now, elevations: { ...now.elevations, ...elevations } });
     return elevations;
+  };
+
+  /**
+   * After an altitude was set at a point (its field left, its reference chosen): an MSL altitude below the ground
+   * there is raised to 100 ft above it. With the ground there not known yet, the route's ground is fetched first,
+   * and every point it shows to be below the ground is raised.
+   */
+  const settlePointAltitude = async (routeId, pointId) => {
+    const route = routesRef.current.find((r) => r.id === routeId);
+    if (!route) return;
+    if (!needsGround(route, [pointId])) {
+      raiseBelowGroundIn(routeId, [pointId], route);
+      return;
+    }
+    const fetched = await refreshRouteElevations(routeId);
+    if (fetched?.[pointId] == null) notify?.({ tone: "warn", message: uncheckedWords(pointName(route, pointId)) });
   };
 
   /** Deletes a route from its set (`setId`, where two sets hold a route of one id). */
@@ -424,6 +461,7 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
     setSketchPointClock,
     updateSketchPointName,
     refreshRouteElevations,
+    settlePointAltitude,
     applyForecastWinds,
   };
 };

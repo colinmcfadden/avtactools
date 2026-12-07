@@ -4,7 +4,7 @@ import React from "react";
 import { ToastProvider } from "../ui/Toast";
 import { DOCUMENT_MAX_BYTES, detectImport } from "./detectImport";
 import ImportReviewDialog, { defaultDestination, settleDestination } from "./ImportReviewDialog";
-import { documentRules, useImports } from "./useImports";
+import { documentRules, importRules, useImports } from "./useImports";
 
 /*
  * Documents through the import review (docs/DOCUMENTS.md §9.1): what a PDF or an Office file is taken for, where it may go, and an
@@ -52,8 +52,15 @@ describe("what a document is taken for", () => {
   });
 
   it("refuses one larger than the server takes, before it is sent", async () => {
+    // Too large for a document, it can only be a map layer: an account without them is told why it is no document.
     const found = await detectImport(fileOf(text("%PDF-1.7\n"), "huge.pdf", DOCUMENT_MAX_BYTES + 1));
-    expect(found).toMatchObject({ kind: null, error: "This file is larger than 25 MB, the most a document can be." });
+    expect(found).toMatchObject({ kind: "maplayer", choices: ["maplayer"] });
+    const documents = { on: true, saved: true, conversion: true };
+    expect(importRules(found, { documents, mapLayers: { on: false, saved: true }, pack: null })).toMatchObject({
+      kind: null,
+      error: "This file is larger than 25 MB, the most a document can be.",
+    });
+    expect(importRules(found, { documents, mapLayers: { on: true, saved: true }, pack: null })).toMatchObject({ kind: "maplayer" });
   });
 });
 

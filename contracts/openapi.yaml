@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: EZ/PZ API (the parts the native apps call)
-  version: 3.0.0
+  version: 4.0.0
   description: |
     The contract between the Flask API and the web and native clients. It holds
     the routes the apps call, one at a time as each arrives; a route missing from
@@ -2526,13 +2526,15 @@ paths:
       summary: Apply a batch of edits, in order, each numbered and logged
       description: |
         Each operation is applied, or logged as `skipped` when what it edits is gone or in the
-        way; the rules are `contracts/fixtures/packs/ops.json` (and `ops-brief.json`, `ops-threatset.json`, `ops-document.json`). Each carries a `client_op_id`
+        way; the rules are `contracts/fixtures/packs/ops.json` (and `ops-brief.json`, `ops-threatset.json`, `ops-document.json`, `ops-maplayer.json`). Each carries a `client_op_id`
         (printable ASCII, 64 at most): one the pack has seen is answered from the log and not
         applied again, so a batch whose answer was lost is safe to send again. A malformed
         operation refuses the whole batch (400 `invalid_op`, with `index` and `reason`) before
         anything is applied. `item.replace` is the server's own and is refused. A `document` item is the server's to make
         and to change (`POST .../documents`, `.../version`): a client only renames and deletes one, and any other operation
-        on one, or an `item.create` of kind `document`, is refused (400 `invalid_op`, reason `bad_kind`).
+        on one, or an `item.create` of kind `document`, is refused (400 `invalid_op`, reason `bad_kind`). So is a
+        `maplayer` item, an imported map layer (docs/MAP_LAYERS.md §6.5), which the server makes from an upload (the web's
+        `POST /api/map-layers/uploads` with `pack`, not described here) and a client only renames and deletes.
 
         With `base_seq`, `events` is everything after it (up to 500; `has_more` says there is
         more), so the client can rebase its unconfirmed edits; without it, just this batch's.
@@ -2668,8 +2670,9 @@ paths:
         The copy is the pack's; the original is never changed by it. The item remembers its
         `source` so whoever copied it in can later update it from the original. Sketched routes
         only: an imported AMPS mission (`kind: mission`) is refused with `mission_not_supported`.
-        Send `item` (the new item's uuid) so a retry returns the first copy (200). A document whose
-        file is not on the server is refused 409 `file_missing`; one the pack has no room for, 413 `pack_full`.
+        Send `item` (the new item's uuid) so a retry returns the first copy (200). A document or a map layer whose
+        file is not on the server is refused 409 `file_missing`; one the pack has no room for, 413 `pack_full`. A map
+        layer needs the `map_layers` entitlement (403 `feature_disabled`).
       security:
         - bearer: []
       requestBody:
@@ -2685,7 +2688,7 @@ paths:
                   required: [kind]
                   description: The library record, by `id` or by `client_uuid`.
                   properties:
-                    kind: { type: string, enum: [lz, route, pointset, threatset, document] }
+                    kind: { type: string, enum: [lz, route, pointset, threatset, document, maplayer] }
                     id: { type: integer }
                     client_uuid: { type: string }
                 item: { type: string }
@@ -2751,7 +2754,7 @@ paths:
         their private record. Logged as an `item.replace` event carrying the new content.
         `original_gone` (409) when the original has been deleted; `original_unknown` (409) for a
         copy whose `source.uuid` is null, which cannot say which record it came from. A document's
-        original whose file is not on the server is 409 `file_missing`, and one the pack has no room
+        or map layer's original whose file is not on the server is 409 `file_missing`, and one the pack has no room
         for 413 `pack_full`.
       security:
         - bearer: []
@@ -2787,9 +2790,9 @@ paths:
       operationId: savePackItemToLibrary
       summary: Save a copy of an item to the caller's own library (any member; works on a finished pack)
       description: |
-        Needs the `cloud_save` entitlement too (and `documents` for a document). The new record syncs like any other. A
-        document names the same files as the pack's copy; one whose file is not on the server is 400
-        `unreadable_source`, and one the Library has no room for 413 `library_full`.
+        Needs the `cloud_save` entitlement too (and `documents` for a document, `map_layers` for a map layer). The new
+        record syncs like any other. A document or a map layer names the same files as the pack's copy; one whose file is
+        not on the server is 400 `unreadable_source`, and one the Library has no room for 413 `library_full`.
       security:
         - bearer: []
       requestBody:
@@ -4509,12 +4512,13 @@ components:
       required: [type, id, client_uuid, revision, deleted, name, seq, data]
       description: |
         One changed record. `type` says which collection: `lz`, `route`, `pointset`,
-        `aircraft` (the caller's own profiles; the master list does not sync), `brief`, `threatset` or `document`.
+        `aircraft` (the caller's own profiles; the master list does not sync), `brief`, `threatset`, `document` or
+        `maplayer` (an imported map layer, docs/MAP_LAYERS.md §6.4; its routes are the web's, not described here).
         A device passes over a `type` it does not know, which a newer server may add.
         A tombstone has `deleted: true`, an empty `name` and empty `data`. A route also
         has `kind`, `file_name` and `has_file`; fetch the mission file separately.
       properties:
-        type: { type: string, enum: [lz, route, pointset, aircraft, brief, threatset, document] }
+        type: { type: string, enum: [lz, route, pointset, aircraft, brief, threatset, document, maplayer] }
         id: { type: integer }
         client_uuid: { type: string }
         revision: { type: integer, minimum: 1 }
@@ -4526,7 +4530,7 @@ components:
         kind: { type: string, description: "Routes only: `sketch` or `mission`." }
         file_name: { type: string, nullable: true }
         has_file: { type: boolean }
-        data: { description: "lz_data, route_data, the points, the profile, the brief document, the threats or the document's JSON (DocumentFull's `data`), per `type`." }
+        data: { description: "lz_data, route_data, the points, the profile, the brief document, the threats, the document's JSON (DocumentFull's `data`) or the map layer's (`{version, tiles, source, added_at}`, docs/MAP_LAYERS.md §6.4), per `type`." }
 
     ChangeFeed:
       type: object
@@ -5155,7 +5159,7 @@ components:
       required: [uuid, kind, name, revision, seq, created_by, updated_by, created_at, updated_at, source]
       properties:
         uuid: { type: string }
-        kind: { type: string, enum: [lz, route, pointset, brief, threatset, document] }
+        kind: { type: string, enum: [lz, route, pointset, brief, threatset, document, maplayer] }
         name: { type: string }
         revision: { type: integer, minimum: 1, description: Bumped by every applied operation. }
         seq: { type: integer, minimum: 0, description: The event that last changed it. }
@@ -5174,7 +5178,7 @@ components:
           description: Where a copy from someone's library came from. Null for an item made in the pack.
           required: [kind, uuid, revision, original, original_updated_at, pack_changes, last_pack_change]
           properties:
-            kind: { type: string, enum: [lz, route, pointset, threatset, document] }
+            kind: { type: string, enum: [lz, route, pointset, threatset, document, maplayer] }
             uuid:
               type: string
               nullable: true
@@ -5311,7 +5315,7 @@ components:
       additionalProperties: false
       required: [kind, id, client_uuid, name, revision]
       properties:
-        kind: { type: string, enum: [lz, route, pointset, brief, threatset, document] }
+        kind: { type: string, enum: [lz, route, pointset, brief, threatset, document, maplayer] }
         id: { type: integer }
         client_uuid: { type: string }
         name: { type: string }

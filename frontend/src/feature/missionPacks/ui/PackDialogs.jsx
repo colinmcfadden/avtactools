@@ -13,7 +13,7 @@ import "./packs.css";
  * owner's request of 2026-12-06: RouteSetChoice, then packRoutes.routesIntoSetOps).
  */
 
-const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document" };
+const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document", maplayer: "map layer" };
 
 // Everyone who can open the pack, the team it is shared with included, as the switcher counts them.
 const people = (p) => {
@@ -152,6 +152,7 @@ const TABS = [
   { key: "pointset", label: "Local points" },
   { key: "threatset", label: "Threats" },
   { key: "document", label: "Documents" },
+  { key: "maplayer", label: "Map layers" },
 ];
 
 /**

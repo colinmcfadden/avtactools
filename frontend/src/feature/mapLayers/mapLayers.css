@@ -1,0 +1,126 @@
+/* The Layers control's imported map layers (MapLayerSwitches): each a switch, drawn as the grid's, and its opacity while it is on. */
+.map-layer-imported {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-layer-imported__title {
+  color: var(--ff-text-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* There can be many of them: the list scrolls rather than the panel growing past the map. */
+.map-layer-imported__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 232px;
+  overflow-y: auto;
+}
+
+.map-layer-imported__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.map-layer-imported__where {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(139, 92, 246, 0.25);
+  color: var(--ff-text-main);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+/* As the slope map's opacity (slopeOpacity.css), under its switch. */
+.map-layer-opacity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.08));
+  border-radius: 7px;
+  background: var(--surface-1, rgba(0, 0, 0, 0.2));
+  color: var(--ff-text-muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.map-layer-opacity__range {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--ff-accent);
+  cursor: pointer;
+}
+
+.map-layer-opacity__value {
+  color: var(--ff-text-main);
+  font-family: var(--mono, monospace);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* The Imports panel's uploads under way: each with how it stands and a bar of how far it is. */
+.map-layer-upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.08));
+  border-radius: 8px;
+  background: var(--surface-1, rgba(0, 0, 0, 0.2));
+}
+
+.map-layer-upload__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.map-layer-upload__state {
+  grid-column: 1;
+  color: var(--ff-text-muted);
+  font-size: 11px;
+}
+
+.map-layer-upload__state--error {
+  color: var(--ff-danger, #ff6b6b);
+}
+
+.map-layer-upload__bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.map-layer-upload__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ff-accent);
+  transition: width 0.3s ease;
+}
+
+.map-layer-upload__actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  gap: 4px;
+}
