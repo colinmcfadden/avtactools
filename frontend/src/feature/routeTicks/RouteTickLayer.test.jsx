@@ -4,7 +4,7 @@ import { MapContainer } from "react-leaflet";
 import L from "leaflet";
 import { isScreenOnly, keepInOverlay } from "../missionOverlay/captureOverlay";
 import RouteTickLayer from "./RouteTickLayer";
-import { routeTicks, tickSteps } from "./routeTicks";
+import { routeTicks, TICK_MIN_ZOOM } from "./routeTicks";
 
 // Due north from the SP to the target, 6 nm at 100 kt with the clock at the SP: a tick every 30 s, 0.83 nm apart.
 const ROUTE = {
@@ -32,7 +32,7 @@ const turns = (container) => [...container.querySelectorAll(".leaflet-marker-pan
 const labels = (container) => [...container.querySelectorAll(".leaflet-marker-pane .route-tick__label")].map((l) => l.textContent);
 
 describe("RouteTickLayer", () => {
-  it("draws every tick with its time where there is room, turned to the line", () => {
+  it("draws every tick with its time, turned to the line", () => {
     const { container } = mount(14);
     expect(turns(container)).toHaveLength(TICKS.length);
     expect(labels(container)).toEqual(TICKS.map((t) => t.label));
@@ -48,22 +48,19 @@ describe("RouteTickLayer", () => {
     expect(Number(icon.style.zIndex)).toBeLessThan(0);
   });
 
-  it("labels fewer, then draws fewer, on round steps as the map zooms out, and all again zoomed in", () => {
-    const { container, map } = mount(10);
-    const at10 = tickSteps(TICKS, 10, 30).get("r1");
-    expect(at10.label).toBeGreaterThan(30);
+  it("draws none zoomed out, and all again zoomed in", () => {
+    const { container, map } = mount(14);
     expect(turns(container)).toHaveLength(TICKS.length);
-    expect(labels(container)).toEqual(TICKS.filter((t) => t.count % at10.label === 0).map((t) => t.label));
-    act(() => map().setZoom(8, { animate: false }));
-    const at8 = tickSteps(TICKS, 8, 30).get("r1");
-    expect(turns(container)).toHaveLength(TICKS.filter((t) => t.count % at8.tick === 0).length);
-    expect(turns(container).length).toBeLessThan(TICKS.length);
-    act(() => map().setZoom(14, { animate: false }));
-    expect(turns(container)).toHaveLength(TICKS.length);
+    act(() => map().setZoom(TICK_MIN_ZOOM - 1, { animate: false }));
+    expect(turns(container)).toHaveLength(0);
+    // At 11 the route's ticks, 0.83 nm apart, have 24 px of room: drawn, every one labelled.
+    act(() => map().setZoom(TICK_MIN_ZOOM, { animate: false }));
+    expect(labels(container)).toEqual(TICKS.map((t) => t.label));
   });
 
   it("is as the zoom has it the moment a view is set afresh, as a mission overlay sets each piece's", () => {
     const { container, map } = mount(8);
+    expect(turns(container)).toHaveLength(0);
     act(() => map().setView(map().getCenter(), 14, { animate: false, reset: true }));
     expect(labels(container)).toHaveLength(TICKS.length);
   });

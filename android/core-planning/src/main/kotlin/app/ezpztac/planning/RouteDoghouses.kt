@@ -33,7 +33,7 @@ public data class LegOffset(val x: Double, val y: Double)
 
 /**
  * A doghouse on one leg of a route: its place ([lat], [lon]), which way it is turned ([rotation], the leg's true course, 0 with none), how far it stands
- * from the line ([offset]), the leg's length on the screen at Leaflet's zoom 0 in dp ([lengthPx0], doubled each zoom), and what it says ([box]).
+ * from the line ([offset]), and what it says ([box]).
  */
 public data class LegDoghouse(
     val key: String,
@@ -41,7 +41,6 @@ public data class LegDoghouse(
     val lon: Double,
     val rotation: Double,
     val offset: LegOffset,
-    val lengthPx0: Double,
     val box: LegDoghouseBox,
 )
 
@@ -49,14 +48,15 @@ public data class LegDoghouse(
  * A doghouse on each leg of a route, between two of its named points (a checkpoint, the SP or RP, the target), as a crew draws them on a strip map:
  * the web's `feature/routeDoghouses/routeDoghouses.js`, held to `contracts/fixtures/routes/doghouses.json`. What it says is the route's plan
  * ([RouteCalc.computeRoutePlan]), never stored. It stands at the middle of the leg's longest straight stretch, clear of the line on the right of the
- * way it is flown, turned to that way; where the leg is too short on the screen to hold it, it is drawn smaller, down to a floor ([scaleAt]).
+ * way it is flown, turned to that way. Every one is drawn the same size at a zoom, whatever its leg, smaller as the map zooms out, down to a mark
+ * ([scaleAt]; the owner, 2026-12-07: sized by their legs, a route's doghouses were all different sizes).
  */
 public object RouteDoghouses {
-    /** The leg on the screen, in dp, that holds its doghouse at full size. */
-    public const val FULL_LEG_PX: Double = 160.0
+    /** The zoom (Leaflet's, MapLibre's plus one) at which, and nearer, a doghouse is drawn at full size. */
+    public const val FULL_ZOOM: Double = 13.0
 
-    /** The smallest it is drawn on the screen. */
-    public const val MIN_SCALE: Double = 0.4
+    /** The smallest it is drawn on the screen: a mark where the route's legs are, not meant to be read. */
+    public const val MIN_SCALE: Double = 0.1
 
     /** The smallest it is drawn in a mission overlay (the web's; no overlay is made here). */
     public const val MIN_EXPORT_SCALE: Double = 0.75
@@ -108,13 +108,13 @@ public object RouteDoghouses {
     }
 
     /**
-     * How large a leg's doghouse is drawn at a Leaflet [zoom] (MapLibre's plus one), from 1 (its leg holds it) down to [floor], to a hundredth so a
-     * pan does not set it again. A zoom that is no number draws it whole.
+     * How large every leg's doghouse is drawn at a Leaflet [zoom] (MapLibre's plus one): 1 at [FULL_ZOOM] and nearer, half that two levels out (the
+     * square root of the map's scale, as the LZ/PZ's graphics shrink), never below [floor]; to a hundredth, so a pan does not set it again. A zoom that
+     * is no number draws it whole.
      */
-    public fun scaleAt(lengthPx0: Double, zoom: Double, floor: Double = MIN_SCALE): Double {
+    public fun scaleAt(zoom: Double, floor: Double = MIN_SCALE): Double {
         if (!zoom.isFinite()) return 1.0
-        val room = lengthPx0 * 2.0.pow(zoom) / FULL_LEG_PX
-        return RouteCalc.jsRound(min(1.0, max(floor, room)) * 100) / 100
+        return RouteCalc.jsRound(min(1.0, max(floor, 2.0.pow((zoom - FULL_ZOOM) / 2))) * 100) / 100
     }
 
     /** Each leg's doghouse for [routes] (a route hidden on the map has none). [today] is the planner's (clock times only). */
@@ -159,7 +159,6 @@ public object RouteDoghouses {
                     lon = lonOf(atX),
                     rotation = rotation,
                     offset = sideOffset(rotation, bearing),
-                    lengthPx0 = length,
                     box = LegDoghouseBox(
                         id = roofName(points[to].name).ifEmpty { roofName(leg.toName) },
                         heading = courseText(leg.courseTrueDeg),
