@@ -11,8 +11,9 @@
  * typed, with no zone: worked out here in seconds of the day, never through a Date, so a tick says the same in every time
  * zone and on a day the clocks change. Nothing past a leg with no time (a wind its airspeed cannot fly into).
  *
- * The interval is this browser's (useRouteTicks), never the plan's. Where ticks crowd on the screen they thin to round
- * multiples of the interval, the labels first (tickSteps).
+ * The interval is this browser's (useRouteTicks), never the plan's. Zoomed out, a route's ticks are not drawn at all (the
+ * owner, 2026-12-07, in place of thinning them to round steps): only from TICK_MIN_ZOOM in, and only where every tick of the
+ * route has room for its time (ticksShown).
  */
 import { computeRoutePlan, defaultRoutePlan, distanceNm, planPoints } from "../msnxImport/routeCalc";
 import { project0 } from "../missionOverlay/overlayPlan";
@@ -20,13 +21,11 @@ import { project0 } from "../missionOverlay/overlayPlan";
 // The intervals offered, in seconds, and the one a browser starts with (the owner's "every 30 seconds or so").
 export const TICK_INTERVALS = [15, 30, 60, 120, 300];
 export const DEFAULT_TICK_INTERVAL = 30;
-// The round steps ticks and labels thin to as the map zooms out, each a multiple of the one before it, so a step's ticks are
-// always among the finer step's, and a label always on a tick that is drawn.
-export const THINNING_STEPS = [15, 30, 60, 300, 600, 1800, 3600];
-// The least room, in CSS pixels on the screen, between two ticks of a route drawn, and between two labelled. A label runs
-// across the route, so the next one along needs only its height and a little.
-export const TICK_GAP_PX = 8;
-export const LABEL_GAP_PX = 24;
+// The zoom (Leaflet's) from which ticks are drawn: further out a route is looked at whole, and its ticks are not wanted.
+export const TICK_MIN_ZOOM = 11;
+// The least room, in CSS pixels on the screen, between two ticks of a route for its ticks to be drawn. A label runs across
+// the route, so the next one along needs only its height and a little.
+export const TICK_GAP_PX = 24;
 
 const DAY = 24 * 3600;
 // A tick this close to the first or last point of a route (in seconds) is that point, which has its own mark.
@@ -182,54 +181,31 @@ export const routeTicks = (routes = [], interval = DEFAULT_TICK_INTERVAL) => {
   return ticks;
 };
 
-/** Whether a tick's count falls on a step. */
-export const onStep = (count, step) => ((count % step) + step) % step === 0;
-
-/** The steps a route's ticks may thin to: the interval and the round steps that are its multiples. */
-export const stepsFor = (interval) => {
-  const every = tickInterval(interval);
-  return [every, ...THINNING_STEPS.filter((step) => step > every && step % every === 0)];
-};
-
 /**
- * Which of each route's ticks are drawn at a map zoom (Leaflet's), and which of those are labelled: for each route, as
- * `{ tick, label }`, the finest steps (stepsFor) at which no two of its ticks are closer on the screen than TICK_GAP_PX, and
- * no two labelled ones than LABEL_GAP_PX, the coarsest where none is. A zoom that is no number draws them all. As a Map from
- * the route's id, in the order the routes come.
+ * Whether each route's ticks are drawn at a map zoom (Leaflet's): from TICK_MIN_ZOOM in, where no two of its ticks are closer
+ * on the screen than TICK_GAP_PX, so each has room for its time; all of them, or none. A zoom that is no number draws them.
+ * As a Map from the route's id, in the order the routes come.
  */
-export const tickSteps = (ticks = [], zoom, interval = DEFAULT_TICK_INTERVAL) => {
-  const steps = stepsFor(interval);
+export const ticksShown = (ticks = [], zoom) => {
   const byRoute = new Map();
   for (const tick of ticks) {
     if (!byRoute.has(tick.routeId)) byRoute.set(tick.routeId, []);
-    byRoute.get(tick.routeId).push(tick);
+    byRoute.get(tick.routeId).push(project0(tick.lat, tick.lon));
   }
   const out = new Map();
-  for (const [routeId, list] of byRoute) {
+  for (const [routeId, places] of byRoute) {
     if (!finite(zoom)) {
-      out.set(routeId, { tick: steps[0], label: steps[0] });
+      out.set(routeId, true);
       continue;
     }
+    let shown = zoom >= TICK_MIN_ZOOM - 1e-9;
     const scale = 2 ** zoom;
-    const places = list.map((tick) => ({ count: tick.count, at: project0(tick.lat, tick.lon) }));
-    // The least room between two ticks next to each other at a step, in screen pixels.
-    const room = (step) => {
-      let least = Infinity;
-      let last = null;
-      for (const place of places) {
-        if (!onStep(place.count, step)) continue;
-        if (last) least = Math.min(least, Math.hypot(place.at.x - last.at.x, place.at.y - last.at.y) * scale);
-        last = place;
-      }
-      return least;
-    };
-    const fits = steps.map(room);
-    const first = (from, gap) => {
-      for (let i = from; i < steps.length; i += 1) if (fits[i] >= gap) return i;
-      return steps.length - 1;
-    };
-    const tick = first(0, TICK_GAP_PX);
-    out.set(routeId, { tick: steps[tick], label: steps[first(tick, LABEL_GAP_PX)] });
+    for (let i = 1; shown && i < places.length; i += 1) {
+      const a = places[i - 1];
+      const b = places[i];
+      if (Math.hypot(b.x - a.x, b.y - a.y) * scale < TICK_GAP_PX) shown = false;
+    }
+    out.set(routeId, shown);
   }
   return out;
 };

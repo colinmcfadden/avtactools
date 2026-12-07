@@ -2,12 +2,11 @@ import {
   clockSeconds,
   clockText,
   elapsedText,
-  LABEL_GAP_PX,
   routeTicks,
-  stepsFor,
   TICK_GAP_PX,
   TICK_INTERVALS,
-  tickSteps,
+  TICK_MIN_ZOOM,
+  ticksShown,
 } from "../feature/routeTicks/routeTicks";
 
 const fs = require("fs");
@@ -75,8 +74,8 @@ const CASES = {
   aPointThatIsNoPlace: { interval: 30, routes: [route("bad", [NORTH_EAST[0], { ...NORTH_EAST[1], lat: "34.6" }])] },
 };
 
-// Zooms (Leaflet's) at which each case's steps are written: right out, far, the planning zooms, close.
-const ZOOMS = [null, 0, 6, 8, 10, 11, 12, 13, 16];
+// Zooms (Leaflet's) at which whether each route's ticks are drawn is written: right out, far, the planning zooms, close.
+const ZOOMS = [null, 0, 8, 10, 10.99, 11, 11.5, 12, 13, 16];
 
 const shownTick = (tick) => ({
   key: tick.key,
@@ -97,7 +96,7 @@ const tickCase = (name, { interval, routes }) => {
     interval,
     routes,
     ticks: ticks.map(shownTick),
-    steps: ZOOMS.map((zoom) => ({ zoom, routes: Object.fromEntries(tickSteps(ticks, zoom ?? Number.NaN, interval)) })),
+    shown: ZOOMS.map((zoom) => ({ zoom, routes: Object.fromEntries(ticksShown(ticks, zoom ?? Number.NaN)) })),
   };
 };
 
@@ -107,16 +106,14 @@ const fixture = () => ({
     "cases: the ticks along each route shown (routeTicks) for an interval in seconds (one of intervals, else 30): key (route id and count), routeId, its place "
     + "(lat, lon) on the line as the map draws it (straight on the screen between two points, at the share of the way its time gives), bearing (that stretch on "
     + "the screen, degrees clockwise from north), seconds since the first point, count (a whole multiple of the interval: seconds of the day on the route's clock, "
-    + "past a day or below 0 across midnight, where it has one; else seconds since the first point), clock (whether count is the clock's) and label. steps: for "
-    + `each Leaflet zoom (null: not a number), each route's { tick, label } (tickSteps): the finest of stepsFor(interval) at which no two of its ticks on that step are `
-    + `closer than ${TICK_GAP_PX} px on the screen (Web Mercator, 256 px tiles), and no two labelled ones closer than ${LABEL_GAP_PX} px, at or above the tick's; `
-    + "the coarsest where none is. A tick is drawn where its count is a multiple of tick, labelled where of label. texts: clockText(seconds of the day), "
-    + "elapsedText(seconds), clockSeconds(text, null for none). stepsFor: the steps of each interval offered.",
+    + "past a day or below 0 across midnight, where it has one; else seconds since the first point), clock (whether count is the clock's) and label. shown: for "
+    + `each Leaflet zoom (null: not a number), whether each route's ticks are drawn (ticksShown): all of them, each with its label, from zoom ${TICK_MIN_ZOOM} in `
+    + `where no two next to each other are closer than ${TICK_GAP_PX} px on the screen (Web Mercator, 256 px tiles); else none. texts: clockText(seconds of the day), `
+    + "elapsedText(seconds), clockSeconds(text, null for none).",
   intervals: TICK_INTERVALS,
+  tickMinZoom: TICK_MIN_ZOOM,
   tickGapPx: TICK_GAP_PX,
-  labelGapPx: LABEL_GAP_PX,
   cases: Object.entries(CASES).map(([name, c]) => tickCase(name, c)),
-  stepsFor: TICK_INTERVALS.map((interval) => ({ interval, steps: stepsFor(interval) })),
   texts: {
     clockText: [0, 59.4, 59.5, 52320, 86399, 86400, 90061, -30].map((seconds) => ({ seconds, text: clockText(seconds) })),
     elapsedText: [0, 30, 59.5, 330, 3599, 3600, 3720, -5].map((seconds) => ({ seconds, text: elapsedText(seconds) })),
