@@ -28,6 +28,7 @@ import requests
 from PIL import Image
 
 from charts import serve as chart_serve, state as chart_state
+from maplayers import serve as maplayer_serve
 
 _USGS = 'https://basemap.nationalmap.gov/arcgis/rest/services'
 
@@ -640,7 +641,7 @@ def valid_strip(strip):
     path = strip.get('path')
     if not isinstance(path, list) or not 2 <= len(path) <= STRIP_MAX_PATH or not all(_pair(p) for p in path):
         return False
-    for key in ('points', 'legs', 'stops', 'threats'):
+    for key in ('points', 'legs', 'stops', 'threats', 'doghouses', 'ticks'):
         items = strip.get(key, [])
         if not isinstance(items, list) or len(items) > STRIP_MAX_ITEMS or not all(isinstance(i, dict) for i in items):
             return False
@@ -679,12 +680,14 @@ class StripFrame:
         ground = 2 * math.pi * 6378137 * math.cos(math.radians(lat))
         # The coarsest zoom still as sharp as the strip, so the mosaic is only ever brought down to it.
         zoom = math.ceil(math.log2(ground / (self.tile_px * self.metres_per_px)))
-        self.zoom = max(MIN_ZOOM, min(self.source.get('native_zoom', self.source['max_zoom']), zoom))
+        # An imported map layer has tiles only from its own coarsest level (``min_zoom``); a base map from MIN_ZOOM.
+        floor = self.source.get('min_zoom', MIN_ZOOM)
+        self.zoom = max(floor, min(self.source.get('native_zoom', self.source['max_zoom']), zoom))
         while True:
             self.scale = self.metres_per_px / (ground / (self.tile_px * 2 ** self.zoom))   # world px per strip px
             half_w = self.scale * (self.width / 2 * abs(self.cos) + self.height / 2 * abs(self.sin)) + 2
             half_h = self.scale * (self.width / 2 * abs(self.sin) + self.height / 2 * abs(self.cos)) + 2
-            if max(half_w, half_h) * 2 <= STRIP_MAX_MOSAIC_PX or self.zoom <= MIN_ZOOM:
+            if max(half_w, half_h) * 2 <= STRIP_MAX_MOSAIC_PX or self.zoom <= floor:
                 break
             self.zoom -= 1
         self.cx, self.cy = world_px(lat, lon, self.zoom, self.tile_px)
@@ -701,9 +704,8 @@ class StripFrame:
         return self.width / 2 + sx, self.height / 2 + sy
 
 
-def strip_image(frame, source_id):
-    """The base map under a strip, turned so its course is up, as RGB of the strip's size; and the tiles not fetched."""
-    mosaic, missing = base_image(frame.mosaic, source_id)
+def _turned(frame, mosaic, fill):
+    """A mosaic of the frame's tiles turned so the strip's course is up, at the strip's size."""
     cx, cy = frame.cx - frame.mosaic.left, frame.cy - frame.mosaic.top
     s = frame.scale
     if s > 1.05:
@@ -714,8 +716,77 @@ def strip_image(frame, source_id):
     w, h, c, n = frame.width, frame.height, frame.cos, frame.sin
     data = (s * c, -s * n, cx - s * c * w / 2 + s * n * h / 2,
             s * n, s * c, cy - s * n * w / 2 - s * c * h / 2)
-    image = mosaic.transform((w, h), Image.Transform.AFFINE, data, resample=Image.Resampling.BICUBIC, fillcolor=GROUND)
-    return image, missing
+    return mosaic.transform((w, h), Image.Transform.AFFINE, data, resample=Image.Resampling.BICUBIC, fillcolor=fill)
+
+
+def strip_image(frame, source_id):
+    """The base map under a strip, turned so its course is up, as RGB of the strip's size; and the tiles not fetched."""
+    mosaic, missing = base_image(frame.mosaic, source_id)
+    return _turned(frame, mosaic, GROUND), missing
+
+
+# -- Imported map layers on a strip (docs/MAP_LAYERS.md, docs/STRIP_CHARTS.md) ----------------------------------------
+#
+# A person's own map layer (a 1:50,000 sheet made into tiles) is drawn over the base map as the screen draws it, at the opacity they
+# gave it. Its tiles are read from its file on this server (maplayers.serve), never fetched; who may see a file is the route's to
+# decide (maplayers.access) before a layer reaches here. Where it has no tiles the base map shows through.
+
+LAYER_MAX_TILES = 1200            # a layer that would take more tiles than this for one strip is left off it
+
+
+def _layer_tile(digest, z, x, y):
+    try:
+        data = maplayer_serve.tile(digest, z, x, y)
+    except LookupError:
+        return None
+    if not data:
+        return None
+    try:
+        image = Image.open(io.BytesIO(data))
+        image.load()
+        return image.convert('RGBA')
+    except Exception:  # noqa: BLE001 - a tile that cannot be read is left out, as one the file does not hold
+        return None
+
+
+def layer_image(strip, digest, opacity):
+    """An imported map layer under a strip, turned as the base map is: RGBA of the strip's size, its alpha times ``opacity`` (a
+    percentage, 10 to 100); None where the file is not here, holds nothing under the strip, or would take too many tiles."""
+    try:
+        described = maplayer_serve.describe(digest)
+    except LookupError:
+        return None
+    if not described:
+        return None
+    min_zoom, max_zoom, tile_px = described
+    frame = StripFrame(strip, {'tile_px': tile_px, 'max_zoom': max_zoom, 'native_zoom': max_zoom, 'min_zoom': min_zoom, 'attribution': ''})
+    m = frame.mosaic
+    count = 2 ** m.zoom
+    first_x, first_y = math.floor(m.left / tile_px), math.floor(m.top / tile_px)
+    last_x, last_y = math.floor((m.left + m.width - 1) / tile_px), math.floor((m.top + m.height - 1) / tile_px)
+    wanted = [(tx, ty) for ty in range(first_y, last_y + 1) for tx in range(first_x, last_x + 1) if 0 <= ty < count]
+    if not wanted or len(wanted) > LAYER_MAX_TILES:
+        return None
+    canvas = Image.new('RGBA', (m.width, m.height), (0, 0, 0, 0))
+    found = 0
+    for tx, ty in wanted:
+        image = _layer_tile(digest, m.zoom, tx % count, ty)
+        if image is None:
+            continue
+        found += 1
+        if image.size != (tile_px, tile_px):
+            image = image.resize((tile_px, tile_px))
+        canvas.paste(image, (round(tx * tile_px - m.left), round(ty * tile_px - m.top)))
+    if not found:
+        return None
+    # Resampled with its colours multiplied by its alpha, so a transparent edge does not darken what it is laid over.
+    image = _turned(frame, canvas.convert('RGBa'), (0, 0, 0, 0)).convert('RGBA')
+    if image.getchannel('A').getbbox() is None:
+        return None
+    keep = max(10, min(100, round(opacity))) / 100 if _num(opacity) else 1.0
+    if keep < 1:
+        image.putalpha(image.getchannel('A').point(lambda a: round(a * keep)))
+    return image
 
 
 def _crossings(points, edge, width, height):
@@ -802,6 +873,110 @@ def _inner_label(points, text, axis, width, height, placed, colour):
     return []
 
 
+# A route's doghouse on a strip, as the map draws it (doghouses/doghouseBox.js): its roof and four rows, in the box's own units (the
+# map's CSS pixels), scaled so its 12 px rows print at the legs' size. ``DOGHOUSE_HALF``: half its width and length.
+DOGHOUSE_K = LEG_PT * PT / 12
+DOGHOUSE_HALF = (32, 46)
+DOGHOUSE_GAP = 10                # its own units between the box and the line
+TICK_PT = 6
+TICK_HALF = 9                    # px each side of the line a tick's bar reaches
+
+
+def _along_and_across(frame, course):
+    """A direction of flight on the strip (a true course, less the strip's own) as a unit vector in its pixels, the one to its
+    right, and the turn off the strip's course in degrees."""
+    a = math.radians(((course - frame.course) + 540) % 360 - 180)
+    return (math.sin(a), -math.cos(a)), (math.cos(a), math.sin(a)), math.degrees(a)
+
+
+def _box_extent(cx, cy, half_w, half_h, angle):
+    """The upright box round a box of half sizes turned by ``angle`` degrees about its middle."""
+    a = math.radians(angle)
+    ex = abs(half_w * math.cos(a)) + abs(half_h * math.sin(a))
+    ey = abs(half_w * math.sin(a)) + abs(half_h * math.cos(a))
+    return (cx - ex, cy - ey, cx + ex, cy + ey)
+
+
+def _strip_doghouses(frame, strip, placed):
+    """Each leg's doghouse on the strip, beside the line on the right of the way flown (on its left where the right would run off
+    the strip), turned to the leg so it reads upright flying it; its box is kept clear of the grid's digits."""
+    out = []
+    width, height = frame.width, frame.height
+    half_w, half_h = DOGHOUSE_HALF[0] * DOGHOUSE_K, DOGHOUSE_HALF[1] * DOGHOUSE_K
+    for house in strip.get('doghouses') or []:
+        at = _point(frame, house.get('lat'), house.get('lon')) if isinstance(house, dict) else None
+        if not at or not (0 <= at[0] <= width and 0 <= at[1] <= height) or not _num(house.get('course')):
+            continue
+        box = house.get('box') if isinstance(house.get('box'), dict) else {}
+        _, right, angle = _along_and_across(frame, house['course'])
+        off = half_w + DOGHOUSE_GAP * DOGHOUSE_K
+        best = None
+        for side in (1, -1):
+            cx, cy = at[0] + right[0] * off * side, at[1] + right[1] * off * side
+            x0, _, x1, _ = _box_extent(cx, cy, half_w, half_h, angle)
+            over = max(0, 2 - x0) + max(0, x1 - (width - 2))
+            if best is None or over < best[0]:
+                best = (over, cx, cy)
+            if over == 0:
+                break
+        _, cx, cy = best
+        # Slid along the strip, never off its ends.
+        _, y0, _, y1 = _box_extent(cx, cy, half_w, half_h, angle)
+        cy += max(0, 2 - y0) - max(0, y1 - (height - 2))
+        placed.append(_box_extent(cx, cy, half_w, half_h, angle))
+
+        def row(y, words):
+            return (f'<text x="0" y="{y}" font-size="12" text-anchor="middle" font-family="Menlo, Consolas, monospace" '
+                    f'font-weight="700" fill="#000000">{escape(words)}</text>')
+        minutes, seconds = _text_of(box.get('minutes'), 4) or '--', _text_of(box.get('seconds'), 4) or '--'
+        out.append(
+            f'<g transform="translate({cx:.1f} {cy:.1f}) rotate({angle:.2f}) scale({DOGHOUSE_K:.3f})">'
+            '<polygon points="-32,-26 32,-26 0,-46" fill="#000000"/>'
+            f'<text x="0" y="-29" font-size="10" text-anchor="middle" font-weight="700" fill="#ffffff">{escape(_text_of(box.get("id"), 12))}</text>'
+            '<rect x="-31" y="-26" width="62" height="71" fill="#ffffff" stroke="#000000" stroke-width="2"/>'
+            '<path d="M-31,-8.25 H31 M-31,9.5 H31 M-31,27.25 H31" stroke="#000000" stroke-width="1"/>'
+            + row(-12.5, f'{_text_of(box.get("heading"), 4) or "---"}°')
+            + row(5.25, f'{minutes}+{seconds}')
+            + row(23, f'{_text_of(box.get("distance"), 7) or "--"} km')
+            + row(40.75, f'{_text_of(box.get("airspeed"), 5) or "--"} kts')
+            + '</g>')
+    return out
+
+
+def _strip_ticks(frame, strip, placed):
+    """The route's tick marks on the strip: a bar across the line, black on white, and its time on a white pill off its left end
+    (the doghouses stand on the right), each time only where it is clear of what is placed; the bars, and the times."""
+    bars, labels = [], []
+    width, height = frame.width, frame.height
+    size = TICK_PT * PT
+    for tick in strip.get('ticks') or []:
+        at = _point(frame, tick.get('lat'), tick.get('lon')) if isinstance(tick, dict) else None
+        if not at or not (0 <= at[0] <= width and 0 <= at[1] <= height) or not _num(tick.get('bearing')):
+            continue
+        _, right, _ = _along_and_across(frame, tick['bearing'])
+        x0, y0 = at[0] - right[0] * TICK_HALF, at[1] - right[1] * TICK_HALF
+        x1, y1 = at[0] + right[0] * TICK_HALF, at[1] + right[1] * TICK_HALF
+        line = f'x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}"'
+        bars.append(f'<line {line} stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+                    f'<line {line} stroke="#0b0f14" stroke-width="4" stroke-linecap="round"/>')
+        words = _text_of(tick.get('label'), 12)
+        if not words:
+            continue
+        # Off the bar's left end, upright: the strip's course is up, and a leg on it turns off that by little.
+        lx, ly = at[0] - right[0] * (TICK_HALF + 5), at[1] - right[1] * (TICK_HALF + 5)
+        w = len(words) * size * 0.6 + 8
+        bx0 = lx - w if right[0] >= 0 else lx
+        box = (bx0, ly - size * 0.62, bx0 + w, ly + size * 0.62)
+        if not _fits(box, placed, width, height):
+            continue
+        placed.append(box)
+        labels.append(f'<rect x="{box[0]:.1f}" y="{box[1]:.1f}" width="{w:.1f}" height="{box[3] - box[1]:.1f}" rx="3" '
+                      f'fill="#ffffff" fill-opacity="0.94" stroke="#0b0f14" stroke-width="1.4"/>'
+                      f'<text x="{bx0 + w / 2:.1f}" y="{ly + size * 0.36:.1f}" font-size="{size:.1f}" text-anchor="middle" font-weight="700" '
+                      f'fill="#0b0f14">{escape(words)}</text>')
+    return bars, labels
+
+
 def strip_overlay_svg(frame, strip, source_id, missing_tiles=0):
     """The plan over a strip, in the strip's pixels: the grid and its digits, the route, its checkpoints, a note on each
     leg, the LZ/PZs and threats on it, a north arrow turned to true north, a scale bar and the attribution."""
@@ -812,12 +987,19 @@ def strip_overlay_svg(frame, strip, source_id, missing_tiles=0):
     grid = strip.get('grid') if isinstance(strip.get('grid'), dict) else {}
     nx, ny = width + STRIP_NORTH_AT[0], STRIP_NORTH_AT[1]
     note = _attribution(frame)
+    layers = getattr(frame, 'layers', None) or []
+    if layers:
+        names = ', '.join(layers[:2]) + (f' and {len(layers) - 2} more' if len(layers) > 2 else '')
+        note = f'{names} over {note}'
     if missing_tiles:
         note = f'{missing_tiles} map tile{"s" if missing_tiles != 1 else ""} not fetched · {note}'
     note_size = NOTE_PT * PT
     # What the grid's digits keep clear of: the north arrow and its N, and the attribution along the bottom right.
     placed = [(nx - 26, ny - 26, nx + 26, ny + 24 + GRID_PT * PT + 3),
               (width - 8 - len(note) * note_size * 0.55, height - 5 - note_size * 0.75, width - 4, height - 2)]
+    # The doghouses and the ticks' times first, so the grid's digits keep clear of them rather than they of the digits.
+    doghouses = _strip_doghouses(frame, strip, placed)
+    tick_bars, tick_labels = _strip_ticks(frame, strip, placed)
     numbered = []
     for line in grid.get('lines') or []:
         pts = [frame.project(*p) for p in (_pair(q) for q in line.get('points') or []) if p]
@@ -849,6 +1031,7 @@ def strip_overlay_svg(frame, strip, source_id, missing_tiles=0):
         d = ' '.join(f'{x:.1f},{y:.1f}' for x, y in pts)
         parts.append(f'<polyline points="{d}" fill="none" stroke="#101317" stroke-width="9" stroke-linejoin="round" stroke-opacity="0.7"/>'
                      f'<polyline points="{d}" fill="none" stroke="{FOCUS_COLOUR}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>')
+    parts.extend(tick_bars)
 
     for stop in strip.get('stops') or []:
         at = _point(frame, stop.get('lat'), stop.get('lon')) if isinstance(stop, dict) else None
@@ -882,6 +1065,8 @@ def strip_overlay_svg(frame, strip, source_id, missing_tiles=0):
                  _text_of(leg.get('time')), _text_of(leg.get('altitude'))]
         for i, words in enumerate(w for w in lines if w):
             parts.append(_label(x, y, words, size=LEG_PT * PT, colour='#ffd166', anchor=anchor, dx=dx, dy=-12 + i * (LEG_PT * PT + 2)))
+    parts.extend(tick_labels)
+    parts.extend(doghouses)
 
     # North, turned to true north on the strip; a scale only where there is no grid (the 1 km squares are the scale, and
     # a bar in a corner would leave the lines that cross it unnumbered); and whose map it is.
@@ -908,13 +1093,21 @@ def _text_of(value, limit=60):
     return value[:limit] if isinstance(value, str) else ''
 
 
-def draw_strip(strip, source_id):
-    """A strip chart: its base map turned course up as JPEG bytes, and the plan over it as SVG; None for a strip this
-    module cannot draw."""
+def draw_strip(strip, source_id, layers=()):
+    """A strip chart: its base map turned course up, with any imported map layers over it (``layers``: ``{sha256, opacity, name}``,
+    bottom first, each one the caller has made sure the person may see), as JPEG bytes, and the plan over it as SVG; None for a
+    strip this module cannot draw."""
     if not valid_strip(strip):
         return None
     frame = StripFrame(strip, _strip_source(source_id, strip))
     image, missing = strip_image(frame, source_id)
+    frame.layers = []
+    for layer in layers:
+        over = layer_image(strip, layer.get('sha256'), layer.get('opacity'))
+        if over is None:
+            continue
+        image = Image.alpha_composite(image.convert('RGBA'), over)
+        frame.layers.append(_text_of(layer.get('name'), 40) or 'Map layer')
     drawn_on = frame.source.get('id', source_id)          # the topographic map where imagery reaches outside the lower 48
-    return {'jpeg': jpeg(image), 'svg': strip_overlay_svg(frame, strip, drawn_on, missing),
+    return {'jpeg': jpeg(image.convert('RGB')), 'svg': strip_overlay_svg(frame, strip, drawn_on, missing),
             'width': frame.width, 'height': frame.height}

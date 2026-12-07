@@ -17,6 +17,7 @@ export const PRIORITY_PATHS = [
   "/export-package",
   "/generate-excel",
   "/brief/pdf",          // a brief's figures and pages, printed
+  "/strips/pdf",         // strip charts on their own, printed
   "/overlay-image",      // a mission overlay cut into tiles
 ];
 

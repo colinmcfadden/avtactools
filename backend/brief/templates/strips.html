@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+  @page { size: {{ page_size }}; margin: 0.62in 0.5in 0.62in 0.5in; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 9pt; line-height: 1.34; color: #16181b; }
+  .page { break-after: page; }
+  .page:last-child { break-after: auto; }
+  .kicker { font-size: 7.5pt; font-weight: 800; letter-spacing: 0.08em; color: #555b62; text-transform: uppercase; }
+  h2 { margin: 0 0 4pt; font-size: 13pt; }
+  .figure { position: relative; border: 0.6pt solid #8a857a; }
+  .figure img { display: block; }
+  .figure svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* As the brief's appendix: three to a page, each 5.5 by 21.5 cm as it was cut (its scale holds on paper), to cut out. */
+  .strips { display: flex; gap: 0.2in; margin-top: 4pt; }
+  .strip { margin: 0; width: 5.5cm; break-inside: avoid; }
+  .strip figcaption { font-size: 7.5pt; color: #16181b; margin-bottom: 2pt; overflow-wrap: anywhere; }
+  /* The border outside the box, so what is drawn is the strip's 5.5 by 21.5 cm exactly, as its scale needs. */
+  .strip .figure { box-sizing: content-box; width: 5.5cm; height: 21.5cm; margin: 0; }
+  .strip .figure img { width: 100%; height: 100%; }
+  .strip .squares { font-size: 7pt; color: #555b62; margin-top: 2pt; }
+</style>
+</head>
+<body>
+{% for page in pages %}
+<section class="page">
+  <div class="kicker">Strip charts · direction of flight up · {{ generated }}</div>
+  <h2>{{ page.title }}</h2>
+  <div class="strips">
+    {% for s in page.strips %}
+    <figure class="strip">
+      <figcaption><b>{{ s.course }} · {{ s.scale }} · {{ s.part }}/{{ s.parts }}</b> {{ s.name }}</figcaption>
+      <div class="figure"><img src="{{ s.figure.file }}" alt="">{{ s.figure.svg }}</div>
+      <div class="squares">{% if s.gridded %}{% if s.squares %}MGRS {{ s.squares }}{% if s.others %} · also {{ s.others }}{% endif %} · {% endif %}eastings left, northings right, others marked E or N{% else %}No MGRS grid was sent with this strip.{% endif %}</div>
+    </figure>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+</body>
+</html>

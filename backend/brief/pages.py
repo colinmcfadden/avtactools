@@ -207,3 +207,51 @@ def build(model, now=None):
     header = _env.get_template('header.html').render(mission_name=name, format_title=_text(template.get('shortTitle')))
     footer = _env.get_template('footer.html').render()
     return html, header, footer, files, (width, height)
+
+
+# -- Strip charts on their own (the Export menu's, docs/STRIP_CHARTS.md) --------------------------------------------
+
+MAX_EXPORT_STRIPS = 60                # compileBrief's MAX_STRIPS: as many as a brief holds
+
+
+def build_strips(body, layers=(), now=None):
+    """Strip charts printed on their own, as (index.html, header.html, footer.html, {file name: bytes}, paper): the strips the
+    client cut (compile.js's ``stripChartsOfRoutes``, each with its grid and, where the person has them on, the doghouses and tick
+    marks), three to a page, a route's strips together, on the base map asked for with the person's own map layers over it
+    (``layers``, those the route found they may see). A strip this server cannot draw is left out; none drawn is BadModel."""
+    if not isinstance(body, dict) or not isinstance(body.get('strips'), list) or not body['strips']:
+        raise BadModel('Send the strips to print.')
+    if len(body['strips']) > MAX_EXPORT_STRIPS:
+        raise BadModel(f'At most {MAX_EXPORT_STRIPS} strips can be printed at once.')
+    source = body.get('map') if isinstance(body.get('map'), str) and body.get('map') in figures.SOURCES else 'topo'
+    width, height, size = PAPERS.get(body.get('paper'), PAPERS['letter'])
+    files = {}
+    groups = []
+    for strip in body['strips']:
+        if not figures.valid_strip(strip):
+            continue
+        made = figures.draw_strip(strip, source, layers)
+        if made is None:
+            continue
+        name = f'strip-{len(files) + 1}.jpg'
+        files[name] = made['jpeg']
+        grid = strip.get('grid') if isinstance(strip.get('grid'), dict) else {}
+        shown = {'figure': {'file': name, 'svg': Markup(made['svg'])}, 'name': _text(strip.get('name'), 100),
+                 'part': strip.get('part'), 'parts': strip.get('parts'), 'course': _text(strip.get('courseText'), 8),
+                 'scale': _scale_words(strip.get('scale')), 'squares': ' → '.join(_text(q, 12) for q in (grid.get('squares') or [])[:6]),
+                 'others': ', '.join(_text(q, 12) for q in (grid.get('others') or [])[:6]), 'gridded': bool(grid.get('lines'))}
+        route = strip.get('ref') if isinstance(strip.get('ref'), str) else shown['name']
+        # A route's strips together, three to a page; the next route starts a page of its own.
+        if groups and groups[-1]['route'] == route and len(groups[-1]['strips']) < 3:
+            groups[-1]['strips'].append(shown)
+        else:
+            groups.append({'route': route, 'title': shown['name'] or 'Route', 'strips': [shown]})
+    if not groups:
+        raise BadModel('None of the strips could be drawn.')
+    name = _text(body.get('name'), 100).strip() or 'STRIP CHARTS'
+    stamp = (now or datetime.now(timezone.utc)).strftime('%d %b %Y %H:%MZ')
+    html = _env.get_template('strips.html').render(title=f'{name} · strip charts', name=name, pages=groups, generated=stamp,
+                                                   page_size=size)
+    header = _env.get_template('header.html').render(mission_name=name, format_title='STRIP CHARTS')
+    footer = _env.get_template('footer.html').render()
+    return html, header, footer, files, (width, height)

@@ -7,7 +7,7 @@ EZ-PZ is a map-based planning tool for helicopter landing zone / pickup zone (LZ
 The interface has four parts:
 
 - **Left panel** — MGRS search, LZ/PZ analysis data, placement tools, export, and route tools.
-- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, **Export** (a mission overlay, or every open threat as one file), the **Library** button, and your account (sign out is in its menu).
+- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, **Export** (a mission overlay, strip charts of the routes, or every open threat as one file), the **Library** button, and your account (sign out is in its menu).
 - **Map** — the working area, with the zoom buttons at its top-left.
 - **Dock** (right) — one panel at a time, picked from the icons on its right edge: **LZ/PZ**, **Routes**, **Threats** and **Imports**. Click the open panel's icon again to fold it away. A small amber dot on an icon means something there has unsaved changes. On a narrow window the dock is a sheet along the bottom: drag its handle up or down, or tap a tab.
 
@@ -204,7 +204,7 @@ Along every route on the map there is a tick mark at each interval of flight, ev
 - **Without a clock**, each tick says the time since the first point (`+05:30`), as a stopwatch started at the SP would.
 - Ticks count from the first point without a break, and stop at a leg the plan cannot time (a wind its airspeed cannot fly into).
 
-A tick is a short black bar across the line, with its time on the left of the way flown (the doghouses are on the right), turned to the line so it reads upright when the map is turned track-up. Zoomed out they are not drawn at all: a route's ticks show, every one with its time, only when you are zoomed in far enough that each has room for its label, so a longer interval shows them from further out. Turn them off and on, and choose the interval (15 s, 30 s, 1 min, 2 min or 5 min), with **Route ticks** in **Layers**; your browser remembers both, and they are not saved with the route. They go into a mission overlay as they are drawn. The Android app does not draw them yet.
+A tick is a short black bar across the line, with its time on the left of the way flown (the doghouses are on the right), turned to the line so it reads upright when the map is turned track-up. Zoomed out they are not drawn at all: a route's ticks show, every one with its time, only when you are zoomed in far enough that each has room for its label, so a longer interval shows them from further out. Turn them off and on, and choose the interval (15 s, 30 s, 1 min, 2 min or 5 min), with **Route ticks** in **Layers**; your browser remembers both, and they are not saved with the route. They go into a mission overlay as they are drawn, and onto [strip charts](#strip-charts) while they are on. The Android app does not draw them yet.
 
 ![Route ticks, and their switch and interval in Layers](images/43-route-ticks.jpg)
 
@@ -310,7 +310,7 @@ Lay a map of your own over any base map: a sectional or a topo cut for the opera
 
 **Layers** lists every map layer of yours and of the open pack under **Imported layers**. Each has a switch and, while it is on, an **Opacity** slider. They are drawn over the base map and under everything you plan. What you switch on and how see-through you make it are kept in this browser only. They are never saved with a plan or shared.
 
-In the Library's **Map layers** tab, **Show** switches a layer on and goes to it. **⋯** renames it, switches it off, downloads it as an MBTiles file, adds it to a Mission Pack, or deletes it. In a pack's panel, a layer's row goes to it; its **⋯** switches it off, saves a copy to your Library or downloads it. Map layers are not in the mission overlay export.
+In the Library's **Map layers** tab, **Show** switches a layer on and goes to it. **⋯** renames it, switches it off, downloads it as an MBTiles file, adds it to a Mission Pack, or deletes it. In a pack's panel, a layer's row goes to it; its **⋯** switches it off, saves a copy to your Library or downloads it. Map layers are not in the mission overlay export. Those switched on are printed on [strip charts](#strip-charts), over the base map.
 
 ![Two imported map layers in Layers, each with its opacity](images/44-map-layers.jpg)
 
@@ -356,6 +356,23 @@ The threats' positions go to the server once, to make the file, and nothing is k
 - **Layer name**: what ForeFlight lists it as, and the file's name.
 
 The map is drawn in pieces, so a phone draws as much detail as a computer, and only the pieces with something planned in them are drawn and sent. The file is then made on the server while the dialog shows how far it has got; keep the page open until it downloads (closing the dialog or the tab stops it). The download link works for 30 minutes. What is left out besides the LZ/PZ: the base map on your screen, the MGRS grid, popups, the LZ card's frame and other people's pointers in a Mission Pack. **Hide anything that should not go in first.** It is a picture: nothing in it can be selected or changed in ForeFlight, and its labels grow and shrink as ForeFlight zooms. What is drawn goes to the server once, to be made into the file (with the USGS map fetched there, if you chose it); the server deletes the file 30 minutes after making it, and everything else as soon as it has.
+
+### Strip charts
+
+**Export → Strip charts** in the top bar prints the routes on the map as **kneeboard strips**, without making a brief: each route cut into strips 5.5 by 21.5 cm, the direction of flight up the strip, three to a page, a route's strips together and the next route on a page of its own, each with the MGRS grid. They are cut exactly as the brief's strip charts are: a strip runs on along a leg until it is full, and a turn of more than 20° starts a new one.
+
+- **Routes**: every route shown on the map with two named points or more, all ticked. A hidden route is not offered; one with fewer than two named points is listed but cannot be ticked.
+- **Scale**: *1:50,000* (10.75 km of route a strip, to go with a 1:50,000 sheet), *1:100,000* (21.5 km, the default) or *1:250,000* (53.75 km).
+- **Base map**: *Topo* (USGS's topographic map), *Imagery* (USDA's NAIP; the topographic map outside the lower 48) or *Sectional* (the FAA's charts). Mapbox's maps are never printed: their terms do not allow it.
+- **Map layers over it**: the map layers you imported ([Map layers of your own](#map-layers-of-your-own)) that are **switched on in Layers** are listed and ticked, each at the opacity it has on the map, so a 1:50,000 sheet you have on the screen is on the strips too, over the base map. Untick one to leave it off. A layer that does not reach the strips is listed but cannot be ticked; to print one that is switched off, switch it on in Layers first. Each strip names the layers drawn on it in its corner.
+- **On the strips**: *Doghouses* and *Tick marks* start as **Route doghouses** and **Route ticks** are in Layers, and can be changed here for this print alone. A doghouse is the one the map draws (the point flown to, true course, time, km, airspeed), beside its leg on the right of the way flown, turned to the leg; a leg that runs over two strips has it on both. With doghouses on, the brief's short note on each leg (course, distance, time and altitude) is left off, since the doghouse says it. Tick marks are at the interval chosen in Layers, with their times on the left. A strip shows only its own piece of the route: where a later leg crosses its ground, that leg's doghouse and ticks are on the strip that draws it.
+- **Paper**: Letter or A4. **Name**: at the top of each page, and the file's name.
+
+The strips are printed by the server when you press **Download PDF** and nothing is kept there. The PDF needs the server's PDF printer; where it has none, the dialog says so. Print at 100% (no "fit to page") so the scale holds, then cut the strips out along their borders.
+
+![The Strip charts dialog, with a 1:50,000 sheet switched on](images/strip-export/dialog.jpg)
+
+![Three strips at 1:50,000 with doghouses and tick marks](images/strip-export/page-topo.jpg)
 
 ## 7. On a phone
 

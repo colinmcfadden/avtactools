@@ -87,4 +87,4 @@ jobs:
           tests/test_survey_measure.py tests/test_surveys.py tests/test_survey_books.py tests/test_survey_page.py tests/test_survey_revisions.py
           tests/test_survey_book_import.py tests/test_survey_import.py tests/test_survey_book_pdf.py tests/test_survey_obstacles.py tests/test_mask_rings.py tests/test_places.py
           tests/test_mission_overlay.py tests/test_threat_export.py tests/test_documents.py tests/test_map_layers.py tests/test_dockerfiles.py tests/test_geoid_grids.py
-          tests/test_charts.py tests/test_chart_jobs.py tests/test_chart_auto.py tests/test_chart_serve.py tests/test_brief_chart_figures.py tests/test_print_maps.py
+          tests/test_charts.py tests/test_chart_jobs.py tests/test_chart_auto.py tests/test_chart_serve.py tests/test_brief_chart_figures.py tests/test_print_maps.py tests/test_strip_export.py
