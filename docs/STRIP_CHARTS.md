@@ -622,6 +622,22 @@ was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strip
   each planned as it stands, with the open LZ/PZs (`lzCards`) and the visible threats on them. The brief's own output is unchanged, so
   `brief/compile.json` and Android's port need nothing. **1:25,000 and 1:50,000** are offered here (`EXPORT_STRIP_SCALES`), not in the
   brief. At the brief's 200 px/in, in the brief's colours.
+- **The route fills every strip** (the owner, the same day: "I want routes to take up the entirety of each chart. I don't like how it
+  ends at random places and starts on the new chart. It should take up the entire chart, and the next chart should show the next part
+  of the map, with slight overlap"). The brief's cut (`cutIntoStrips`) ends a strip at every turn of more than 20° and cuts a long leg
+  into equal parts, so a 0.7 km leg to the SP had a strip of its own, mostly empty map. The export's (`fillIntoStrips`, `stripChartsOf`'s
+  `fill`) instead:
+  - takes as much of the route as the strip holds, **through a turn of any size**, and starts the next strip where it ended;
+  - lets the route **turn back along the strip by up to its margin** (`fitsStrip`'s `back`), so a short last leg into a target stays on
+    the strip with the rest;
+  - **draws the route on into each strip's margins** (5% of its length at each end, as far along the route as the margin reaches), with
+    the checkpoints, ticks and doghouses there, so neighbouring strips overlap by a tenth of a strip and show the same route there;
+  - sets what a strip holds **in its middle** (a full one is as before; a route shorter than a strip has as much map at each end);
+  - has a **last strip reach back** along the route until it is full, unless what is left is no more than a margin, which the strip
+    before then draws. When little is left, the last strip overlaps the one before by more than a tenth.
+
+  Only where the route turns back on itself by more than a margin does a strip end short. The brief keeps its own cut, so
+  `brief/compile.json` and Android's port are unchanged; whether the brief should fill its strips too is the owner's to say.
 - **One, two or three a page** (the owner, the same day, after a first print: the brief's strips are "really skinny … you can't see other
   things around the route"; "if one or two on a page, they should be sized to fit", "more in line with a kneeboard size, like 4x6").
   The strips are cut to the size the page holds (`stripExport.js`'s `STRIP_LAYOUTS`, `brief/pages.py`'s, held together by

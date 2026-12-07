@@ -1097,9 +1097,10 @@ const axisOf = (local) => {
 /**
  * Whether a run of the route fits one strip: no longer than the strip less its margins, never more than `maxCross`
  * off the line from its start to its end (labels need the room either side), and never going back along it (the
- * direction of flight stays up the strip).
+ * direction of flight stays up the strip) by more than `back` metres: the brief's a metre, a filled strip's its margin, so a
+ * short last leg that turns back a little (into a target) stays on the strip with the rest, measured from the furthest reached.
  */
-const fitsStrip = (piece, dims) => {
+const fitsStrip = (piece, dims, back = 1) => {
   const origin = piece[0];
   const local = piece.map((p) => localOf(origin, p));
   const { ux, uy, chord } = axisOf(local);
@@ -1108,8 +1109,8 @@ const fitsStrip = (piece, dims) => {
   return local.every((q) => {
     const along = q.x * ux + q.y * uy;
     const cross = q.x * uy - q.y * ux;
-    const fits = Math.abs(cross) <= dims.maxCross && along >= before - 1 && along <= dims.usable;
-    before = along;
+    const fits = Math.abs(cross) <= dims.maxCross && along >= before - back && along <= dims.usable;
+    before = back > 1 ? Math.max(before, along) : along;
     return fits;
   });
 };
@@ -1187,6 +1188,84 @@ const cutIntoStrips = (path, dims, budget) => {
   return { pieces, more: false };
 };
 
+/** Each place of a path with its distance along it from the first, in metres (`d`). */
+const withDistances = (path) => {
+  let d = 0;
+  return path.map((p, k) => {
+    if (k > 0) d += metresBetween(path[k - 1], p);
+    return { ...p, d };
+  });
+};
+
+/** The place `d` metres along a path of withDistances, and the path between two such distances. */
+const placeAlong = (path, d) => {
+  const k = Math.max(1, path.findIndex((p) => p.d >= d));
+  const a = path[k - 1];
+  const b = path[Math.min(k, path.length - 1)];
+  const t = b.d > a.d ? Math.min(1, Math.max(0, (d - a.d) / (b.d - a.d))) : 0;
+  return { ...between(a, b, t), d };
+};
+const pathBetween = (path, from, to) => [placeAlong(path, from), ...path.filter((p) => p.d > from && p.d < to), placeAlong(path, to)];
+
+/**
+ * The route's path cut so the route fills every strip (the Export menu's strips; the owner, 2026-12-07: "routes to take up the
+ * entirety of each chart … the next chart should show the next part of the map, with slight overlap"). A strip takes as much of
+ * the path as it holds, through a turn of any size, and the next starts where it ended: their margins, drawn on both, are the
+ * overlap. Only where the path cannot be held at all (it turns back on itself) does a strip end short. A last piece shorter than a
+ * strip reaches back along the route until the strip is full (a little more overlap with the strip before), unless it is no more
+ * than a margin, which the strip before then draws. The brief cuts its own as cutIntoStrips does.
+ */
+const fillIntoStrips = (path, dims, budget) => {
+  const pieces = [];
+  let piece = [path[0]];
+  for (let i = 1; i < path.length; ) {
+    if (pieces.length >= budget) return { pieces, more: true };
+    const next = path[i];
+    if (fitsStrip([...piece, next], dims, dims.margin)) {
+      piece.push(next);
+      i += 1;
+      continue;
+    }
+    const from = piece[piece.length - 1];
+    let lo = 0;
+    let hi = 1;
+    for (let k = 0; k < 40; k += 1) {
+      const mid = (lo + hi) / 2;
+      if (fitsStrip([...piece, between(from, next, mid)], dims, dims.margin)) lo = mid;
+      else hi = mid;
+    }
+    if (lo * metresBetween(from, next) >= 1) piece.push(between(from, next, lo));
+    else if (piece.length === 1) {
+      // Nothing of the leg fits a strip of its own (never so: a metre always does), so it is taken whole rather than looped on.
+      piece.push(next);
+      i += 1;
+    }
+    pieces.push(piece);
+    piece = [piece[piece.length - 1]];
+  }
+  if (piece.length < 2) return { pieces, more: false };
+  const last = pieces[pieces.length - 1];
+  const length = (run) => run.slice(1).reduce((sum, p, k) => sum + metresBetween(run[k], p), 0);
+  if (!last) pieces.push(piece);
+  else if (length(piece) <= dims.margin) last.push(...piece.slice(1));
+  else {
+    // Reach back from the route's end as far as a strip still holds it: the furthest start, found by halving, that fits.
+    const measured = withDistances(path);
+    const end = measured[measured.length - 1].d;
+    const started = end - length(piece);
+    let lo = Math.max(0, end - dims.usable * 1.5);
+    let hi = started;
+    if (fitsStrip(pathBetween(measured, lo, end), dims, dims.margin)) hi = lo;
+    for (let k = 0; k < 40 && hi - lo > 1; k += 1) {
+      const mid = (lo + hi) / 2;
+      if (fitsStrip(pathBetween(measured, mid, end), dims, dims.margin)) hi = mid;
+      else lo = mid;
+    }
+    pieces.push(hi < started ? pathBetween(measured, hi, end) : piece);
+  }
+  return { pieces, more: false };
+};
+
 /** Distance along the route's own points to a place on it (`pos`), and back. */
 const distanceAlong = (points) => {
   const sums = [0];
@@ -1227,7 +1306,7 @@ const onStrip = (origin, ux, uy, dims, p) => {
  * on it. A route with fewer than two named points has none. The MGRS grid is added when the PDF is asked for
  * (stripGrid.js), so this stays exact. Numbers are rounded (places to 1e-7°, the course to 0.01°) so a port gives the same.
  */
-const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems, cm = STRIP_CM, max = MAX_STRIPS) => {
+const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems, { cm = STRIP_CM, max = MAX_STRIPS, fill = false } = {}) => {
   const dims = stripDims(scale, cm);
   const strips = [];
   flowRoutes.forEach((r) => {
@@ -1248,7 +1327,7 @@ const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems, cm = STR
     const flown = path.slice(1).reduce((sum, p, k) => sum + metresBetween(path[k], p), 0);
     if (flown < 1) return;
     const allowed = max - strips.length;
-    const { pieces, more } = cutIntoStrips(path, dims, allowed);
+    const { pieces, more } = (fill ? fillIntoStrips : cutIntoStrips)(path, dims, allowed);
     const along = distanceAlong(points);
     const made = [];
     pieces.forEach((piece) => {
@@ -1257,10 +1336,29 @@ const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems, cm = STR
       const local = piece.map((p) => localOf(origin, p));
       const { ux, uy } = axisOf(local);
       const course = Math.round((((Math.atan2(ux, uy) / RAD) % 360) + 360) % 360 * 100) / 100 % 360;
-      const centreAlong = dims.length / 2 - dims.margin;
+      // The brief's piece starts at the strip's foot, its margin below it. A filled strip's piece is set in its middle (from the least
+      // to the furthest it reaches up the strip), which for a full one is the same and for a short one (a whole route shorter than a
+      // strip, a turn back) leaves as much map at each end.
+      const reach = local.map((q) => q.x * ux + q.y * uy);
+      const centreAlong = fill ? (Math.min(...reach) + Math.max(...reach)) / 2 : dims.length / 2 - dims.margin;
       const centre = placeOf(origin, ux * centreAlong, uy * centreAlong);
       const first = piece[0].pos;
       const last = piece[piece.length - 1].pos;
+      // A filled strip draws the route on into its margins, as far along the route as each margin reaches, so the line runs to its
+      // edges and the overlap with the strip before and after shows the same route; what is on the route there is drawn on both.
+      const [drawnFrom, drawnTo] = fill
+        ? [
+          Math.max(path[0].pos, along.posAt(along.at(first) - dims.margin)),
+          Math.min(path[path.length - 1].pos, along.posAt(along.at(last) + dims.margin)),
+        ]
+        : [first, last];
+      const placeAt = (pos) => {
+        const i = Math.min(points.length - 2, Math.floor(pos));
+        return between(points[i], points[i + 1], pos - i);
+      };
+      const drawn = fill
+        ? [placeAt(drawnFrom), ...points.filter((p) => p.pos > drawnFrom && p.pos < drawnTo), placeAt(drawnTo)]
+        : piece;
       const legs = [];
       for (let k = 0; k + 1 < namedAt.length; k += 1) {
         const from = Math.max(first, namedAt[k].pos);
@@ -1289,9 +1387,9 @@ const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems, cm = STR
         centre: [round7(centre.lat), round7(centre.lon)],
         length: dims.length,
         width: dims.width,
-        path: piece.map((p) => [round7(p.lat), round7(p.lon)]),
+        path: drawn.map((p) => [round7(p.lat), round7(p.lon)]),
         points: namedAt
-          .filter((p) => p.pos >= first - 1e-9 && p.pos <= last + 1e-9)
+          .filter((p) => p.pos >= drawnFrom - 1e-9 && p.pos <= drawnTo + 1e-9)
           .map((p) => ({ name: pointName(p.name, "PT"), type: p.ptType ?? null, lat: p.lat, lon: p.lon })),
         legs,
         stops: flowStops
@@ -1341,7 +1439,7 @@ export const stripChartsOfRoutes = (routes, { scale = STRIP_SCALES[0], size, max
     });
   const shown = (Array.isArray(threats) ? threats : []).filter((t) => num(t?.lat) !== null && num(t?.lon) !== null);
   const most = Number.isInteger(max) && max > 0 && max <= MAX_STRIPS ? max : MAX_STRIPS;
-  return { strips: stripChartsOf(flowRoutes, flowStops, shown, scale, problems, printedSize(size), most), problems };
+  return { strips: stripChartsOf(flowRoutes, flowStops, shown, scale, problems, { cm: printedSize(size), max: most, fill: true }), problems };
 };
 
 /** A step's script as plain sentences, a write-in as a line: for the sandtable and anything that reads text. */
