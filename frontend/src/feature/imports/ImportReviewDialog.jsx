@@ -13,13 +13,18 @@ import "./imports.css";
  * sketched routes only); a flight plan or GPX, which opens as sketched routes, to any of the three; threats
  * to the open pack, or the Library as a set named for the file, or this tab where the account has no cloud
  * save; a map overlay to the Library or this session; a document (docs/DOCUMENTS.md §9.1) to the open pack or the Library (it is kept
- * on the server, so never just this session). A file that is not one of these says so and is left out.
+ * on the server, so never just this session), and so a map layer (docs/MAP_LAYERS.md §7), which the server makes into tiles. A PDF
+ * that can be read as a document or drawn as a map layer offers both. A file that is not one of these says so and is left out.
  */
 
-const ICONS = { lps: "mapPin", msnx: "route", ths: "diamond", routefile: "route", overlay: "image", document: "file" };
+const ICONS = { lps: "mapPin", msnx: "route", ths: "diamond", routefile: "route", overlay: "image", document: "file", maplayer: "layers" };
 
 // What the name typed in the review names, for the files that are named there.
-const NAME_WORDS = { lps: "points", ths: "threats", routefile: "routes", overlay: "overlay", document: "document" };
+const NAME_WORDS = { lps: "points", ths: "threats", routefile: "routes", overlay: "overlay", document: "document", maplayer: "map layer" };
+const READ_AS = [
+  { value: "document", label: "Document" },
+  { value: "maplayer", label: "Map layer" },
+];
 // A document keeps its name as typed (an OPORD's title); the planning items are named in capitals, as everywhere else.
 const keepsCase = (kind) => kind === "document";
 
@@ -52,11 +57,11 @@ const packRefusal = (kind, pack) => {
   return null;
 };
 
-const destinationsFor = (kind, pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false) => {
+const destinationsFor = (kind, pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false, mapLayersSaved = false) => {
   // An account that cannot save has one place for an overlay, which is said rather than offered.
   if (kind === "overlay" && !overlaysSaved && !pack) return null;
-  if (kind === "document") {
-    if (!pack || !documentsSaved) return null;
+  if (kind === "document" || kind === "maplayer") {
+    if (!pack || !(kind === "document" ? documentsSaved : mapLayersSaved)) return null;
     const refusal = packRefusal(kind, pack);
     return [{ value: "pack", label: pack.name, disabled: Boolean(refusal), title: refusal ?? undefined }, { value: "library", label: "Library" }];
   }
@@ -76,6 +81,11 @@ const destinationsFor = (kind, pack, threatsSaved = false, overlaysSaved = false
 // While a pack is open only its own things are shown (docs/MISSION_PACKS.md §5a): what goes to the
 // Library or stays in this session appears once the person switches back to the Library.
 const noteFor = (item, pack, threatsSaved, overlaysSaved) => {
+  if (item.kind === "maplayer") {
+    const made = " The server makes it into map tiles, which a large file can take some minutes to do; the Imports panel shows how it goes.";
+    if (item.destination === "pack" && pack) return { tone: "pack", text: `Everyone in ${pack.name} can draw it, from Layers.${made}` };
+    return { tone: "", text: `Kept in your Library and switched on in Layers once it is made.${made}` };
+  }
   if (item.kind === "document") {
     const converted = item.docType !== "pdf" ? " The server turns it into a PDF, which is what is kept and read; the original is not kept." : "";
     if (item.destination === "pack" && pack) return { tone: "pack", text: `Everyone in ${pack.name} (${pack.memberCount} ${pack.memberCount === 1 ? "member" : "members"}) can read it.${converted}` };
@@ -101,8 +111,8 @@ const noteFor = (item, pack, threatsSaved, overlaysSaved) => {
 
 export const defaultDestination = (kind, pack, threatsSaved = false, overlaysSaved = false) => {
   if (kind === "lps") return pack && !packRefusal(kind, pack) ? "pack" : "library";
-  // A document goes where it can (documentRules has already left out one that can go nowhere): the open pack, else the Library.
-  if (kind === "document") return pack && !packRefusal(kind, pack) ? "pack" : "library";
+  // A document or a map layer goes where it can (the rules have already left out one that can go nowhere): the open pack, else the Library.
+  if (kind === "document" || kind === "maplayer") return pack && !packRefusal(kind, pack) ? "pack" : "library";
   if (kind === "overlay") return overlaysSaved ? "library" : "session";
   if (kind === "routefile") return pack && !packRefusal(kind, pack) ? "pack" : "session";
   if (kind === "ths") {
@@ -117,19 +127,20 @@ export const defaultDestination = (kind, pack, threatsSaved = false, overlaysSav
  * review was open, as a review kept for a retry can be), goes where it would by default, and a document that then has nowhere to go
  * says so rather than be sent to be refused.
  */
-export const settleDestination = (item, { pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false }) => {
+export const settleDestination = (item, { pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false, mapLayersSaved = false }) => {
   if (!item.kind || item.destination !== "pack" || (pack && !packRefusal(item.kind, pack))) return item;
-  if (item.kind === "document" && !documentsSaved) {
+  if ((item.kind === "document" && !documentsSaved) || (item.kind === "maplayer" && !mapLayersSaved)) {
     const why = pack ? packRefusal(item.kind, pack) : "The pack is no longer open.";
-    return { ...item, kind: null, error: `${why} Cloud save is off for this account, so this document has nowhere to go.` };
+    const what = item.kind === "document" ? "document" : "map layer";
+    return { ...item, kind: null, error: `${why} Cloud save is off for this account, so this ${what} has nowhere to go.` };
   }
   return { ...item, destination: defaultDestination(item.kind, pack, threatsSaved, overlaysSaved) };
 };
 
-const ImportReviewDialog = ({ items: chosen, pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false, onCancel, onImport }) => {
+const ImportReviewDialog = ({ items: chosen, pack, threatsSaved = false, overlaysSaved = false, documentsSaved = false, mapLayersSaved = false, onCancel, onImport }) => {
   const [state, setItems] = useState(chosen);
   const [busy, setBusy] = useState(false);
-  const items = state.map((item) => settleDestination(item, { pack, threatsSaved, overlaysSaved, documentsSaved }));
+  const items = state.map((item) => settleDestination(item, { pack, threatsSaved, overlaysSaved, documentsSaved, mapLayersSaved }));
   const usable = items.filter((item) => item.kind);
   const update = (index, patch) => setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
 
@@ -195,6 +206,19 @@ const ImportReviewDialog = ({ items: chosen, pack, threatsSaved = false, overlay
                 <div className="imports__row-meta">{[item.summary, item.size].filter(Boolean).join(" · ")}</div>
                 {item.notes?.length > 0 && <div className="imports__note imports__note--warn">Left out: {item.notes.join(", ")}</div>}
                 {item.failure && <div className="imports__note imports__note--warn" role="alert">Not uploaded: {item.failure}</div>}
+                {item.choices?.length > 1 && (
+                  <div className="imports__read-as">
+                    <span className="imports__read-as-label">Read as</span>
+                    <Segmented
+                      label={`What ${item.file.name} is`}
+                      options={READ_AS.filter((option) => item.choices.includes(option.value))}
+                      value={item.kind}
+                      onChange={(kind) =>
+                        update(index, { kind, summary: item.summaries[kind], name: item.names[kind], destination: defaultDestination(kind, pack, threatsSaved, overlaysSaved) })
+                      }
+                    />
+                  </div>
+                )}
                 {NAME_WORDS[item.kind] && (
                   <input
                     className="ui-input imports__row-input"
@@ -206,10 +230,10 @@ const ImportReviewDialog = ({ items: chosen, pack, threatsSaved = false, overlay
                 )}
               </div>
               <div>
-                {destinationsFor(item.kind, pack, threatsSaved, overlaysSaved, documentsSaved) ? (
+                {destinationsFor(item.kind, pack, threatsSaved, overlaysSaved, documentsSaved, mapLayersSaved) ? (
                   <Segmented
                     label={`Where ${item.file.name} goes`}
-                    options={destinationsFor(item.kind, pack, threatsSaved, overlaysSaved, documentsSaved)}
+                    options={destinationsFor(item.kind, pack, threatsSaved, overlaysSaved, documentsSaved, mapLayersSaved)}
                     value={item.destination}
                     onChange={(destination) => update(index, { destination })}
                   />

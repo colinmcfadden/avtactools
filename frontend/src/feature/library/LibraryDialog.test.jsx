@@ -127,3 +127,27 @@ describe("the Library's documents", () => {
     expect(screen.getByText(/No documents yet\. Upload an OPORD or any other paper/)).toBeInTheDocument();
   });
 });
+
+describe("the Library's map layers", () => {
+  const topo = { id: 9, name: "ELLIJAY 1-50K", data: { tiles: { sha256: "a".repeat(64), source: "geotiff", minzoom: 5, maxzoom: 14, bytes: 104_000 } }, updated_at: "2026-12-06T19:15:00Z" };
+
+  it("keeps Show offered for a layer already on the map, so it goes to the layer", async () => {
+    const onOpen = vi.fn();
+    const onClose = vi.fn();
+    const maplayers = source({ entries: [topo], openIds: new Set([9]), openWords: "On the map", openLabel: "Show", reopens: true, onOpen, duplicable: false });
+    show({ maplayers }, { initialTab: "maplayers", onClose });
+    expect(screen.getByText("On the map")).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Show ELLIJAY 1-50K" });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await screen.findByRole("button", { name: "Show ELLIJAY 1-50K" });
+    expect(onOpen).toHaveBeenCalledWith(topo);
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("still holds Open back for anything else already open", () => {
+    const routes = source({ entries: [{ id: 7, name: "ROUTE ALPHA", kind: "sketch", updated_at: "2026-10-01T12:00:00Z" }], openIds: new Set([7]) });
+    show({ routes }, { initialTab: "routes" });
+    expect(screen.getByRole("button", { name: "Open ROUTE ALPHA" })).toBeDisabled();
+  });
+});

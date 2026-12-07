@@ -8,6 +8,7 @@ import { clockTime, shortDate, timeAgo } from "../../ui/time";
 import * as packApi from "../packApi";
 import { historyLines } from "../packHistory";
 import { documentDetail } from "../../documents/documentWords";
+import { layerDetail } from "../../mapLayers/mapLayers";
 import { changedSince } from "../usePackSeen";
 import "./packs.css";
 
@@ -18,13 +19,14 @@ import "./packs.css";
  * says so, and offers Update when the original has moved on.
  */
 
-const KIND_ICON = { lz: "hexagon", route: "route", pointset: "mapPin", threatset: "diamond", document: "file" };
+const KIND_ICON = { lz: "hexagon", route: "route", pointset: "mapPin", threatset: "diamond", document: "file", maplayer: "layers" };
 const GROUPS = [
   { kind: "lz", label: "LZ/PZ" },
   { kind: "route", label: "Routes" },
   { kind: "pointset", label: "Point sets" },
   { kind: "threatset", label: "Threats" },
   { kind: "document", label: "Documents" },
+  { kind: "maplayer", label: "Map layers" },
 ];
 const ROLE_WORDS = { owner: "the owner", editor: "an editor", viewer: "a viewer" };
 
@@ -56,6 +58,7 @@ export const itemDetail = (item) => {
     return `${n.toLocaleString("en-US")} ${n === 1 ? "threat" : "threats"}`;
   }
   if (item.kind === "document") return documentDetail(item.data) || null;
+  if (item.kind === "maplayer") return layerDetail(item.data) || null;
   return null;
 };
 
@@ -63,11 +66,13 @@ const ItemRow = ({ item, isOpen, isNew, editing, readOnly, canEdit, onOpen, acti
   const who = item.updated_by ?? item.created_by;
   const detail = itemDetail(item);
   const original = item.source?.original;
-  // A document is read, never edited (docs/DOCUMENTS.md §7): Open reads it, and an editor may give it a new version.
+  // A document is read, never edited (docs/DOCUMENTS.md §7): Open reads it, and an editor may give it a new version. A map layer
+  // (docs/MAP_LAYERS.md §7) is drawn: Open switches it on and goes to it, and Close here switches it off in this browser.
   const document = item.kind === "document";
+  const layer = item.kind === "maplayer";
   return (
     <div className={`packs-item${isOpen ? " packs-item--open" : ""}`}>
-      <button type="button" className="packs-item__hit" onClick={() => onOpen(item)} aria-label={`${isOpen ? "Go to" : document ? "Read" : "Open"} ${item.name}`}>
+      <button type="button" className="packs-item__hit" onClick={() => onOpen(item)} aria-label={`${isOpen ? "Go to" : document ? "Read" : layer ? "Show" : "Open"} ${item.name}`}>
         <span className="packs-item__icon" aria-hidden="true"><Icon name={KIND_ICON[item.kind] ?? "file"} size={16} /></span>
         <span className="packs-item__main">
           <span className="packs-item__name">
@@ -96,10 +101,17 @@ const ItemRow = ({ item, isOpen, isNew, editing, readOnly, canEdit, onOpen, acti
       <MoreMenu
         label={`More actions for ${item.name}`}
         items={[
-          { icon: isOpen ? "x" : "eye", title: isOpen ? "Close here" : "Open", text: isOpen ? "It stays in the pack" : undefined, onSelect: () => (isOpen ? actions.close(item) : onOpen(item)), hidden: item.kind === "lz" && isOpen },
+          {
+            icon: isOpen ? (layer ? "eyeOff" : "x") : "eye",
+            title: isOpen ? (layer ? "Switch off" : "Close here") : layer ? "Show on the map" : "Open",
+            text: isOpen ? (layer ? "In this browser; it stays in the pack" : "It stays in the pack") : undefined,
+            onSelect: () => (isOpen ? actions.close(item) : onOpen(item)),
+            hidden: item.kind === "lz" && isOpen,
+          },
           { icon: "pencil", title: "Rename", onSelect: () => actions.rename(item), hidden: readOnly || !canEdit },
           { icon: "upload", title: "New version…", onSelect: () => actions.newVersion?.(item), hidden: !document || readOnly || !canEdit || !actions.newVersion, disabled: item.pendingCreate },
           { icon: "download", title: "Download PDF", onSelect: () => actions.download?.(item), hidden: !document || !actions.download, disabled: item.pendingCreate },
+          { icon: "download", title: "Download MBTiles", onSelect: () => actions.downloadLayer?.(item), hidden: !layer || !actions.downloadLayer },
           { icon: "copy", title: "Save a copy to Library…", onSelect: () => actions.saveCopy(item), disabled: item.pendingCreate },
           { icon: "refresh", title: "Update from original…", onSelect: () => actions.updateFromOriginal(item), hidden: original !== "changed" || readOnly || !canEdit },
           { divider: true, hidden: readOnly || !canEdit },

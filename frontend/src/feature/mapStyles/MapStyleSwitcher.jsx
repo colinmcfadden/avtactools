@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { MAP_STYLES, getMapStyle, previewTileUrl } from "./mapStyles";
 import { VFR_STYLE_ID, chartPreviewUrl } from "../vfrCharts/vfrCharts";
 import { DEFAULT_TICK_INTERVAL, intervalText, TICK_INTERVALS } from "../routeTicks/routeTicks";
+import MapLayerSwitches from "../mapLayers/MapLayerSwitches";
 import "./MapStyleSwitcher.css";
 
 /**
@@ -13,7 +14,7 @@ import "./MapStyleSwitcher.css";
  * grid goes over any base map, and while it is on the collapsed button says so,
  * so lines on the map are never a mystery. Then the route doghouses' switch (when setShowRouteDoghouses is given), the
  * route ticks' switch and, while they are on, their interval (when setShowRouteTicks is given), and under that, a switch
- * for each map overlay open.
+ * for each map overlay open, and last the imported map layers (`mapLayers`, feature/mapLayers), each with its opacity.
  */
 const MapStyleSwitcher = ({
   mapStyle,
@@ -29,6 +30,7 @@ const MapStyleSwitcher = ({
   vfrCharts,
   overlays = [],
   onToggleOverlay,
+  mapLayers,
 }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
@@ -169,6 +171,7 @@ const MapStyleSwitcher = ({
               ))}
             </div>
           )}
+          <MapLayerSwitches mapLayers={mapLayers} />
         </div>
       )}
     </div>

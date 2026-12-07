@@ -664,8 +664,9 @@ export const usePackWorkspace = ({
     let saved = 0;
     for (const version of versions) {
       try {
-        // A document is the server's to copy (a client never sends one's content, docs/DOCUMENTS.md §7): the pack's copy under the name kept.
-        if (version.kind === "document") await packApi.saveItemToLibrary(open, version.uuid, myEditsName(version.name));
+        // A document or a map layer is the server's to copy (a client never sends one's content, docs/DOCUMENTS.md §7,
+        // docs/MAP_LAYERS.md §6.5): the pack's copy under the name kept.
+        if (version.kind === "document" || version.kind === "maplayer") await packApi.saveItemToLibrary(open, version.uuid, myEditsName(version.name));
         else await saveVersionToLibrary({ kind: version.kind, name: myEditsName(version.name), data: version.data });
         saved += 1;
       } catch {
@@ -764,6 +765,7 @@ export const usePackWorkspace = ({
           pointset: library.savedPointSets ?? [],
           threatset: library.savedThreatSets,
           document: library.savedDocuments,
+          maplayer: library.savedMapLayers,
         }}
         onCancel={close}
         onAdd={async (chosen) => {
@@ -1111,6 +1113,8 @@ export const usePackWorkspace = ({
     open,
     copyIn,
     uploadDocument,
+    // Asks the open pack for what is new: an item the server made (a map layer's upload, made after the request that started it).
+    refresh: () => live.refresh?.(),
     parkedUnsaved,
     meta,
     status: liveStatus,

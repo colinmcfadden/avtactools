@@ -14,7 +14,7 @@ except ImportError:
 from database_url import database_uri, is_postgres
 from db_app import engine_options as db_engine_options
 from models import (
-    AccountToken, AircraftProfile, DataJob, LoginEvent, LzSurveyRevision, SavedBrief, SavedDocument, SavedLZ, SavedPointSet, SavedRoute,
+    AccountToken, AircraftProfile, DataJob, LoginEvent, LzSurveyRevision, SavedBrief, SavedDocument, SavedLZ, SavedMapLayer, SavedPointSet, SavedRoute,
     SavedThreatSet, SurveyBook, User,
     db,
 )
@@ -48,6 +48,9 @@ from routes.overlay_routes import overlay_bp
 from routes.threat_set_routes import threat_set_bp
 from routes.document_routes import documents_bp
 from documents import files as document_files
+from routes.map_layer_routes import map_layers_bp, complete as complete_map_layer
+from maplayers import files as map_layer_files
+from maplayers import jobs as map_layer_jobs
 from routes.threat_routes import threat_bp
 from routes.route_share_routes import route_share_bp
 from routes.overlay_image_routes import overlay_image_bp
@@ -140,6 +143,7 @@ app.register_blueprint(point_sets_bp)
 app.register_blueprint(overlay_bp)
 app.register_blueprint(threat_set_bp)
 app.register_blueprint(documents_bp)
+app.register_blueprint(map_layers_bp)
 app.register_blueprint(threat_bp)
 app.register_blueprint(route_share_bp)
 app.register_blueprint(overlay_image_bp)
@@ -167,6 +171,9 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     places_refresh.start()
     # Documents' files that nothing names any more (a crash between a write and its commit), once a day; a no-op without DOCUMENTS_DIR.
     document_files.start_sweeping(app)
+    # Imported map layers (docs/MAP_LAYERS.md): uploads a restart left are converted, and files nothing names are swept daily.
+    map_layer_jobs.start(app, complete_map_layer)
+    map_layer_files.start_sweeping(app)
     # Say at startup what the 3D view will lack, rather than leave it to be
     # found later as a "can't build" panel, or as terrain sitting 30 m off the
     # point cloud. Both have happened after a restart lost its settings.
@@ -182,6 +189,9 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     if is_production(os.environ) and not os.environ.get("DOCUMENTS_DIR"):
         app.logger.warning("Documents: DOCUMENTS_DIR is not set, so documents are kept in a temporary directory and lost on "
                            "redeploy. Point it at a persistent mount (docs/DOCUMENTS.md §5.1).")
+    if is_production(os.environ) and not os.environ.get("MAP_LAYERS_DIR"):
+        app.logger.warning("Map layers: MAP_LAYERS_DIR is not set, so imported map layers are kept in a temporary directory and "
+                           "lost on redeploy. Point it at a persistent mount (docs/MAP_LAYERS.md §5).")
 
 @app.route('/')
 def health_check():
@@ -269,7 +279,7 @@ with app.app_context():
     # Saved records (and a user's own aircraft profiles) gained the sync columns (client_uuid, revision, deleted_at,
     # change_seq, last_idem_key). The unique index that stops a retried create
     # duplicating has to be added by hand: create_all never alters an existing table.
-    for _model in (SavedLZ, SavedRoute, SavedPointSet, SavedBrief, SavedThreatSet, SavedDocument, AircraftProfile):
+    for _model in (SavedLZ, SavedRoute, SavedPointSet, SavedBrief, SavedThreatSet, SavedDocument, SavedMapLayer, AircraftProfile):
         sync_table_columns(db, _model)
         if not ensure_unique_index(
             db, _model, ('user_id', 'client_uuid'), f'ux_{_model.__tablename__}_user_client_uuid'

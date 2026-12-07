@@ -10,7 +10,7 @@ import "./packs.css";
  * a pack, choosing several Library items to add to the open pack, and the banner a finished pack shows.
  */
 
-const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document" };
+const KIND_WORDS = { lz: "LZ/PZ", route: "route set", pointset: "point set", threatset: "threat set", document: "document", maplayer: "map layer" };
 
 // Everyone who can open the pack, the team it is shared with included, as the switcher counts them.
 const people = (p) => {
@@ -90,6 +90,7 @@ const TABS = [
   { key: "pointset", label: "Local points" },
   { key: "threatset", label: "Threats" },
   { key: "document", label: "Documents" },
+  { key: "maplayer", label: "Map layers" },
 ];
 
 /**

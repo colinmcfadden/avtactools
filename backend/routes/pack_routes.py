@@ -11,7 +11,7 @@ import copy
 import json
 import re
 import uuid as uuid_lib
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
@@ -28,9 +28,11 @@ from email_service import send_pack_added_email, send_pack_invite_email
 from entitlements import account_active, has_feature, require_feature
 from documents import core as document_core
 from documents import files as document_files
+from maplayers import core as layer_core
+from maplayers import files as layer_files
 from models import (
     MissionPack, MissionPackEvent, MissionPackInvite, MissionPackItem, MissionPackMember,
-    SavedBrief, SavedDocument, SavedLZ, SavedPointSet, SavedRoute, SavedThreatSet, User, db,
+    SavedBrief, SavedDocument, SavedLZ, SavedMapLayer, SavedPointSet, SavedRoute, SavedThreatSet, User, db,
 )
 from routes import document_routes
 from routes.auth import _normalize_email, _valid_email
@@ -39,9 +41,28 @@ pack_bp = Blueprint('packs', __name__)
 
 _CLIENT_OP_ID = re.compile(r'^[\x21-\x7e]{1,64}\Z')       # printable ASCII, as an Idempotency-Key
 _CONTROL = re.compile(r'[\x00-\x1f\x7f]')
-_KIND_WORDS = {'lz': 'LZ', 'route': 'routes', 'pointset': 'points', 'brief': 'brief', 'threatset': 'threats', 'document': 'document'}
-# What a client may do to a document: rename and remove it. The server makes one and gives it a new version (docs/DOCUMENTS.md §7).
+_KIND_WORDS = {'lz': 'LZ', 'route': 'routes', 'pointset': 'points', 'brief': 'brief', 'threatset': 'threats', 'document': 'document',
+               'maplayer': 'map layer'}
+# What a client may do to a document or a map layer: rename and remove it. The server makes one (a document's new version too: docs/
+# DOCUMENTS.md §7, docs/MAP_LAYERS.md §6.5), from a file it checked.
 _DOCUMENT_CLIENT_OPS = ('item.rename', 'item.delete')
+_SERVER_MADE = ('document', 'maplayer')
+
+
+def _files_of(kind, data):
+    """The files an item of ``kind`` names in the store of its own: a document's or a map layer's."""
+    if kind == 'document':
+        return document_core.hashes_of(data)
+    if kind == 'maplayer':
+        return layer_core.hashes_of(data)
+    return set()
+
+
+@contextmanager
+def _held():
+    """Both stores' locks, for what copies or names files of either (always in this order: nothing takes them the other way)."""
+    with document_files.held(), layer_files.held():
+        yield
 
 
 # -- Helpers --------------------------------------------------------------------
@@ -339,6 +360,7 @@ def delete_pack(pack_uuid):
         return refused
     # A tombstone, so a device that asks learns it was deleted; everything in it is gone, its documents' files once nothing names them.
     document_hashes = document_files.pack_hashes(pack.id)
+    layer_hashes = layer_files.pack_hashes(pack.id)
     for model in packs.PACK_CONTENT:
         model.query.filter_by(pack_id=pack.id).delete(synchronize_session=False)
     notify.withdraw(pack_uuid=pack.uuid)
@@ -347,6 +369,7 @@ def delete_pack(pack_uuid):
     packs.announce_deleted(pack.uuid)
     db.session.commit()
     document_files.release(document_hashes)
+    layer_files.release(layer_hashes)
     return _reply({'status': 'deleted'})
 
 
@@ -407,7 +430,7 @@ def duplicate_pack(pack_uuid):
 
     # The items are read and the copy committed under the documents' files lock: an item removed meanwhile, or the pack deleted,
     # releases its files only once the copy names them, so they stay (docs/DOCUMENTS.md §5.3).
-    with document_files.held():
+    with _held():
         pack = _new_pack(me, name, source.description or '')
         who = packs.actor_name(me)
         items = (MissionPackItem.query.filter_by(pack_id=source.id, deleted_at=None)
@@ -505,8 +528,8 @@ def apply_ops(pack_uuid):
         reason = pack_ops.validate(op)
         if reason:
             return malformed(reason)
-        if op['type'] == 'item.create' and op['kind'] == 'document':
-            return malformed('bad_kind')               # the server makes a document, from a file it checked
+        if op['type'] == 'item.create' and op['kind'] in _SERVER_MADE:
+            return malformed('bad_kind')               # the server makes a document or a map layer, from a file it checked
         if 'summary' in op and not isinstance(op['summary'], str):
             return malformed('bad_summary')
 
@@ -527,7 +550,7 @@ def apply_ops(pack_uuid):
     # A document's content is the files the server checked: a client renames and removes one, never edits what it names.
     for index, op in enumerate(ops):
         row = rows.get(op['item'])
-        if row is not None and row.kind == 'document' and op['type'] not in _DOCUMENT_CLIENT_OPS:
+        if row is not None and row.kind in _SERVER_MADE and op['type'] not in _DOCUMENT_CLIENT_OPS:
             return _error(f'Operation {index} is malformed (bad_kind).', 400, 'invalid_op', index=index, reason='bad_kind')
     if (role not in packs.EDIT_ROLES or pack.status == 'finished') and \
             not _only_briefs(ops, {u: r.kind for u, r in rows.items()}):
@@ -538,7 +561,7 @@ def apply_ops(pack_uuid):
              for u, r in rows.items()}
 
     results, created, applied = [], [], {}
-    released = set()                                       # the files of documents this batch removes
+    released, layers_released = set(), set()               # the files of documents and of map layers this batch removes
     for op in ops:
         if op['client_op_id'] in done:
             results.append(_result(done[op['client_op_id']]))
@@ -549,6 +572,8 @@ def apply_ops(pack_uuid):
         status, reason = pack_ops.apply(state, payload)
         if status == pack_ops.APPLIED and op['type'] == 'item.delete' and state[op['item']]['kind'] == 'document':
             released |= document_core.hashes_of(data_before)
+        if status == pack_ops.APPLIED and op['type'] == 'item.delete' and state[op['item']]['kind'] == 'maplayer':
+            layers_released |= layer_core.hashes_of(data_before)
         summary = packs.clean_summary(op.get('summary')) or _default_summary(me, op, name_before)
         event = packs.append(pack, me, payload, summary, item_uuid=op['item'],
                              client_op_id=op['client_op_id'], status=status, reason=reason)
@@ -579,6 +604,7 @@ def apply_ops(pack_uuid):
             row.deleted_at = packs.now()
     db.session.commit()
     document_files.release(released)
+    layer_files.release(layers_released)
 
     has_more = False
     if base_seq is not None:
@@ -651,7 +677,7 @@ def mark_pack_seen(pack_uuid):
 # -- Items ----------------------------------------------------------------------
 
 def _library_record(kind, user_id, source):
-    model = packs.LIBRARY_MODELS[kind]
+    model = packs.SOURCE_MODELS[kind]
     query = model.query.filter_by(user_id=user_id, deleted_at=None)
     if isinstance(source.get('id'), int) and not isinstance(source.get('id'), bool):
         return query.filter_by(id=source['id']).first()
@@ -692,6 +718,8 @@ def _library_data(kind, record):
         return record.threat_data
     if kind == 'document':
         return record.doc_data
+    if kind == 'maplayer':
+        return record.layer_data
     return record.points_data
 
 
@@ -713,9 +741,10 @@ def copy_in(pack_uuid):
     body = _body()
     source = body.get('source') if isinstance(body.get('source'), dict) else {}
     kind = source.get('kind')
-    if kind not in packs.LIBRARY_MODELS:
-        return _error('source.kind must be lz, route, pointset, threatset or document.', 400, 'invalid_source')
-    if (kind == 'threatset' and not has_feature(me, 'threats')) or (kind == 'document' and not has_feature(me, 'documents')):
+    if kind not in packs.SOURCE_MODELS:
+        return _error('source.kind must be lz, route, pointset, threatset, document or maplayer.', 400, 'invalid_source')
+    if (kind == 'threatset' and not has_feature(me, 'threats')) or (kind == 'document' and not has_feature(me, 'documents')) \
+            or (kind == 'maplayer' and not has_feature(me, 'map_layers')):
         return _error("This feature isn't enabled for your account.", 403, 'feature_disabled')
     item_uuid = body.get('item') if body.get('item') is not None else str(uuid_lib.uuid4())
     if not isinstance(item_uuid, str) or pack_ops.validate({'type': 'item.delete', 'item': item_uuid}):
@@ -728,17 +757,20 @@ def copy_in(pack_uuid):
         return refused
     # A document's files are named by the new item: the record is read, and the item committed, under the files lock, so the
     # record deleted meanwhile is either seen as gone here or releases its files only once the item names them.
-    with document_files.held() if kind == 'document' else nullcontext():
+    with document_files.held() if kind == 'document' else layer_files.held() if kind == 'maplayer' else nullcontext():
         return _copy_in(pack, me, kind, source, item_uuid, body)
 
 
-def _files_present(data):
-    """Whether every file a document's data names is on this server's disk."""
+def _files_present(data, kind='document'):
+    """Whether every file a document's (or a map layer's) data names is on this server's disk."""
+    if kind == 'maplayer':
+        return all(layer_files.path_of(digest) for digest in layer_core.hashes_of(data))
     return all(document_files.path_of(digest) for digest in document_core.hashes_of(data))
 
 
-def _file_missing(status=409):
-    return _error("That document's file is not on this server.", status, 'file_missing')
+def _file_missing(status=409, kind='document'):
+    what = 'map layer' if kind == 'maplayer' else 'document'
+    return _error(f"That {what}'s file is not on this server.", status, 'file_missing')
 
 
 def _copy_in(pack, me, kind, source, item_uuid, body):
@@ -749,12 +781,12 @@ def _copy_in(pack, me, kind, source, item_uuid, body):
         return _error('Imported AMPS missions cannot go in a pack yet; sketched routes can.', 400, 'mission_not_supported')
     data = _library_data(kind, record)
     if (kind == 'pointset') != isinstance(data, list) or not isinstance(data, (dict, list)) or \
-            (kind == 'document' and not document_core.hashes_of(data)):
+            (kind in _SERVER_MADE and not _files_of(kind, data)):
         return _error('That record cannot be read.', 400, 'unreadable_source')
     if _too_large(data):
         return _error('That is larger than 5 MB.', 413, 'item_too_large')
-    if kind == 'document' and not _files_present(data):
-        return _file_missing()
+    if kind in _SERVER_MADE and not _files_present(data, kind):
+        return _file_missing(kind=kind)
     if record.client_uuid is None:
         # Saved before sync: the item finds its original again by this name, and without one it would
         # match whichever of the person's unnamed records came first.
@@ -773,6 +805,10 @@ def _copy_in(pack, me, kind, source, item_uuid, body):
         return _error('The pack already has an item with that id.', 409, 'item_exists')
     if kind == 'document':
         refused = _pack_has_room(pack, document_core.pdf_bytes_of(data))
+        if refused:
+            return refused
+    if kind == 'maplayer':
+        refused = _pack_has_room_for_layer(pack, layer_core.bytes_of(data))
         if refused:
             return refused
 
@@ -821,7 +857,7 @@ def update_from_original(pack_uuid, item_uuid):
     if refused:
         return refused
     # Under the documents' files lock, as a copy in is: the original deleted meanwhile releases its files only once the copy names them.
-    with document_files.held():
+    with _held():
         return _update_from_original(pack, me, item_uuid)
 
 
@@ -841,7 +877,7 @@ def _update_from_original(pack, me, item_uuid):
         # Copied before copying named the record: which of their records it was is not known.
         return _error('This copy does not say which record in your library it came from, so it cannot be updated '
                       'from it. Copy the original in again instead.', 409, 'original_unknown')
-    model = packs.LIBRARY_MODELS[item.source_kind]
+    model = packs.SOURCE_MODELS[item.source_kind]
     original = model.query.filter_by(user_id=me.id, client_uuid=item.source_uuid, deleted_at=None).first()
     if original is None:
         return _error('The original is no longer in your library.', 409, 'original_gone')
@@ -856,7 +892,13 @@ def _update_from_original(pack, me, item_uuid):
         refused = _pack_has_room(pack, document_core.pdf_bytes_of(data), replacing=item.data)
         if refused:
             return refused
-    released = document_core.hashes_of(item.data) if item.kind == 'document' else set()
+    if item.kind == 'maplayer':
+        if not _files_present(data, 'maplayer'):
+            return _file_missing(kind='maplayer')
+        refused = _pack_has_room_for_layer(pack, layer_core.bytes_of(data), replacing=item.data)
+        if refused:
+            return refused
+    released = _files_of(item.kind, item.data)
 
     payload = {'type': 'item.replace', 'item': item.uuid, 'data': copy.deepcopy(data), 'source_revision': original.revision}
     state = {item.uuid: {'kind': item.kind, 'name': item.name, 'data': item.data, 'deleted': False}}
@@ -874,7 +916,7 @@ def _update_from_original(pack, me, item_uuid):
     item.updated_at = packs.now()
     item.source_revision = original.revision
     db.session.commit()
-    document_files.release(released - document_core.hashes_of(item.data))
+    (layer_files if item.kind == 'maplayer' else document_files).release(released - _files_of(item.kind, item.data))
     return _item_reply(pack, item, event, me.id, 200)
 
 
@@ -896,11 +938,11 @@ def save_to_library(pack_uuid, item_uuid):
     name = body['name'] if 'name' in body else item.name
     if pack_ops.validate({'type': 'item.rename', 'item': 'x', 'name': name}):
         return _error('The name must be 1 to 100 characters.', 400, 'invalid_name')
-    if item.kind != 'document':
+    if item.kind not in _SERVER_MADE:
         return _save_to_library(me, item, name)
-    # A document's files are named by the new record: the item is read again, and the record committed, under the files lock, so
-    # the item removed meanwhile is seen as gone here or releases its files only once the record names them.
-    with document_files.held():
+    # A document's (or a map layer's) files are named by the new record: the item is read again, and the record committed, under
+    # the files lock, so the item removed meanwhile is seen as gone here or releases its files only once the record names them.
+    with document_files.held() if item.kind == 'document' else layer_files.held():
         item = _live_item(pack, item_uuid, fresh=True)
         if item is None:
             return _error('Not found', 404, 'item_not_found')
@@ -914,6 +956,8 @@ def _save_to_library(me, item, name):
     if item.kind == 'threatset' and not has_feature(me, 'threats'):
         return _error("This feature isn't enabled for your account.", 403, 'feature_disabled')
     if item.kind == 'document' and not has_feature(me, 'documents'):
+        return _error("This feature isn't enabled for your account.", 403, 'feature_disabled')
+    if item.kind == 'maplayer' and not has_feature(me, 'map_layers'):
         return _error("This feature isn't enabled for your account.", 403, 'feature_disabled')
     if item.kind == 'lz':
         record = SavedLZ(user_id=me.id, name=name, lz_data=data)
@@ -942,6 +986,20 @@ def _save_to_library(me, item, name):
                                text_sha256=text['sha256'] if text else None, page_count=pdf.get('pages') or 0,
                                pdf_bytes=document_core.pdf_bytes_of(data),
                                source_type=source.get('type') if source.get('type') in document_core.KINDS else None)
+    elif item.kind == 'maplayer':
+        try:
+            data = {**data, 'tiles': layer_core.check_tiles(data.get('tiles'))}
+        except ValueError:
+            return _error('That map layer cannot be read.', 400, 'unreadable_source')
+        if not _files_present(data, 'maplayer'):
+            return _error('That map layer cannot be read.', 400, 'unreadable_source')
+        from routes import map_layer_routes
+
+        refused = map_layer_routes.library_refusal(me.id, layer_core.bytes_of(data))
+        if refused:
+            return _error(str(refused), refused.status, refused.code)
+        # The same file, named again: a copy costs no bytes, and keeps it while either is live.
+        record = map_layer_routes.new_record(me.id, name, data)
     else:
         return _error('That item cannot be saved to a library.', 400, 'unreadable_source')
     record.client_uuid = sync.new_client_uuid()
@@ -987,6 +1045,97 @@ def _same_upload(existing, me):
     """A pack upload asked again after its answer was lost: the item it made, by the same person, still there."""
     return existing.deleted_at is None and existing.kind == 'document' and existing.created_by == me.id \
         and existing.source_kind is None
+
+
+# -- Map layers (docs/MAP_LAYERS.md §6.5) ------------------------------------------------
+
+def _pack_layers(pack):
+    """``(count, bytes)`` of a pack's live map layers."""
+    rows = (MissionPackItem.query.filter_by(pack_id=pack.id, kind='maplayer', deleted_at=None)
+            .with_entities(MissionPackItem.data).all())
+    return len(rows), sum(layer_core.bytes_of(data) for (data,) in rows)
+
+
+def _layer_room_error(pack, adding_bytes, replacing=None):
+    count, used = _pack_layers(pack)
+    if replacing is not None:
+        count -= 1
+        used -= layer_core.bytes_of(replacing)
+    if count + 1 > layer_core.PACK_MAX_LAYERS or used + adding_bytes > layer_core.PACK_MAX_BYTES:
+        return layer_core.MapLayerError(f'This pack has no room for this map layer ({layer_core.PACK_MAX_LAYERS} layers or 5 GB): '
+                                        'remove one first.', 'pack_full', 413)
+    return None
+
+
+def _pack_has_room_for_layer(pack, adding_bytes, replacing=None):
+    """The refusal for a map layer that would take the pack past its limits, or None."""
+    error = _layer_room_error(pack, adding_bytes, replacing)
+    return _error(str(error), error.status, error.code) if error else None
+
+
+def _same_layer_upload(existing, user_id):
+    return existing.deleted_at is None and existing.kind == 'maplayer' and existing.created_by == user_id \
+        and existing.source_kind is None
+
+
+def map_layer_upload_target(me, pack_uuid, item_uuid, size):
+    """For an upload into a pack (``routes/map_layer_routes``): ``(target, None)`` or ``(None, refusal)``. A target with ``done``
+    is an upload asked again after the item it made is in the pack."""
+    if not has_feature(me, 'mission_packs'):
+        return None, _error("This feature isn't enabled for your account.", 403, 'feature_disabled')
+    if not isinstance(pack_uuid, str):
+        return None, _error('Not found', 404, 'pack_not_found')
+    if not isinstance(item_uuid, str) or pack_ops.validate({'type': 'item.delete', 'item': item_uuid}):
+        return None, _error('item must be an id of letters, digits and _ . : -, 64 at most.', 400, 'invalid_item')
+    pack, _role, refused = _load(pack_uuid, me.id, need='edit')
+    if refused:
+        return None, refused
+    existing = MissionPackItem.query.filter_by(pack_id=pack.id, uuid=item_uuid).first()
+    if existing is not None:
+        if _same_layer_upload(existing, me.id):
+            return {'done': {'kind': 'pack', 'pack': pack.uuid, 'item': item_uuid}}, None
+        return None, _error('The pack already has an item with that id.', 409, 'item_exists')
+    if pack.status == 'finished':
+        return None, _finished(pack)
+    refused = _pack_has_room_for_layer(pack, 0)
+    if refused:
+        return None, refused
+    return {'kind': 'pack', 'pack': pack.uuid, 'item': item_uuid}, None
+
+
+def complete_map_layer(upload, data, out_path):
+    """Keep what a job made as the pack's item: the uploader still an editor, the pack still there and not finished, with room. The
+    file is moved into the store and the item committed under the store's lock. Refusals are ``MapLayerError``s, in words."""
+    target = upload['target']
+    me = db.session.get(User, upload['user_id'])
+    pack = packs.live_pack(target['pack'])
+    gone = layer_core.MapLayerError('The pack was deleted, or you are no longer in it, while the map layer was made: nothing was '
+                                    'added.', 'pack_gone', 409)
+    if me is None or pack is None:
+        raise gone
+    with layer_files.held():
+        role = packs.role_of(pack, me.id) if packs.lock(pack) is not None else None
+        if role is None:
+            raise gone
+        if role not in packs.EDIT_ROLES:
+            raise layer_core.MapLayerError('You can no longer change this pack, so the map layer was not added.', 'pack_read_only', 403)
+        if pack.status == 'finished':
+            raise layer_core.MapLayerError('The pack was finished while the map layer was made: nothing was added.',
+                                           'pack_finished', 423)
+        existing = MissionPackItem.query.filter_by(pack_id=pack.id, uuid=target['item']).first()
+        if existing is not None:
+            if _same_layer_upload(existing, me.id):
+                db.session.commit()
+                return {'kind': 'pack', 'pack': pack.uuid, 'item': existing.uuid}
+            raise layer_core.MapLayerError('The pack already has an item with that id.', 'item_exists', 409)
+        error = _layer_room_error(pack, layer_core.bytes_of(data))
+        if error:
+            raise error
+        layer_files.keep(out_path, data['tiles']['sha256'])
+        name = upload['name']
+        _add_item(pack, me, target['item'], 'maplayer', name, data, f'{packs.actor_name(me)} added the map layer "{name}".')
+        db.session.commit()
+    return {'kind': 'pack', 'pack': pack.uuid, 'item': target['item']}
 
 
 @pack_bp.route('/api/packs/<pack_uuid>/documents', methods=['POST'])
