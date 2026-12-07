@@ -596,7 +596,7 @@ PT = 200 / 72                    # pixels to a printed point
 # Printed sizes, in points, of a strip's words: read on a kneeboard, so none under 6.
 GRID_PT, LEG_PT, POINT_PT, PLACE_PT, NOTE_PT = 6, 7, 8, 7, 5
 STRIP_MAX_MOSAIC_PX = 7000       # a mosaic larger than this is fetched a zoom coarser
-STRIP_CM = (5.5, 21.5)          # a strip as printed, width by length: compileBrief's STRIP_CM
+STRIP_CM = (5.5, 21.5)          # the brief's strip as printed, width by length: compileBrief's STRIP_CM
 STRIP_MAX_PATH = 4000
 STRIP_MAX_ITEMS = 400
 STRIP_MAX_LINES = 2000
@@ -617,10 +617,11 @@ def _str_or_none(value):
     return value is None or isinstance(value, str)
 
 
-def valid_strip(strip):
-    """Whether a strip is one this module can draw: its numbers finite and in range, its size the printed strip's at its
-    scale (the image's pixels are the printed strip's, never the model's to choose), its lists and words of a size and type
-    it will draw. A strip that is not is left out of the brief, never the brief failed for it."""
+def valid_strip(strip, sizes=(STRIP_CM,)):
+    """Whether a strip is one this module can draw: its numbers finite and in range, its size one of the printed ``sizes`` at its
+    scale (width by length in cm: the brief's strip unless the Export menu's page asks another; the image's pixels are the printed
+    strip's, never the model's to choose), its lists and words of a size and type it will draw. A strip that is not is left out of
+    the brief, never the brief failed for it."""
     if not isinstance(strip, dict):
         return False
     centre = _pair(strip.get('centre'))
@@ -630,10 +631,8 @@ def valid_strip(strip):
         return False
     if not (_num(strip.get('scale')) and 1000 <= strip['scale'] <= 10000000):
         return False
-    for key, cm in (('width', STRIP_CM[0]), ('length', STRIP_CM[1])):
-        ground = strip.get(key)
-        if not _num(ground) or abs(ground / strip['scale'] * 100 - cm) > cm * 0.01:
-            return False
+    if not any(_printed_as(strip, size) for size in sizes):
+        return False
     if not (_small_int(strip.get('part')) and _small_int(strip.get('parts'))):
         return False
     if not all(_str_or_none(strip.get(k)) for k in ('name', 'courseText')):
@@ -663,14 +662,21 @@ def valid_strip(strip):
     return True
 
 
+def _printed_as(strip, size):
+    """Whether a strip's ground width and length are ``size`` (cm, width by length) printed at its scale, to 1%."""
+    return all(_num(strip.get(key)) and abs(strip[key] / strip['scale'] * 100 - cm) <= cm * 0.01
+               for key, cm in (('width', size[0]), ('length', size[1])))
+
+
 class StripFrame:
-    """A strip's own pixels: (0, 0) its top left, the course up, ``metres_per_px`` the same everywhere along it."""
+    """A strip's own pixels: (0, 0) its top left, the course up, ``metres_per_px`` the same everywhere along it. Its size is the
+    printed strip's at 200 px to the inch (``valid_strip`` has held it to a size the page prints)."""
 
     def __init__(self, strip, source_id):
         self.source = source_id if isinstance(source_id, dict) else SOURCES.get(source_id) or SOURCES['topo']
         self.tile_px = self.source['tile_px']
-        self.width = round(STRIP_CM[0] * STRIP_PX_PER_CM)
-        self.height = round(STRIP_CM[1] * STRIP_PX_PER_CM)
+        self.width = round(strip['width'] / strip['scale'] * 100 * STRIP_PX_PER_CM)
+        self.height = round(strip['length'] / strip['scale'] * 100 * STRIP_PX_PER_CM)
         self.metres_per_px = strip['length'] / self.height
         self.course = strip['course'] % 360
         theta = math.radians(self.course)
@@ -1093,11 +1099,11 @@ def _text_of(value, limit=60):
     return value[:limit] if isinstance(value, str) else ''
 
 
-def draw_strip(strip, source_id, layers=()):
+def draw_strip(strip, source_id, layers=(), sizes=(STRIP_CM,)):
     """A strip chart: its base map turned course up, with any imported map layers over it (``layers``: ``{sha256, opacity, name}``,
     bottom first, each one the caller has made sure the person may see), as JPEG bytes, and the plan over it as SVG; None for a
-    strip this module cannot draw."""
-    if not valid_strip(strip):
+    strip this module cannot draw or not of one of the printed ``sizes``."""
+    if not valid_strip(strip, sizes):
         return None
     frame = StripFrame(strip, _strip_source(source_id, strip))
     image, missing = strip_image(frame, source_id)

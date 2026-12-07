@@ -11,6 +11,8 @@ import {
   printStrips,
   routeReady,
   routeRef,
+  STRIP_LAYOUTS,
+  stripLayout,
   stripsFileName,
 } from "./stripExport";
 
@@ -52,6 +54,37 @@ describe("the routes cut into strips for printing", () => {
     const at50 = exportStrips([ROUTE], { scale: 50000 }).strips;
     expect(at50[0].length).toBeCloseTo(10750);
     expect(at50.length).toBeGreaterThan(at100.length);
+  });
+
+  it("cuts to the size a page holds: wider strips see more round the route, and fewer are needed for a long leg", () => {
+    const narrow = exportStrips([ROUTE], { scale: 50000 }).strips;
+    const cards = exportStrips([ROUTE], { scale: 50000, size: stripLayout("letter", 2) }).strips;
+    const page = exportStrips([ROUTE], { scale: 50000, size: stripLayout("a4", 1) }).strips;
+    cards.forEach((strip) => {
+      expect(strip.width).toBeCloseTo(6000);
+      expect(strip.length).toBeCloseTo(8000);
+    });
+    expect(page[0].width).toBeCloseTo(9000);
+    expect(page[0].length).toBeCloseTo(12000);
+    expect(cards.length).toBeGreaterThan(narrow.length);
+    expect(page.length).toBeLessThan(cards.length);
+    // A size that is no size is the brief's.
+    expect(exportStrips([ROUTE], { scale: 50000, size: { width: -1, length: "x" } }).strips[0].width).toBeCloseTo(2750);
+  });
+
+  it("stops at the most a layout prints at once, and says so", () => {
+    const { strips, problems } = exportStrips([ROUTE], { scale: 25000, size: stripLayout("letter", 1), max: 2 });
+    expect(strips.length).toBe(2);
+    expect(problems).toEqual([{ ref: routeRef(ROUTE), message: "Strip charts stop at 2 strips: the rest of ROUTE 1 has none." }]);
+    // Never past the brief's own 60.
+    expect(exportStrips([ROUTE], { scale: 25000, max: 1000 }).strips.length).toBeLessThanOrEqual(60);
+  });
+
+  it("cuts at 1:25,000, a quarter of 1:100,000's ground", () => {
+    const at25 = exportStrips([ROUTE], { scale: 25000, size: stripLayout("letter", 2) }).strips;
+    expect(at25.every((s) => s.scale === 25000)).toBe(true);
+    expect(at25[0].length).toBeCloseTo(4000);
+    expect(at25[0].grid.lines.length).toBeGreaterThan(0);
   });
 
   it("puts each leg's doghouse on every strip that holds a run of it, in place of the leg notes", () => {
@@ -177,10 +210,31 @@ describe("where things lie on a strip", () => {
   });
 });
 
+describe("the pages", () => {
+  it("has one, two or three a page on each paper, two on a landscape page, three the brief's strip, fewer at once the larger", () => {
+    Object.values(STRIP_LAYOUTS).forEach((layouts) => {
+      expect(Object.keys(layouts)).toEqual(["1", "2", "3"]);
+      expect(layouts[3]).toEqual({ width: 5.5, length: 21.5, landscape: false, max: 60 });
+      expect(layouts[1].max).toBeLessThan(layouts[2].max);
+      expect(layouts[2].max).toBeLessThan(layouts[3].max);
+      expect(layouts[2].landscape).toBe(true);
+      expect(layouts[1].width).toBeGreaterThan(layouts[2].width);
+      expect(layouts[2].width).toBeGreaterThan(layouts[3].width);
+    });
+  });
+
+  it("falls back to the brief's three to a Letter page for a paper or count it does not know", () => {
+    expect(stripLayout("tabloid", 2)).toEqual(STRIP_LAYOUTS.letter[2]);
+    expect(stripLayout("a4", 4)).toEqual(STRIP_LAYOUTS.letter[3]);
+  });
+});
+
 describe("what is said of the strips", () => {
-  it("counts routes, strips and pages, three to a page and each route on a page of its own", () => {
+  it("counts routes, strips and pages, so many to a page and each route on a page of its own", () => {
     const strips = [{ ref: "a" }, { ref: "a" }, { ref: "a" }, { ref: "a" }, { ref: "b" }];
     expect(describeStrips(strips)).toBe("2 routes · 5 strips on 3 pages");
+    expect(describeStrips(strips, 2)).toBe("2 routes · 5 strips on 3 pages");
+    expect(describeStrips(strips, 1)).toBe("2 routes · 5 strips on 5 pages");
     expect(describeStrips([{ ref: "a" }])).toBe("1 route · 1 strip on 1 page");
   });
 

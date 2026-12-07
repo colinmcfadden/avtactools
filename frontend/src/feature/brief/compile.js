@@ -1057,10 +1057,13 @@ const R_METRES = 3440.065 * METRES_PER_NM; // the planner's sphere (routeCalc's 
 const RAD = Math.PI / 180;
 const round7 = (v) => Math.round(v * 1e7) / 1e7;
 
-/** Ground sizes of a strip at a scale: its length and width, the margin kept at each end, and how far off its axis the route may run. */
-const stripDims = (scale) => {
-  const length = (STRIP_CM.length / 100) * scale;
-  const width = (STRIP_CM.width / 100) * scale;
+/**
+ * Ground sizes of a strip at a scale, printed `cm` (the brief's STRIP_CM unless the Export menu's strips ask another): its length
+ * and width, the margin kept at each end, and how far off its axis the route may run.
+ */
+const stripDims = (scale, cm = STRIP_CM) => {
+  const length = (cm.length / 100) * scale;
+  const width = (cm.width / 100) * scale;
   const margin = length * 0.05;
   return { length, width, margin, usable: length - 2 * margin, maxCross: width * 0.3 };
 };
@@ -1224,8 +1227,8 @@ const onStrip = (origin, ux, uy, dims, p) => {
  * on it. A route with fewer than two named points has none. The MGRS grid is added when the PDF is asked for
  * (stripGrid.js), so this stays exact. Numbers are rounded (places to 1e-7°, the course to 0.01°) so a port gives the same.
  */
-const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems) => {
-  const dims = stripDims(scale);
+const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems, cm = STRIP_CM, max = MAX_STRIPS) => {
+  const dims = stripDims(scale, cm);
   const strips = [];
   flowRoutes.forEach((r) => {
     const points = (r.route.points || []).map((p, pos) => ({ lat: p.lat, lon: p.lon, pos, id: p.id, kind: p.kind, name: p.name, ptType: p.ptType }));
@@ -1244,7 +1247,7 @@ const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems) => {
     const path = points.slice(namedAt[0].pos, namedAt[namedAt.length - 1].pos + 1);
     const flown = path.slice(1).reduce((sum, p, k) => sum + metresBetween(path[k], p), 0);
     if (flown < 1) return;
-    const allowed = MAX_STRIPS - strips.length;
+    const allowed = max - strips.length;
     const { pieces, more } = cutIntoStrips(path, dims, allowed);
     const along = distanceAlong(points);
     const made = [];
@@ -1300,23 +1303,33 @@ const stripChartsOf = (flowRoutes, flowStops, threats, scale, problems) => {
       });
     });
     if (more || made.length < pieces.length) {
-      problems.push({ ref: r.ref, message: `Strip charts stop at ${MAX_STRIPS} strips: the rest of ${r.name} has none.` });
+      problems.push({ ref: r.ref, message: `Strip charts stop at ${max} strips: the rest of ${r.name} has none.` });
     }
     made.forEach((strip, i) => strips.push({ id: `${r.ref}#${i + 1}`, ...strip, part: i + 1, parts: made.length }));
   });
   return strips;
 };
 
-/** The scales the Export menu's strip charts are cut at: the brief's two and 1:50,000, a crew's own sheets' scale (docs/STRIP_CHARTS.md). */
-export const EXPORT_STRIP_SCALES = [50000, ...STRIP_SCALES];
+/**
+ * The scales the Export menu's strip charts are cut at: the brief's two, and 1:25,000 and 1:50,000, the scales of a crew's own
+ * sheets (docs/STRIP_CHARTS.md).
+ */
+export const EXPORT_STRIP_SCALES = [25000, 50000, ...STRIP_SCALES];
+
+/** A printed size the Export menu may ask a strip to be (stripExport.js's STRIP_LAYOUTS): 2 to 30 cm a side. */
+const printedSize = (size) => {
+  const ok = (v) => typeof v === "number" && Number.isFinite(v) && v >= 2 && v <= 30;
+  return ok(size?.width) && ok(size?.length) ? { width: size.width, length: size.length } : STRIP_CM;
+};
 
 /**
  * Strip charts of routes outside a brief (the Export menu's, feature/stripExport): each route cut as the brief cuts its own,
- * at `scale`, with the LZ/PZs (`stops`: `{ name, target }`) and threats that lie on each strip. A route is planned as it
- * stands (its own date, or none); one with fewer than two named points has none. Returns the strips and what could not be
+ * at `scale` and printed `size` (`{ width, length }` in cm; the brief's 5.5 by 21.5 by default), at most `max` (the brief's 60,
+ * fewer for larger strips), with the LZ/PZs (`stops`: `{ name, target }`) and threats that lie on each strip. A route is planned
+ * as it stands (its own date, or none); one with fewer than two named points has none. Returns the strips and what could not be
  * cut, in the brief's words.
  */
-export const stripChartsOfRoutes = (routes, { scale = STRIP_SCALES[0], stops = [], threats = [] } = {}) => {
+export const stripChartsOfRoutes = (routes, { scale = STRIP_SCALES[0], size, max = MAX_STRIPS, stops = [], threats = [] } = {}) => {
   const problems = [];
   const flowRoutes = (Array.isArray(routes) ? routes : []).flatMap((route) =>
     readRoutes({ id: route?.setId ?? "routes", data: { routes: [route] } }, ""));
@@ -1327,7 +1340,8 @@ export const stripChartsOfRoutes = (routes, { scale = STRIP_SCALES[0], stops = [
       return { name, role: defaultRole(name), target: s.target };
     });
   const shown = (Array.isArray(threats) ? threats : []).filter((t) => num(t?.lat) !== null && num(t?.lon) !== null);
-  return { strips: stripChartsOf(flowRoutes, flowStops, shown, scale, problems), problems };
+  const most = Number.isInteger(max) && max > 0 && max <= MAX_STRIPS ? max : MAX_STRIPS;
+  return { strips: stripChartsOf(flowRoutes, flowStops, shown, scale, problems, printedSize(size), most), problems };
 };
 
 /** A step's script as plain sentences, a write-in as a line: for the sandtable and anything that reads text. */

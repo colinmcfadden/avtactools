@@ -49,7 +49,9 @@ describe("the strip charts dialog", () => {
     download();
     await waitFor(() => expect(saved).toHaveBeenCalled());
     const body = print.mock.calls[0][0];
-    expect(body).toEqual(expect.objectContaining({ name: "OP DK", map: "topo", paper: "letter", scale: 100000 }));
+    expect(body).toEqual(expect.objectContaining({ name: "OP DK", map: "topo", paper: "letter", perPage: 2, scale: 100000 }));
+    // Two kneeboard cards a page by default, 12 by 16 cm on Letter.
+    expect(body.strips.every((s) => Math.abs(s.width - 12000) < 1 && Math.abs(s.length - 16000) < 1)).toBe(true);
     expect(body.layers).toEqual([{ sha256: SHEET.sha256, opacity: 70, name: "1:50K ELLIJAY" }]);
     expect(body.strips.length).toBeGreaterThan(0);
     expect(body.strips.every((s) => s.ref === "route:set-1/r1" && s.grid)).toBe(true);
@@ -82,6 +84,21 @@ describe("the strip charts dialog", () => {
     const body = print.mock.calls[0][0];
     expect(body).toEqual(expect.objectContaining({ scale: 50000, map: "sectional", paper: "a4", layers: [] }));
     expect(body.strips.every((s) => s.scale === 50000)).toBe(true);
+  });
+
+  it("cuts the strips to the size of the page chosen, at 1:25,000 too", async () => {
+    const { print } = open();
+    expect(screen.getByRole("radio", { name: /Two a page/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: /A4/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /One a page/ }));
+    expect(screen.getByRole("radio", { name: /One a page/ })).toHaveAccessibleName(/18 by 24 cm/);
+    fireEvent.click(screen.getByRole("radio", { name: /1:25,000/ }));
+    expect(screen.getByRole("radio", { name: /1:25,000/ })).toHaveAccessibleName(/6 km along the route by 4.5 km across/);
+    download();
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    const body = print.mock.calls[0][0];
+    expect(body).toEqual(expect.objectContaining({ paper: "a4", perPage: 1, scale: 25000 }));
+    expect(body.strips.every((s) => Math.abs(s.width - 4500) < 1 && Math.abs(s.length - 6000) < 1)).toBe(true);
   });
 
   it("says why it could not print, and stays open", async () => {

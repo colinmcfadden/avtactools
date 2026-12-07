@@ -4,7 +4,7 @@ import { BusyButton } from "../ui/Spinner";
 import { downloadBlob } from "../../utils/fileDownload";
 import { EXPORT_STRIP_SCALES } from "../brief/compile";
 import { intervalText } from "../routeTicks/routeTicks";
-import { describeStrips, exportStrips, layerUnder, printStrips, routeReady, routeRef, stripsFileName } from "./stripExport";
+import { describeStrips, exportStrips, layerUnder, printStrips, routeReady, routeRef, stripLayout, stripsFileName } from "./stripExport";
 
 /*
  * Strip charts (the top bar's Export menu): the routes on the map as kneeboard strips, printed by the server (stripExport.js).
@@ -18,9 +18,16 @@ const MAPS = [
   ["sectional", "Sectional", "The FAA's VFR charts"],
 ];
 const PAPERS = [["letter", "Letter"], ["a4", "A4"]];
+const PER_PAGE = [
+  [1, "One a page", "a portrait page"],
+  [2, "Two a page", "kneeboard cards, side by side on a landscape page, to cut in half"],
+  [3, "Three a page", "the brief's narrow strips, to cut out"],
+];
 
 const scaleWords = (scale) => `1:${scale.toLocaleString("en-US")}`;
-const stripKm = (scale) => `${((0.215 * scale) / 1000).toLocaleString("en-US", { maximumFractionDigits: 2 })} km`;
+const cmWords = (cm) => cm.toLocaleString("en-US", { maximumFractionDigits: 1 });
+const kmWords = (cm, scale) => ((cm / 100) * scale / 1000).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const groundWords = (scale, size) => `${kmWords(size.length, scale)} km along the route by ${kmWords(size.width, scale)} km across`;
 
 const Choice = ({ type = "radio", name, checked, onChange, title, text, disabled }) => (
   <label className={`ui-choice${checked ? " ui-choice--selected" : ""}`} style={disabled ? { opacity: 0.55, cursor: "default" } : undefined}>
@@ -59,9 +66,10 @@ const StripChartsDialog = ({
   // The plan as the dialog opened on it: the app draws again as the map moves, and the strips are not cut again for that.
   const [{ routes, stops, threats, layers }] = useState(() => ({ routes: routesNow, stops: stopsNow, threats: threatsNow, layers: layersNow }));
   const [picked, setPicked] = useState(() => new Set(routes.filter(routeReady).map(routeRef)));
-  const [scale, setScale] = useState(EXPORT_STRIP_SCALES[1]);
+  const [scale, setScale] = useState(100000);
   const [map, setMap] = useState("topo");
   const [paper, setPaper] = useState("letter");
+  const [perPage, setPerPage] = useState(2);
   const [doghouses, setDoghouses] = useState(showDoghouses);
   const [ticks, setTicks] = useState(showTicks);
   const [layerPicks, setLayerPicks] = useState({});
@@ -71,9 +79,11 @@ const StripChartsDialog = ({
   const open = useRef(true);
 
   const chosen = useMemo(() => routes.filter((route) => routeReady(route) && picked.has(routeRef(route))), [routes, picked]);
+  const layout = stripLayout(paper, perPage);
+  const size = useMemo(() => ({ width: layout.width, length: layout.length }), [layout]);
   const { strips, problems } = useMemo(
-    () => exportStrips(chosen, { scale, stops, threats, doghouses, ticks, tickInterval }),
-    [chosen, scale, stops, threats, doghouses, ticks, tickInterval],
+    () => exportStrips(chosen, { scale, size, max: layout.max, stops, threats, doghouses, ticks, tickInterval }),
+    [chosen, scale, size, layout.max, stops, threats, doghouses, ticks, tickInterval],
   );
   const under = useMemo(() => new Map(layers.map((layer) => [layer.sha256, layerUnder(layer, strips)])), [layers, strips]);
   const layerOn = (layer) => Boolean(under.get(layer.sha256)) && (layerPicks[layer.sha256] ?? true);
@@ -93,12 +103,13 @@ const StripChartsDialog = ({
         name: name.trim() || defaultName,
         map,
         paper,
+        perPage,
         scale,
         strips,
         layers: layers.filter(layerOn).map(({ sha256, opacity, name: layerName }) => ({ sha256, opacity, name: layerName })),
       });
       download(blob, stripsFileName(name.trim() || defaultName));
-      notify?.(`Strip charts downloaded · ${describeStrips(strips)}`);
+      notify?.(`Strip charts downloaded · ${describeStrips(strips, perPage)}`);
       onClose?.();
     } catch (err) {
       if (open.current) setError(err.message);
@@ -115,7 +126,7 @@ const StripChartsDialog = ({
   return (
     <Dialog
       title="Strip charts"
-      subtitle="The routes on the map cut into kneeboard strips, 5.5 by 21.5 cm, the direction of flight up, three to a page, with the MGRS grid."
+      subtitle="The routes on the map cut into strips for a kneeboard, the direction of flight up, with the MGRS grid."
       icon="route"
       width="xwide"
       onClose={busy ? undefined : close}
@@ -149,6 +160,29 @@ const StripChartsDialog = ({
         })}
       </Group>
 
+      <Group id={`${ids}-per-page`} label="Strips a page">
+        {PER_PAGE.map(([n, title, text]) => {
+          const { width, length } = stripLayout(paper, n);
+          return (
+            <Choice
+              key={n}
+              name={`${ids}-per-page`}
+              checked={perPage === n}
+              onChange={() => setPerPage(n)}
+              disabled={busy}
+              title={title}
+              text={`${cmWords(width)} by ${cmWords(length)} cm, ${text}`}
+            />
+          );
+        })}
+      </Group>
+
+      <Group id={`${ids}-paper`} label="Paper">
+        {PAPERS.map(([id, title]) => (
+          <Choice key={id} name={`${ids}-paper`} checked={paper === id} onChange={() => setPaper(id)} disabled={busy} title={title} />
+        ))}
+      </Group>
+
       <Group id={`${ids}-scale`} label="Scale">
         {EXPORT_STRIP_SCALES.map((s) => (
           <Choice
@@ -158,7 +192,7 @@ const StripChartsDialog = ({
             onChange={() => setScale(s)}
             disabled={busy}
             title={scaleWords(s)}
-            text={`${stripKm(s)} of route a strip${s === 50000 ? " · as a 1:50,000 sheet" : ""}`}
+            text={`${groundWords(s, layout)} a strip${s === 25000 || s === 50000 ? ` · as a ${scaleWords(s)} sheet` : ""}`}
           />
         ))}
       </Group>
@@ -208,12 +242,6 @@ const StripChartsDialog = ({
         />
       </Group>
 
-      <Group id={`${ids}-paper`} label="Paper">
-        {PAPERS.map(([id, title]) => (
-          <Choice key={id} name={`${ids}-paper`} checked={paper === id} onChange={() => setPaper(id)} disabled={busy} title={title} />
-        ))}
-      </Group>
-
       <div className="ui-field" style={{ marginTop: 14 }}>
         <label htmlFor={`${ids}-name`} className="ui-field__label">Name</label>
         <input
@@ -229,7 +257,7 @@ const StripChartsDialog = ({
       </div>
 
       <div className="ui-field__hint" style={{ marginTop: 14 }} aria-live="polite">
-        {strips.length ? describeStrips(strips) : "No strips: choose a route with two named points."}
+        {strips.length ? describeStrips(strips, perPage) : "No strips: choose a route with two named points."}
       </div>
       {problems.map((problem) => (
         <div key={`${problem.ref}:${problem.message}`} className="ui-field__hint ui-field__hint--warn">{problem.message}</div>

@@ -620,8 +620,30 @@ was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strip
   when it opened (the app draws again as the map moves, and the strips are not cut again for that).
 - **The strips are the brief's**, cut by the same code: `compile.js`'s `stripChartsOfRoutes` runs `stripChartsOf` on the routes shown,
   each planned as it stands, with the open LZ/PZs (`lzCards`) and the visible threats on them. The brief's own output is unchanged, so
-  `brief/compile.json` and Android's port need nothing. **1:50,000** is offered here (`EXPORT_STRIP_SCALES`), not in the brief. The narrow
-  strip only (no card), at the brief's 200 px/in, in the brief's colours.
+  `brief/compile.json` and Android's port need nothing. **1:25,000 and 1:50,000** are offered here (`EXPORT_STRIP_SCALES`), not in the
+  brief. At the brief's 200 px/in, in the brief's colours.
+- **One, two or three a page** (the owner, the same day, after a first print: the brief's strips are "really skinny … you can't see other
+  things around the route"; "if one or two on a page, they should be sized to fit", "more in line with a kneeboard size, like 4x6").
+  The strips are cut to the size the page holds (`stripExport.js`'s `STRIP_LAYOUTS`, `brief/pages.py`'s, held together by
+  `contracts/fixtures/brief/strip-layouts.json`; `stripChartsOf` takes the printed size, the brief's `STRIP_CM` unless the export asks
+  another, so a wider strip holds more of a bend before a new one starts):
+
+  | A page | Letter | A4 | At most a print | How |
+  |---|---|---|---|---|
+  | One | 18.5 × 22 cm | 18 × 24 cm | 20 | Portrait, filling the page |
+  | **Two** (the default) | 12 × 16 cm | 13 × 15 cm | 40 | **Kneeboard cards** side by side on a landscape page, each with its own heading and its own UNCLASSIFIED header and footer (`strips_header.html`, `strips_footer.html`), so cutting the page in half leaves each card whole |
+  | Three | 5.5 × 21.5 cm | 5.5 × 21.5 cm | 60 | The brief's strip, portrait; its caption kept to two lines and its note to three, so a long route name never pushes a strip off the page |
+
+  The two-a-page card is §3's card in spirit, not its 5.5 × 8.5 in: a half-page card on Letter is 4.7 × 6.3 in of map once its markings
+  are printed. The server draws a strip at the size it was cut to (`StripFrame`) and only where that is the size the page asked for
+  (`valid_strip`'s `sizes`; `perPage` in the body, 3 when it is missing). Measured with Chromium printing as Gotenberg does: every
+  layout on both papers holds its count to a page with the longest names.
+
+  **A larger strip is more tiles**, and the PDF is made while the request waits, so each layout prints at most so many at once
+  (`max` in the table; the client cuts no more, `stripChartsOf`'s `max`, and says where it stopped; the server refuses more), and the
+  server draws three strips at once (`STRIP_DRAWERS`, each fetching its tiles 8 at a time). Measured cold on USGS topo
+  (2026-12-07, a developer's machine): one strip alone took 6 to 7 s at a page, 0.5 to 3 s as a card and 1.5 to 3 s as the brief's
+  strip; six pages at 1:25,000 together took 11 s, so 20 pages are about 40 s and inside Cloudflare's 100 s.
 - **Map layers** (§5.4, answer 11's first part given by the owner's request): the layers **switched on in Layers** (`mapLayers.drawn`) are
   listed and ticked, each at its opacity; one that does not reach the strips cannot be ticked; one switched off is not listed. The server
   draws only those `maplayers.access.files_seen_by` allows the person (the body's list is never trusted), reads its levels and tile size
@@ -642,10 +664,11 @@ was built is S3, S3b, S4 and S5 in their smallest form, on the brief's own strip
   with its layers), lays them out three to a page, a route's together (`pages.build_strips`, `templates/strips.html`), and Gotenberg prints
   them; nothing is kept. **Made while the request waits, not as a job**: the brief's PDF does the same with as many strips (60). Measured
   on a developer's machine (2026-12-07), a strip at 1:50,000 on USGS topo drew in 0.16 to 0.34 s in a fresh process (tiles USGS's CDN
-  had lately served) and 0.06 s with its tiles in memory, so 60 strips are well inside Cloudflare's 100 s; a slow day at USGS, or the
-  sectional's or NAIP's slower services, is what could meet it, and the job of §7.1 is the way out if it does.
-- **Not built**: *Strip charts…* on a route set or a route; the card; 300 px/in; doctrine's colours; magnetic; keeping the PDF as a
-  document; Android; and the brief's own strips still have no doghouses, ticks or map layers (the owner's answer 11's third part).
+  had lately served) and 0.06 s with its tiles in memory; tiles USGS's CDN had not served lately took 1.5 to 3 s a strip, which is why
+  strips are now drawn three at a time (above). A slow day at USGS, or the sectional's or NAIP's slower services, is what could meet
+  Cloudflare's 100 s, and the job of §7.1 is the way out if it does.
+- **Not built**: *Strip charts…* on a route set or a route; §3's 5.5 × 8.5 in card; 300 px/in; doctrine's colours; magnetic; keeping the
+  PDF as a document; Android; and the brief's own strips still have no doghouses, ticks or map layers (the owner's answer 11's third part).
 
 ---
 

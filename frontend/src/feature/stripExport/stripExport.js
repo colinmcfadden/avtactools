@@ -26,6 +26,30 @@ const MIN_RUN = 0.1;
 const TICK_NEAR_M = 60;
 const LEG_NEAR_M = 5;
 
+/**
+ * How many strips a page, the size each is cut and printed to (cm), and the most printed at once, by paper: the server lays them
+ * out to the same table (brief/pages.py's STRIP_LAYOUTS; both held to contracts/fixtures/brief/strip-layouts.json). Three are the
+ * brief's strip, to cut out; one fills a portrait page; two are kneeboard cards side by side on a landscape page, each with its own
+ * heading and markings, to cut in half (the owner, 2026-12-07: the brief's strips are too narrow to see what is round the route).
+ * A larger strip is more map tiles to fetch, and the PDF is made while the request waits (Cloudflare gives it 100 s), so fewer of
+ * them are printed at once: measured cold on USGS topo, a page's strip took 6 to 7 s to draw, a card 0.5 to 3, the brief's 1.5 to 3.
+ */
+export const STRIP_LAYOUTS = {
+  letter: {
+    1: { width: 18.5, length: 22, landscape: false, max: 20 },
+    2: { width: 12, length: 16, landscape: true, max: 40 },
+    3: { width: 5.5, length: 21.5, landscape: false, max: 60 },
+  },
+  a4: {
+    1: { width: 18, length: 24, landscape: false, max: 20 },
+    2: { width: 13, length: 15, landscape: true, max: 40 },
+    3: { width: 5.5, length: 21.5, landscape: false, max: 60 },
+  },
+};
+
+/** The layout for a paper and a count a page, the brief's three to a Letter page where either is not one. */
+export const stripLayout = (paper, perPage) => (STRIP_LAYOUTS[paper] ?? STRIP_LAYOUTS.letter)[perPage] ?? STRIP_LAYOUTS.letter[3];
+
 /** The brief's ref for a route (compile.js's readRoutes), which each of its strips carries. */
 export const routeRef = (route) => `route:${route?.setId ?? "routes"}/${route?.id}`;
 
@@ -165,14 +189,15 @@ const legsOf = (route) => {
 };
 
 /**
- * The strips to print for `routes` (those shown on the map, each `{ id, setId, points, plan, … }`): cut at `scale`, with the
- * LZ/PZs and threats on them, each with its MGRS grid; with `doghouses`, each leg's doghouse on every strip that holds a run of
- * it, at the middle of that run, in place of the brief's note on the leg; with `ticks`, the tick marks every `tickInterval`
- * seconds (routeTicks.js) that lie on its piece of the route. Returns the strips and what could not be cut.
+ * The strips to print for `routes` (those shown on the map, each `{ id, setId, points, plan, … }`): cut at `scale` to the printed
+ * `size` (a layout's `{ width, length }` in cm; the brief's strip without one), at most `max` of them, with the LZ/PZs and threats on them, each with its
+ * MGRS grid; with `doghouses`, each leg's doghouse on every strip that holds a run of it, at the middle of that run, in place of
+ * the brief's note on the leg; with `ticks`, the tick marks every `tickInterval` seconds (routeTicks.js) that lie on its piece of
+ * the route. Returns the strips and what could not be cut.
  */
-export const exportStrips = (routes, { scale, stops = [], threats = [], doghouses = false, ticks = false, tickInterval } = {}) => {
+export const exportStrips = (routes, { scale, size, max, stops = [], threats = [], doghouses = false, ticks = false, tickInterval } = {}) => {
   const ready = (Array.isArray(routes) ? routes : []).filter(routeReady);
-  const { strips, problems } = stripChartsOfRoutes(ready, { scale, stops, threats });
+  const { strips, problems } = stripChartsOfRoutes(ready, { scale, size, max, stops, threats });
   const byRef = new Map(ready.map((route) => [routeRef(route), route]));
   const extras = new Map();
   const extrasOf = (ref) => {
@@ -219,11 +244,11 @@ export const layerUnder = (layer, strips) => {
   });
 };
 
-/** "2 routes · 7 strips on 3 pages": a route's strips three to a page, the next route on a page of its own. */
-export const describeStrips = (strips) => {
+/** "2 routes · 7 strips on 3 pages": a route's strips `perPage` to a page, the next route on a page of its own. */
+export const describeStrips = (strips, perPage = 3) => {
   const routes = new Map();
   strips.forEach((strip) => routes.set(strip.ref, (routes.get(strip.ref) ?? 0) + 1));
-  const pages = [...routes.values()].reduce((sum, n) => sum + Math.ceil(n / 3), 0);
+  const pages = [...routes.values()].reduce((sum, n) => sum + Math.ceil(n / perPage), 0);
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   return `${plural(routes.size, "route")} · ${plural(strips.length, "strip")} on ${plural(pages, "page")}`;
 };

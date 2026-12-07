@@ -359,20 +359,32 @@ The map is drawn in pieces, so a phone draws as much detail as a computer, and o
 
 ### Strip charts
 
-**Export → Strip charts** in the top bar prints the routes on the map as **kneeboard strips**, without making a brief: each route cut into strips 5.5 by 21.5 cm, the direction of flight up the strip, three to a page, a route's strips together and the next route on a page of its own, each with the MGRS grid. They are cut exactly as the brief's strip charts are: a strip runs on along a leg until it is full, and a turn of more than 20° starts a new one.
+**Export → Strip charts** in the top bar prints the routes on the map as **kneeboard strips**, without making a brief: each route cut into strips, the direction of flight up the strip, a route's strips together and the next route on a page of its own, each with the MGRS grid. They are cut as the brief's strip charts are: a strip runs on along a leg until it is full, and a turn of more than 20° starts a new one.
 
 - **Routes**: every route shown on the map with two named points or more, all ticked. A hidden route is not offered; one with fewer than two named points is listed but cannot be ticked.
-- **Scale**: *1:50,000* (10.75 km of route a strip, to go with a 1:50,000 sheet), *1:100,000* (21.5 km, the default) or *1:250,000* (53.75 km).
+- **Strips a page**: how many go on a page, each sized to fill its share of it, so the fewer a page, the more you see round the route.
+
+  | | Letter | A4 | |
+  |---|---|---|---|
+  | **One a page** | 18.5 × 22 cm | 18 × 24 cm | A portrait page |
+  | **Two a page** (the default) | 12 × 16 cm | 13 × 15 cm | Kneeboard cards side by side on a landscape page. Each card has its own heading and its own UNCLASSIFIED marking top and bottom, so you can cut the page in half |
+  | **Three a page** | 5.5 × 21.5 cm | 5.5 × 21.5 cm | The brief's narrow strips, to cut out |
+
+  The larger the strips, the fewer are printed at once: at most 20 at one a page, 40 at two and 60 at three. Past that the dialog says where the strips stop: choose fewer routes, more strips a page, or a smaller scale.
+- **Paper**: Letter or A4.
+- **Scale**: *1:25,000* or *1:50,000* (to go with a sheet at that scale), *1:100,000* (the default) or *1:250,000*. Each says how much ground a strip covers at the size chosen: two a page on Letter at 1:50,000, for example, is 8 km along the route by 6 km across.
 - **Base map**: *Topo* (USGS's topographic map), *Imagery* (USDA's NAIP; the topographic map outside the lower 48) or *Sectional* (the FAA's charts). Mapbox's maps are never printed: their terms do not allow it.
 - **Map layers over it**: the map layers you imported ([Map layers of your own](#map-layers-of-your-own)) that are **switched on in Layers** are listed and ticked, each at the opacity it has on the map, so a 1:50,000 sheet you have on the screen is on the strips too, over the base map. Untick one to leave it off. A layer that does not reach the strips is listed but cannot be ticked; to print one that is switched off, switch it on in Layers first. Each strip names the layers drawn on it in its corner.
 - **On the strips**: *Doghouses* and *Tick marks* start as **Route doghouses** and **Route ticks** are in Layers, and can be changed here for this print alone. A doghouse is the one the map draws (the point flown to, true course, time, km, airspeed), beside its leg on the right of the way flown, turned to the leg; a leg that runs over two strips has it on both. With doghouses on, the brief's short note on each leg (course, distance, time and altitude) is left off, since the doghouse says it. Tick marks are at the interval chosen in Layers, with their times on the left. A strip shows only its own piece of the route: where a later leg crosses its ground, that leg's doghouse and ticks are on the strip that draws it.
-- **Paper**: Letter or A4. **Name**: at the top of each page, and the file's name.
+- **Name**: at the top of each page (each card), and the file's name.
 
-The strips are printed by the server when you press **Download PDF** and nothing is kept there. The PDF needs the server's PDF printer; where it has none, the dialog says so. Print at 100% (no "fit to page") so the scale holds, then cut the strips out along their borders.
+The strips are printed by the server when you press **Download PDF** and nothing is kept there. The PDF needs the server's PDF printer; where it has none, the dialog says so. Print at 100% (no "fit to page") so the scale holds, then cut the strips out along their borders, or cut a page of two cards in half.
 
 ![The Strip charts dialog, with a 1:50,000 sheet switched on](images/strip-export/dialog.jpg)
 
-![Three strips at 1:50,000 with doghouses and tick marks](images/strip-export/page-topo.jpg)
+![Two kneeboard cards a page at 1:50,000, with doghouses and tick marks](images/strip-export/page-cards.jpg)
+
+![Three strips a page at 1:50,000](images/strip-export/page-topo.jpg)
 
 ## 7. On a phone
 
