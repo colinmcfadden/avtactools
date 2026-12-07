@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -256,8 +257,11 @@ class BriefSetupTest {
         compose.onNodeWithText("No route in the flow reaches FARP BUCEES before it, so it has no arrival time.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Nav logs").performScrollTo().performClick()
         assertEquals(JsonPrimitive(false), BriefEdits.option(applied(), "navLogs"))
-        compose.onNode(hasText("Topo") and hasAnyAncestor(hasContentDescription("Map in the figures"))).performScrollTo().performClick()
-        assertEquals(JsonPrimitive("topo"), BriefEdits.option(applied(), "figureMap"))
+        // USGS topo unless asked; imagery (USDA's NAIP, never Mapbox's) is still asked for as "satellite".
+        compose.onNode(hasText("Topo") and hasAnyAncestor(hasContentDescription("Map in the figures"))).performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Topo is USGS's, imagery USDA's NAIP, the sectional the FAA's.").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Imagery") and hasAnyAncestor(hasContentDescription("Map in the figures"))).performScrollTo().performClick()
+        assertEquals(JsonPrimitive("satellite"), BriefEdits.option(applied(), "figureMap"))
         compose.onNodeWithText("1:250,000").performScrollTo().performClick()
         assertEquals(JsonPrimitive(250000), BriefEdits.option(applied(), "stripScale"))
         compose.onNodeWithText("12 strips, each 21.5 by 5.5 km of ground, with the 1 km MGRS grid.").performScrollTo().assertIsDisplayed()

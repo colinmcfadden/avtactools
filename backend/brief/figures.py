@@ -7,13 +7,18 @@ under them is a JPEG.
 
 A tile that cannot be fetched leaves its square plain grey and the figure says so; a figure is never left out. Tiles are
 kept in memory between figures and briefs (``_cache``), by source, chart build and address only: a tile says nothing about a plan.
+
+Every base map here is public domain: USGS The National Map's topographic map and USDA's NAIP imagery, and the FAA's charts. Mapbox's
+are never printed: its Product Terms (§1.7) allow no printed or static digital copy of its maps, and a PDF is one (the owner, 2026-12-06).
 """
 
 import io
 import json
 import math
+import os
 import re
 import threading
+import time
 from collections import OrderedDict
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
@@ -23,18 +28,24 @@ import requests
 from PIL import Image
 
 from charts import serve as chart_serve, state as chart_state
-from export_service import MAPBOX_ACCESS_TOKEN
 
-# The base maps a figure can be drawn on, as the web's mapStyles.js draws them: an image's pixels per tile, the most
-# detailed zoom the source has, and its attribution.
+_USGS = 'https://basemap.nationalmap.gov/arcgis/rest/services'
+
+# The base maps a figure can be drawn on: an image's pixels per tile, the most detailed zoom a figure is framed at, the most
+# detailed zoom the source has tiles for (``native_zoom``: past it, its tiles are enlarged), and its attribution. The ids are the
+# brief's options (``figureMap``, ``stripMap``) and stay as clients and saved briefs name them: ``satellite`` was Mapbox's imagery
+# and is USDA's NAIP, ``topo`` was Mapbox's Outdoors and is USGS's topographic map.
 SOURCES = {
     'satellite': {
-        'url': 'https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}@2x?access_token=' + MAPBOX_ACCESS_TOKEN,
-        'tile_px': 1024, 'max_zoom': 19, 'attribution': '© Mapbox © OpenStreetMap © Maxar',
+        # USGS's cache of NAIP (1 m, leaf-on, in the lower 48) has tiles to level 16, about 2 m a pixel there; closer, the figure is
+        # asked of NAIP's own image service at its 0.6 m (``_naip_image``) and the cache is enlarged only when that does not answer.
+        'url': _USGS + '/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
+        'tile_px': 256, 'max_zoom': 19, 'native_zoom': 16, 'sharp': 'naip',
+        'attribution': 'USDA NAIP imagery, from USGS The National Map',
     },
     'topo': {
-        'url': 'https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/512/{z}/{x}/{y}@2x?access_token=' + MAPBOX_ACCESS_TOKEN,
-        'tile_px': 1024, 'max_zoom': 19, 'attribution': '© Mapbox © OpenStreetMap',
+        'url': _USGS + '/USGSTopo/MapServer/tile/{z}/{y}/{x}',
+        'tile_px': 256, 'max_zoom': 19, 'native_zoom': 16, 'attribution': 'USGS The National Map',
     },
     'sectional': {
         'url': 'https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/VFR_Sectional/MapServer/tile/{z}/{y}/{x}',
@@ -54,6 +65,23 @@ GROUND = (205, 202, 192)         # under a tile that did not come, or a chart ti
 _cache = OrderedDict()
 _cache_lock = threading.Lock()
 _session = requests.Session()
+
+# NAIP's own image service, which lidar/photo.py also reads: any box up to 4,000 pixels a side at NAIP's 0.6 m, so a figure closer
+# than USGS's cache has tiles for is one request, as sharp as NAIP is. It is slow at times (a median of 3.3 s, the slowest 47 s, on
+# 2026-10-26) and answered nothing but 504s all day on 2026-12-06, so a figure waits for it a short while and, once it has failed,
+# it is left alone for a few minutes: the brief's other figures go straight to the cache's tiles, enlarged. ``NAIP_PRINT=off`` never
+# asks it (the tests, or a server with no way out to it).
+NAIP_EXPORT = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'
+NAIP_MAX_PX = 4000
+NAIP_TIMEOUT_S = (5, 20)
+NAIP_REST_S = 300
+NAIP_FALLBACK_NOTE = "enlarged: NAIP's image service did not answer"
+_naip_rest_until = 0.0
+
+# NAIP is flown over the lower 48 alone, and USGS's imagery elsewhere is not all public domain (its Alaska is SPOT's, under licence):
+# a figure on imagery reaching outside this box is drawn on the topographic map, and says so.
+LOWER_48 = (-125.0, 24.0, -66.5, 49.6)            # west, south, east, north
+_NO_IMAGERY = {**SOURCES['topo'], 'id': 'topo', 'attribution': 'USGS The National Map (no public-domain imagery here)'}
 
 
 # -- Web Mercator ---------------------------------------------------------------------------------------------------
@@ -149,9 +177,66 @@ def _chart_tile(source_id, source, z, x, y):
     return _tile_image((source_id, source['build'], z, x, y), lambda: source['read'](z, x, y))
 
 
+def _naip_image(frame):
+    """NAIP under the frame as RGB, from its image service in one request, or None (off, resting after a failure, too large, or no
+    answer)."""
+    global _naip_rest_until
+    if os.environ.get('NAIP_PRINT', '').strip().lower() == 'off' or time.monotonic() < _naip_rest_until:
+        return None
+    if frame.width > NAIP_MAX_PX or frame.height > NAIP_MAX_PX:
+        return None
+    world = frame.tile_px * 2 ** frame.zoom
+    span = 2 * math.pi * 6378137
+
+    def metres(px, py):
+        return px / world * span - span / 2, span / 2 - py / world * span
+
+    west, south = metres(frame.left, frame.top + frame.height)
+    east, north = metres(frame.left + frame.width, frame.top)
+    params = {'bbox': ','.join(f'{v:.2f}' for v in (west, south, east, north)), 'bboxSR': 3857, 'imageSR': 3857,
+              'size': f'{frame.width},{frame.height}', 'format': 'jpg', 'f': 'image'}
+
+    def read():
+        response = _session.get(NAIP_EXPORT, params=params, timeout=NAIP_TIMEOUT_S)
+        response.raise_for_status()
+        if not response.headers.get('Content-Type', '').startswith('image/'):     # a fault comes back as a 200 with JSON in it
+            raise ValueError('NAIP sent no image')
+        return response.content
+
+    image = _tile_image(('naip', None, frame.zoom, params['bbox'], params['size']), read)
+    if image is None or image.size != (frame.width, frame.height):
+        _naip_rest_until = time.monotonic() + NAIP_REST_S
+        return None
+    return image
+
+
+def _enlarged(frame, source_id, native):
+    """The base map under the frame from the source's own tiles at ``native``, enlarged to the frame's zoom."""
+    k = 2 ** (frame.zoom - native)
+    left, top = frame.left / k, frame.top / k
+    right, bottom = (frame.left + frame.width) / k, (frame.top + frame.height) / k
+    x0, y0 = math.floor(left), math.floor(top)
+    under = SimpleNamespace(source=frame.source, tile_px=frame.tile_px, zoom=native, left=x0, top=y0,
+                            width=math.ceil(right) - x0, height=math.ceil(bottom) - y0)
+    image, missing = base_image(under, source_id)
+    image = image.transform((frame.width, frame.height), Image.Transform.EXTENT, (left - x0, top - y0, right - x0, bottom - y0),
+                            resample=Image.Resampling.BICUBIC)
+    return image, missing
+
+
 def base_image(frame, source_id):
-    """The base map under the frame as RGB, and how many tiles could not be fetched."""
+    """The base map under the frame as RGB, and how many tiles could not be fetched. Closer than the source has tiles for, imagery
+    is asked of NAIP's service and the tiles are otherwise enlarged; ``frame.note`` then says so on the figure."""
     source = frame.source
+    source_id = source.get('id', source_id)
+    native = source.get('native_zoom')
+    if native is not None and frame.zoom > native:
+        if source.get('sharp') == 'naip':
+            image = _naip_image(frame)
+            if image is not None:
+                return image, 0
+            frame.note = NAIP_FALLBACK_NOTE
+        return _enlarged(frame, source_id, native)
     tile_px = frame.tile_px
     count = 2 ** frame.zoom
     first_x, first_y = math.floor(frame.left / tile_px), math.floor(frame.top / tile_px)
@@ -263,12 +348,23 @@ def _chart_source(box):
             'read': read, 'attribution': lambda zoom: _chart_attribution(charts, zoom, now)}
 
 
+def _in_lower_48(box):
+    """Whether the area ``[west, south, east, north]`` lies wholly in the lower 48's box, its longitudes brought into the world."""
+    west, south, east, north = box
+    shift = ((west + east) / 2 + 180) % 360 - 180 - (west + east) / 2
+    w, s, e, n = LOWER_48
+    return w <= west + shift and east + shift <= e and s <= south and north <= n
+
+
 def _figure_source(source_id, bounds):
-    """What a figure over ``bounds`` is drawn from: the charts where it can be, on the sectional, else the source as named. A figure too
-    wide for the build's coarsest level is left to ArcGIS's, which has coarser."""
+    """What a figure over ``bounds`` is drawn from: imagery only in the lower 48 (else the topographic map), the charts where they can
+    be on the sectional, else the source as named. A figure too wide for the build's coarsest level is left to ArcGIS's, which has
+    coarser."""
+    (south, west), (north, east) = bounds
+    if source_id == 'satellite' and not _in_lower_48([west, south, east, north]):
+        return _NO_IMAGERY
     if source_id != 'sectional':
         return source_id
-    (south, west), (north, east) = bounds
     found = _chart_source([west, south, east, north])
     if found is None or choose_zoom(bounds, WIDTH_PX, HEIGHT_PX, found['tile_px'], found['max_zoom']) < found['min_zoom']:
         return source_id
@@ -278,7 +374,7 @@ def _figure_source(source_id, bounds):
 def _strip_source(source_id, strip):
     """What a strip is drawn from, by the ground its turned rectangle reaches (a strip is a few tens of kilometres, so degrees at its
     middle will do for saying which charts it is on)."""
-    if source_id != 'sectional':
+    if source_id not in ('sectional', 'satellite'):
         return source_id
     lat, lon = strip['centre']
     theta = math.radians(strip['course'] % 360)
@@ -286,12 +382,17 @@ def _strip_source(source_id, strip):
     metres_per_degree = 2 * math.pi * 6378137 / 360
     half_lat = (across * abs(math.sin(theta)) + along * abs(math.cos(theta))) / metres_per_degree
     half_lon = (across * abs(math.cos(theta)) + along * abs(math.sin(theta))) / (metres_per_degree * math.cos(math.radians(lat)))
-    return _chart_source([lon - half_lon, lat - half_lat, lon + half_lon, lat + half_lat]) or source_id
+    box = [lon - half_lon, lat - half_lat, lon + half_lon, lat + half_lat]
+    if source_id == 'satellite':
+        return source_id if _in_lower_48(box) else _NO_IMAGERY
+    return _chart_source(box) or source_id
 
 
 def _attribution(frame):
     words = frame.source['attribution']
-    return words(frame.zoom) if callable(words) else words
+    words = words(frame.zoom) if callable(words) else words
+    note = getattr(frame, 'note', None)
+    return f'{words} · {note}' if note else words
 
 
 def jpeg(image):
@@ -578,7 +679,7 @@ class StripFrame:
         ground = 2 * math.pi * 6378137 * math.cos(math.radians(lat))
         # The coarsest zoom still as sharp as the strip, so the mosaic is only ever brought down to it.
         zoom = math.ceil(math.log2(ground / (self.tile_px * self.metres_per_px)))
-        self.zoom = max(MIN_ZOOM, min(self.source['max_zoom'], zoom))
+        self.zoom = max(MIN_ZOOM, min(self.source.get('native_zoom', self.source['max_zoom']), zoom))
         while True:
             self.scale = self.metres_per_px / (ground / (self.tile_px * 2 ** self.zoom))   # world px per strip px
             half_w = self.scale * (self.width / 2 * abs(self.cos) + self.height / 2 * abs(self.sin)) + 2
@@ -814,5 +915,6 @@ def draw_strip(strip, source_id):
         return None
     frame = StripFrame(strip, _strip_source(source_id, strip))
     image, missing = strip_image(frame, source_id)
-    return {'jpeg': jpeg(image), 'svg': strip_overlay_svg(frame, strip, source_id, missing),
+    drawn_on = frame.source.get('id', source_id)          # the topographic map where imagery reaches outside the lower 48
+    return {'jpeg': jpeg(image), 'svg': strip_overlay_svg(frame, strip, drawn_on, missing),
             'width': frame.width, 'height': frame.height}

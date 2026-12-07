@@ -896,6 +896,7 @@ function App() {
     isExportModalOpen,
     setIsExportModalOpen,
     exportSuccess,
+    cardMap,
     enableExportMode,
     updateExportBox,
     deleteExportBox,
@@ -2897,6 +2898,7 @@ function App() {
         flightData={judgedFlightData}
         proximityAlerts={proximityAlerts}
         activeNotams={activeNotams}
+        cardMap={cardMap}
       />
 
       <ForeFlightModal

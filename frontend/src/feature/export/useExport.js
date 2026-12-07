@@ -12,6 +12,8 @@ export const useExport = (targetLocation, options = {}) => {
   const [exportProgress, setExportProgress] = useState(0);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [capturedMapBlob, setCapturedMapBlob] = useState(null);
+  // The map the card was drawn on in place of a Mapbox one (printBase.js), said in the dialog; null for the screen's own map.
+  const [cardMap, setCardMap] = useState(null);
   const [exportSuccess, setExportSuccess] = useState(false);
   const controlledExportBox = options?.exportBox;
   const controlledSetExportBox = options?.setExportBox;
@@ -56,10 +58,11 @@ export const useExport = (targetLocation, options = {}) => {
     setExportBox(null);
   };
 
-  const handleExportComplete = useCallback((blob) => {
+  const handleExportComplete = useCallback((blob, base = null) => {
     setExportProgress(60);
     if (blob) {
       setCapturedMapBlob(blob);
+      setCardMap(base);
       setIsExporting(false);
       setIsExportModalOpen(true);
     } else {
@@ -127,6 +130,7 @@ export const useExport = (targetLocation, options = {}) => {
     isExportModalOpen,
     setIsExportModalOpen,
     exportSuccess,
+    cardMap,
     enableExportMode,
     updateExportBox,
     deleteExportBox,

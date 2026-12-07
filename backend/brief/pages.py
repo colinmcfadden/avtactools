@@ -51,7 +51,8 @@ def check_model(model):
 def _source(model):
     options = model.get('options') if isinstance(model.get('options'), dict) else {}
     source = options.get('figureMap')
-    return source if isinstance(source, str) and source in figures.SOURCES else 'satellite'
+    # USGS's topographic map unless the brief asks another (the owner, 2026-12-06: it was Mapbox's imagery, which may not be printed).
+    return source if isinstance(source, str) and source in figures.SOURCES else 'topo'
 
 
 def _strip_source(model):

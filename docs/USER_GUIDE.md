@@ -75,6 +75,12 @@ As you zoom out, the doghouses, go-arounds, units, the LZ's length and width and
 
 3. **Export Package** downloads the filled LZ/PZ card as an Excel package with the captured map imagery.
 
+The card is drawn on the map your screen shows, except Mapbox's (**Satellite** and **Topo**), whose terms allow no printed copy: a card
+captured on **Satellite** is drawn on USDA's NAIP imagery from USGS (USGS's coarser 2 m imagery when NAIP's service does not answer in
+time, and the USGS topographic map outside the lower 48), and one on **Topo** on the USGS topographic map. The export form says which.
+The mission brief's PDF follows the same rule: its figures are on the USGS topographic map unless you choose *Imagery* (NAIP) or the
+*Sectional*.
+
 ## 5. Routes (.msnx)
 
 The **Routes** card in the left panel has the three lines you draw across the map:
