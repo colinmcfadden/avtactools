@@ -1,7 +1,11 @@
 package app.ezpztac.packs
 
 import app.ezpztac.data.CopyIn
+import app.ezpztac.data.IntoOutcome
 import app.ezpztac.data.LibraryCopier
+import app.ezpztac.data.RoutesInto
+import app.ezpztac.missionpacks.PackItemView
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.missionpacks.PackState
 import app.ezpztac.missionpacks.PackStatus
 import app.ezpztac.network.ApiException
@@ -106,11 +110,32 @@ class PackCopyViewModelTest {
         }
     }
 
+    private inner class FakeInto : RoutesInto {
+        val log = mutableListOf<String>()
+        var sets = mapOf("dk" to listOf(PackRoutes.RouteSetChoice("s1", "SERIAL 1", 2), PackRoutes.RouteSetChoice("s2", "SERIAL 2", 0)))
+        var answer: IntoOutcome = IntoOutcome.Added
+        var fail: Exception? = null
+        var setsFail: Exception? = null
+        var setsHold: CompletableDeferred<Unit>? = null
+        override suspend fun setsOf(pack: String, user: Int): List<PackRoutes.RouteSetChoice> {
+            log += "sets of $pack for $user"
+            setsHold?.await()
+            setsFail?.let { throw it }
+            return sets[pack].orEmpty()
+        }
+        override suspend fun addInto(pack: String, uuid: String, into: PackRoutes.RouteSetChoice, user: Int): IntoOutcome {
+            log += "$uuid into ${into.uuid} of $pack for $user"
+            fail?.let { throw it }
+            return answer
+        }
+    }
+
     private inner class Rig(scope: TestScope, user: Int? = me) {
         val api = FakeApi()
         val door = FakeDoor(user)
         val copier = FakeCopier()
-        val model = PackCopyViewModel(api, door, copier).also {
+        val into = FakeInto()
+        val model = PackCopyViewModel(api, door, copier, into).also {
             it.zone = { ZoneId.of("UTC") }
             it.now = { Instant.parse("2026-10-13T12:00:00Z") }
         }
@@ -345,7 +370,7 @@ class PackCopyViewModelTest {
 
     // -- Straight into the pack open (the Library's Add to pack) ---------------------------------------------------------
 
-    private fun openDk(readOnly: Boolean = false): PackState {
+    private fun openDk(readOnly: Boolean = false, items: List<PackItemView> = emptyList()): PackState {
         val pack = kotlinx.serialization.json.buildJsonObject {
             put("uuid", kotlinx.serialization.json.JsonPrimitive("dk"))
             put("name", kotlinx.serialization.json.JsonPrimitive("OP DK"))
@@ -353,7 +378,7 @@ class PackCopyViewModelTest {
         val session = app.ezpztac.missionpacks.PackSession(
             me, pack, kotlinx.serialization.json.JsonArray(emptyList()), emptyMap(), emptyMap(), emptyList(), 10, emptyList(), emptyList(), readOnly, null, false, emptyMap(),
         )
-        return PackState("dk", PackStatus.LIVE, session, emptyList(), emptyList(), null)
+        return PackState("dk", PackStatus.LIVE, session, items, emptyList(), null)
     }
 
     @Test
@@ -469,5 +494,192 @@ class PackCopyViewModelTest {
         r.model.addToOpen(RecordKind.LZ, "u2", "LZ CROW")
         advanceUntilIdle()
         assertEquals(CopyNotice("Added a copy of “LZ CROW” to OP DK"), r.notices.last())
+    }
+
+    // -- A route set into a set the pack has (2026-12-06) -------------------------------------------------------------------
+
+    @Test
+    fun `a route set is asked where it goes in the pack chosen, and an LZ never is`() = runTest(dispatcher) {
+        val r = asked(RecordKind.ROUTE)
+        val s = r.add!!
+        assertTrue(s.asksWhere)
+        assertFalse(s.looking)
+        assertEquals(listOf("s1", "s2"), s.choices.map { it.uuid })
+        assertNull(s.into)
+        assertNull(s.target)
+        assertEquals(listOf("sets of dk for $me"), r.into.log)
+        val lz = asked(RecordKind.LZ)
+        assertFalse(lz.add!!.asksWhere)
+        assertTrue(lz.into.log.isEmpty())
+        assertTrue(lz.add!!.choices.isEmpty())
+    }
+
+    @Test
+    fun `its routes go into the set chosen, said with the set and the pack, and nothing is copied`() = runTest(dispatcher) {
+        val r = asked(RecordKind.ROUTE)
+        r.model.chooseInto("s1")
+        assertEquals("SERIAL 1", r.add!!.target?.name)
+        r.model.chooseInto("elsewhere")                                                             // not one of the pack's: nothing changes
+        assertEquals("s1", r.add!!.into)
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals("u1 into s1 of dk for $me", r.into.log.last())
+        assertTrue(r.copier.log.isEmpty())
+        assertNull(r.add)
+        assertEquals(CopyNotice("Added the routes of “LZ HAWK (SHOPE)” to SERIAL 1 in OP DK", openPack = "dk"), r.notices.single())
+    }
+
+    @Test
+    fun `a set of its own is the copy it always was`() = runTest(dispatcher) {
+        val r = asked(RecordKind.ROUTE)
+        r.model.chooseInto("s2")
+        r.model.chooseInto(null)
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals(1, r.copier.log.size)
+        assertEquals(listOf("sets of dk for $me"), r.into.log)
+        assertEquals("Added a copy of “LZ HAWK (SHOPE)” to OP DK", r.notices.single().words)
+    }
+
+    @Test
+    fun `another pack chosen has its own sets looked up, the set chosen forgotten, and nothing is added while they are`() = runTest(dispatcher) {
+        val r = asked(RecordKind.ROUTE)
+        r.model.chooseInto("s1")
+        r.into.setsHold = CompletableDeferred()
+        r.model.choose("bco")
+        advanceUntilIdle()
+        assertTrue(r.add!!.looking)
+        assertNull(r.add!!.into)
+        assertTrue(r.add!!.choices.isEmpty())
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertTrue(r.copier.log.isEmpty())                                                          // where it goes is not known yet
+        assertFalse(r.add!!.sending)
+        r.into.setsHold!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(r.add!!.looking)
+        assertTrue(r.add!!.choices.isEmpty())                                                       // B CO FIELD EX has no route sets: nothing is asked
+        assertEquals("sets of bco for $me", r.into.log.last())
+    }
+
+    @Test
+    fun `sets that cannot be had leave a set of its own`() = runTest(dispatcher) {
+        val r = Rig(this)
+        r.into.setsFail = NetworkException("no route", requestMayHaveBeenSent = false)
+        advanceUntilIdle()
+        r.model.ask(RecordKind.ROUTE, "u1", "RED 1")
+        advanceUntilIdle()
+        assertFalse(r.add!!.looking)
+        assertTrue(r.add!!.choices.isEmpty())
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals(1, r.copier.log.size)
+    }
+
+    @Test
+    fun `a set gone from the pack is said, no longer offered, and the pack's sets looked up again`() = runTest(dispatcher) {
+        val r = asked(RecordKind.ROUTE)
+        r.model.chooseInto("s1")
+        r.into.answer = IntoOutcome.SetGone
+        r.into.sets = mapOf("dk" to listOf(PackRoutes.RouteSetChoice("s2", "SERIAL 2", 0)))
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals("SERIAL 1 is no longer in that pack. Choose again.", r.add!!.error)
+        assertFalse(r.add!!.sending)
+        assertNull(r.add!!.into)
+        assertEquals(listOf("s2"), r.add!!.choices.map { it.uuid })
+        assertEquals(2, r.into.log.count { it.startsWith("sets of dk") })
+    }
+
+    @Test
+    fun `routes that did not go are said in the app's words, the set still chosen to try again`() = runTest(dispatcher) {
+        val r = asked(RecordKind.ROUTE)
+        r.model.chooseInto("s1")
+        r.into.fail = NetworkException("lost", requestMayHaveBeenSent = true)
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals(PackCopyViewModel.LOST, r.add!!.error)
+        assertEquals("s1", r.add!!.into)
+        r.into.fail = ApiException(201, "unreadable_response", "x")                                // an answer that could not be read is no answer here
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals(PackCopyViewModel.LOST, r.add!!.error)
+        r.into.fail = null
+        r.into.answer = IntoOutcome.NothingToAdd
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals("This save has no routes or lines to add.", r.add!!.error)
+        r.into.answer = IntoOutcome.Unsaved
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals(PackCopyViewModel.UNSAVED, r.add!!.error)
+        r.into.answer = IntoOutcome.Added
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertNull(r.add)
+        assertEquals(5, r.into.log.count { it.startsWith("u1 into s1 of dk") })
+    }
+
+    private fun serial(uuid: String, name: String, routes: Int) = PackItemView(
+        uuid, "route", name,
+        kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"version": 1, "routes": [${(1..routes).joinToString { """{"id": "r-$it", "points": []}""" }}]}""",
+        ),
+    )
+
+    @Test
+    fun `the Library's Add to pack asks where a route set goes in the pack open, for that pack alone`() = runTest(dispatcher) {
+        val r = Rig(this)
+        val measures = PackItemView("m1", "route", "CONTROL MEASURES", kotlinx.serialization.json.Json.parseToJsonElement("""{"version": 1, "routes": []}"""))
+        r.door.open.value = openDk(items = listOf(serial("s1", "SERIAL 1", 2), measures))
+        advanceUntilIdle()
+        r.model.addToOpen(RecordKind.ROUTE, "u1", "RED 1")
+        advanceUntilIdle()
+        val s = r.add!!
+        assertEquals("dk", s.only)
+        assertEquals(listOf("dk"), s.packs!!.map { it.uuid })
+        assertEquals("dk", s.chosen)
+        assertEquals(listOf("SERIAL 1"), s.choices.map { it.name })                                 // the control measures are no route set to join
+        assertEquals(2, s.choices.single().routeCount)
+        assertTrue(r.api.log.isEmpty())                                                             // no other pack is offered, nor asked for
+        assertTrue(r.into.log.isEmpty())
+        r.model.loadPacks()
+        advanceUntilIdle()
+        assertTrue(r.api.log.isEmpty())
+        r.model.chooseInto("s1")
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals(listOf("u1 into s1 of dk for $me"), r.into.log)
+        assertEquals(CopyNotice("Added the routes of “RED 1” to SERIAL 1 in OP DK"), r.notices.single())
+        assertEquals(listOf<String?>("dk"), r.door.refreshed)
+    }
+
+    @Test
+    fun `the pack open with no route set to join takes a Library route set straight in, and an LZ is never asked`() = runTest(dispatcher) {
+        val r = Rig(this)
+        r.door.open.value = openDk(items = listOf(PackItemView("m1", "route", "CONTROL MEASURES", kotlinx.serialization.json.Json.parseToJsonElement("""{"version": 1, "routes": []}"""))))
+        advanceUntilIdle()
+        r.model.addToOpen(RecordKind.ROUTE, "u1", "RED 1")
+        advanceUntilIdle()
+        assertNull(r.add)
+        assertEquals(1, r.copier.log.size)
+        r.door.open.value = openDk(items = listOf(serial("s1", "SERIAL 1", 1)))
+        r.model.addToOpen(RecordKind.LZ, "u2", "LZ HAWK")
+        advanceUntilIdle()
+        assertNull(r.add)
+        assertEquals(2, r.copier.log.size)
+    }
+
+    @Test
+    fun `routes the pack open would not take are said why`() = runTest(dispatcher) {
+        val r = Rig(this)
+        r.door.open.value = openDk(items = listOf(serial("s1", "SERIAL 1", 1)))
+        advanceUntilIdle()
+        r.model.addToOpen(RecordKind.ROUTE, "u1", "RED 1")
+        r.model.chooseInto("s1")
+        r.into.answer = IntoOutcome.Refused("paused")
+        r.model.addCopy()
+        advanceUntilIdle()
+        assertEquals("The pack did not take them: sending to the pack is paused for now.", r.add!!.error)
     }
 }

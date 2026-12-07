@@ -199,6 +199,23 @@ internal object DataModule {
     ): LibraryCopier = LibraryToPack(repository, SessionWrites(diagrams, routes, threats, measures), upload, copyCall(api))
 
     /**
+     * A Library route set's routes added into one of a pack's route sets ([RoutesIntoPack]): the open document written first, the open pack's editors' last
+     * change before it, another pack sent the operations straight, as the account asked for.
+     */
+    @Provides
+    @Singleton
+    fun routesInto(
+        repository: SyncRepository,
+        diagrams: DiagramSession,
+        routes: RouteSession,
+        threats: ThreatStore,
+        measures: MeasuresSession,
+        engine: PackEngine,
+        packApi: PackApi,
+        workspace: PackWorkspace,
+    ): RoutesInto = RoutesIntoPack(repository, SessionWrites(diagrams, routes, threats, measures), engine, packApi, flushOpen = workspace::flushOpen)
+
+    /**
      * The brief being set up (docs/MISSION_BRIEF.md §3) outlives the setup: a change still waiting is written once the person has been still, and a pack's edit is sent,
      * whatever closes. Kept in the Library only for an account that may keep records there (`cloud_save`).
      */

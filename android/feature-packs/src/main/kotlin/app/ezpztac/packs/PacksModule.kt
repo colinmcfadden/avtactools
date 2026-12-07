@@ -280,6 +280,8 @@ class EnginePackPanelDoor @Inject constructor(private val api: ApiClient, privat
 
     override suspend fun closeItem(item: String) = workspace.closeItem(item)
 
+    override suspend fun closeHere(item: String): Boolean = workspace.closeHere(item)
+
     override suspend fun renameItem(item: String, name: String): String? = workspace.renameItem(item, name)
 
     override suspend fun removeItem(item: String): String? = workspace.removeItem(item)
