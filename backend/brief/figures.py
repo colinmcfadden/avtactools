@@ -903,33 +903,120 @@ def _box_extent(cx, cy, half_w, half_h, angle):
     return (cx - ex, cy - ey, cx + ex, cy + ey)
 
 
-def _strip_doghouses(frame, strip, placed):
-    """Each leg's doghouse on the strip, beside the line on the right of the way flown (on its left where the right would run off
-    the strip), turned to the leg so it reads upright flying it; its box is kept clear of the grid's digits."""
+def _reaches(p, q, half_w, half_h):
+    """Whether the segment p–q, in a box's own frame, reaches into the box [-half_w, half_w] × [-half_h, half_h]."""
+    t0, t1 = 0.0, 1.0
+    for d, v, half in ((q[0] - p[0], p[0], half_w), (q[1] - p[1], p[1], half_h)):
+        if abs(d) < 1e-9:
+            if abs(v) > half:
+                return False
+            continue
+        a, b = (-half - v) / d, (half - v) / d
+        t0, t1 = max(t0, min(a, b)), min(t1, max(a, b))
+        if t0 > t1:
+            return False
+    return True
+
+
+class _Clutter:
+    """What a doghouse on a strip keeps off: lines and dots it must not cover (the route, the ticks' bars, the checkpoints, the
+    LZ/PZs and threats, the other doghouses: ``hard``), and boxes it had better not (the names, the ticks' times, the north
+    arrow and the attribution: ``soft``). Each is a segment, a dot being one of no length, with how far to keep off it."""
+
+    def __init__(self):
+        self.hard, self.soft = [], []
+
+    def line(self, points, pad, hard=True):
+        for p, q in zip(points, points[1:]):
+            (self.hard if hard else self.soft).append((p, q, pad))
+
+    def dot(self, at, pad):
+        self.hard.append((at, at, pad))
+
+    def box(self, box, pad=LABEL_GAP):
+        x0, y0, x1, y1 = box
+        self.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], pad, hard=False)
+        # A box's middle too, so a doghouse that would swallow it whole is caught.
+        self.soft.append((((x0 + x1) / 2, (y0 + y1) / 2),) * 2 + (pad,))
+
+    def near(self, at, reach):
+        """Only what lies within ``reach`` of ``at``, so each place tried is measured against a few things, not the strip."""
+        def close(item):
+            (px, py), (qx, qy), pad = item
+            return (min(px, qx) - pad - reach <= at[0] <= max(px, qx) + pad + reach
+                    and min(py, qy) - pad - reach <= at[1] <= max(py, qy) + pad + reach)
+        out = _Clutter()
+        out.hard, out.soft = [c for c in self.hard if close(c)], [c for c in self.soft if close(c)]
+        return out
+
+    def hits(self, centre, half_w, half_h, angle, first=False):
+        """How much a box of half sizes turned by ``angle`` about ``centre`` covers: a hard thing counts 10, a soft one 1; with
+        ``first``, as soon as it covers anything."""
+        a = math.radians(angle)
+        c, s = math.cos(a), math.sin(a)
+
+        def own(x, y):
+            dx, dy = x - centre[0], y - centre[1]
+            return dx * c + dy * s, -dx * s + dy * c
+        total = 0
+        for weight, items in ((10, self.hard), (1, self.soft)):
+            for p, q, pad in items:
+                if _reaches(own(*p), own(*q), half_w + pad, half_h + pad):
+                    total += weight
+                    if first:
+                        return total
+        return total
+
+
+# Where a doghouse is tried, nearest its leg first: slid along the leg (px), stood further off the line (px), the left side.
+DOGHOUSE_SLIDES = tuple(sorted({k * 12 * sign for k in range(0, 13) for sign in (1, -1)}, key=lambda v: (abs(v), -v)))
+DOGHOUSE_FURTHER = tuple(range(0, 73, 8))
+DOGHOUSE_LEFT_COST = 48
+
+
+def _strip_doghouses(frame, strip, placed, clutter):
+    """Each leg's doghouse on the strip, beside the line on the right of the way flown, turned to the leg so it reads upright
+    flying it. It stands where it covers nothing of ``clutter`` (the route, the ticks, the names: never the line it explains),
+    nearest its leg first: slid along it, further off it, then on its left; where nothing is clear, where it covers least. Its
+    box is kept clear of the grid's digits, and of the doghouses after it."""
     out = []
     width, height = frame.width, frame.height
     half_w, half_h = DOGHOUSE_HALF[0] * DOGHOUSE_K, DOGHOUSE_HALF[1] * DOGHOUSE_K
+    base = half_w + DOGHOUSE_GAP * DOGHOUSE_K
+    reach = max(map(abs, DOGHOUSE_SLIDES)) + base + max(DOGHOUSE_FURTHER) + math.hypot(half_w, half_h) + 12
     for house in strip.get('doghouses') or []:
         at = _point(frame, house.get('lat'), house.get('lon')) if isinstance(house, dict) else None
         if not at or not (0 <= at[0] <= width and 0 <= at[1] <= height) or not _num(house.get('course')):
             continue
         box = house.get('box') if isinstance(house.get('box'), dict) else {}
-        _, right, angle = _along_and_across(frame, house['course'])
-        off = half_w + DOGHOUSE_GAP * DOGHOUSE_K
-        best = None
-        for side in (1, -1):
-            cx, cy = at[0] + right[0] * off * side, at[1] + right[1] * off * side
-            x0, _, x1, _ = _box_extent(cx, cy, half_w, half_h, angle)
-            over = max(0, 2 - x0) + max(0, x1 - (width - 2))
-            if best is None or over < best[0]:
-                best = (over, cx, cy)
-            if over == 0:
-                break
-        _, cx, cy = best
-        # Slid along the strip, never off its ends.
-        _, y0, _, y1 = _box_extent(cx, cy, half_w, half_h, angle)
-        cy += max(0, 2 - y0) - max(0, y1 - (height - 2))
+        along, right, angle = _along_and_across(frame, house['course'])
+        near = clutter.near(at, reach)
+        tried = []
+        for side, side_cost in ((1, 0), (-1, DOGHOUSE_LEFT_COST)):
+            for further in DOGHOUSE_FURTHER:
+                for slide in DOGHOUSE_SLIDES:
+                    off = (base + further) * side
+                    cx = at[0] + right[0] * off + along[0] * slide
+                    cy = at[1] + right[1] * off + along[1] * slide
+                    x0, y0, x1, y1 = _box_extent(cx, cy, half_w, half_h, angle)
+                    if x0 < 2 or y0 < 2 or x1 > width - 2 or y1 > height - 2:
+                        continue
+                    tried.append((abs(slide) + 2 * further + side_cost, len(tried), cx, cy))
+        tried.sort()
+        best = next(((cx, cy) for _, _, cx, cy in tried if not near.hits((cx, cy), half_w, half_h, angle, first=True)), None)
+        if best is None and tried:
+            best = min(tried, key=lambda t: (near.hits((t[2], t[3]), half_w, half_h, angle), t[:2]))[2:]
+        if best is None:
+            # A strip too small for a doghouse anywhere: beside the line as ever, slid onto the strip as far as it goes.
+            cx, cy = at[0] + right[0] * base, at[1] + right[1] * base
+            x0, y0, x1, y1 = _box_extent(cx, cy, half_w, half_h, angle)
+            best = (cx + max(0, 2 - x0) - max(0, x1 - (width - 2)), cy + max(0, 2 - y0) - max(0, y1 - (height - 2)))
+        cx, cy = best
         placed.append(_box_extent(cx, cy, half_w, half_h, angle))
+        a = math.radians(angle)
+        corners = [(cx + x * math.cos(a) - y * math.sin(a), cy + x * math.sin(a) + y * math.cos(a))
+                   for x, y in ((-half_w, -half_h), (half_w, -half_h), (half_w, half_h), (-half_w, half_h), (-half_w, -half_h))]
+        clutter.line(corners, 4)
 
         def row(y, words):
             return (f'<text x="0" y="{y}" font-size="12" text-anchor="middle" font-family="Menlo, Consolas, monospace" '
@@ -949,9 +1036,10 @@ def _strip_doghouses(frame, strip, placed):
     return out
 
 
-def _strip_ticks(frame, strip, placed):
+def _strip_ticks(frame, strip, placed, clutter):
     """The route's tick marks on the strip: a bar across the line, black on white, and its time on a white pill off its left end
-    (the doghouses stand on the right), each time only where it is clear of what is placed; the bars, and the times."""
+    (the doghouses stand on the right), each time only where it is clear of what is placed; the bars, and the times. Both go into
+    ``clutter``, for the doghouses to keep off."""
     bars, labels = [], []
     width, height = frame.width, frame.height
     size = TICK_PT * PT
@@ -963,6 +1051,7 @@ def _strip_ticks(frame, strip, placed):
         x0, y0 = at[0] - right[0] * TICK_HALF, at[1] - right[1] * TICK_HALF
         x1, y1 = at[0] + right[0] * TICK_HALF, at[1] + right[1] * TICK_HALF
         line = f'x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}"'
+        clutter.line([(x0, y0), (x1, y1)], 6)
         bars.append(f'<line {line} stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
                     f'<line {line} stroke="#0b0f14" stroke-width="4" stroke-linecap="round"/>')
         words = _text_of(tick.get('label'), 12)
@@ -976,6 +1065,7 @@ def _strip_ticks(frame, strip, placed):
         if not _fits(box, placed, width, height):
             continue
         placed.append(box)
+        clutter.box(box)
         labels.append(f'<rect x="{box[0]:.1f}" y="{box[1]:.1f}" width="{w:.1f}" height="{box[3] - box[1]:.1f}" rx="3" '
                       f'fill="#ffffff" fill-opacity="0.94" stroke="#0b0f14" stroke-width="1.4"/>'
                       f'<text x="{bx0 + w / 2:.1f}" y="{ly + size * 0.36:.1f}" font-size="{size:.1f}" text-anchor="middle" font-weight="700" '
@@ -1003,9 +1093,35 @@ def strip_overlay_svg(frame, strip, source_id, missing_tiles=0):
     # What the grid's digits keep clear of: the north arrow and its N, and the attribution along the bottom right.
     placed = [(nx - 26, ny - 26, nx + 26, ny + 24 + GRID_PT * PT + 3),
               (width - 8 - len(note) * note_size * 0.55, height - 5 - note_size * 0.75, width - 4, height - 2)]
-    # The doghouses and the ticks' times first, so the grid's digits keep clear of them rather than they of the digits.
-    doghouses = _strip_doghouses(frame, strip, placed)
-    tick_bars, tick_labels = _strip_ticks(frame, strip, placed)
+    # What the doghouses keep off: the route and what is on it, with their names, and the north arrow and the attribution.
+    clutter = _Clutter()
+    for box in placed:
+        clutter.box(box)
+    path = [p for p in (_pair(q) for q in strip.get('path') or []) if p]
+    route = [frame.project(lat, lon) for lat, lon in path]
+    clutter.line(route, 8)
+    stops = [(at, stop) for at, stop in ((_point(frame, s.get('lat'), s.get('lon')) if isinstance(s, dict) else None, s)
+                                         for s in strip.get('stops') or []) if at]
+    points = [(at, point) for at, point in ((_point(frame, q.get('lat'), q.get('lon')) if isinstance(q, dict) else None, q)
+                                            for q in strip.get('points') or []) if at]
+    for at, stop in stops:
+        left = at[0] > width / 2
+        clutter.dot(at, 15)
+        clutter.box(_label_box(at[0] + (-13 if left else 13), at[1] - 9, _text_of(stop.get('name')), PLACE_PT * PT,
+                               'end' if left else 'start'))
+    for at, point in points:
+        left = at[0] > width / 2
+        clutter.dot(at, 11)
+        clutter.box(_label_box(at[0] + (-12 if left else 12), at[1] + 7, _text_of(point.get('name')), POINT_PT * PT,
+                               'end' if left else 'start'))
+    for threat in strip.get('threats') or []:
+        at = _point(frame, threat.get('lat'), threat.get('lon')) if isinstance(threat, dict) else None
+        if at:
+            clutter.dot(at, 16)
+    # The ticks first, then the doghouses clear of them and of the route; and both before the grid's digits, which keep clear
+    # of them rather than they of the digits.
+    tick_bars, tick_labels = _strip_ticks(frame, strip, placed, clutter)
+    doghouses = _strip_doghouses(frame, strip, placed, clutter)
     numbered = []
     for line in grid.get('lines') or []:
         pts = [frame.project(*p) for p in (_pair(q) for q in line.get('points') or []) if p]
@@ -1031,34 +1147,28 @@ def strip_overlay_svg(frame, strip, source_id, missing_tiles=0):
     for pts, text, axis in bare:
         parts.extend(_inner_label(pts, text, axis, width, height, placed, label_colour))
 
-    path = [p for p in (_pair(q) for q in strip.get('path') or []) if p]
-    pts = [frame.project(lat, lon) for lat, lon in path]
-    if len(pts) >= 2:
-        d = ' '.join(f'{x:.1f},{y:.1f}' for x, y in pts)
+    if len(route) >= 2:
+        d = ' '.join(f'{x:.1f},{y:.1f}' for x, y in route)
         parts.append(f'<polyline points="{d}" fill="none" stroke="#101317" stroke-width="9" stroke-linejoin="round" stroke-opacity="0.7"/>'
                      f'<polyline points="{d}" fill="none" stroke="{FOCUS_COLOUR}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>')
     parts.extend(tick_bars)
 
-    for stop in strip.get('stops') or []:
-        at = _point(frame, stop.get('lat'), stop.get('lon')) if isinstance(stop, dict) else None
-        if at:
-            colour = ROLE_COLOURS.get(stop.get('role'), '#ffd166')
-            parts.append(f'<rect x="{at[0] - 8:.1f}" y="{at[1] - 8:.1f}" width="16" height="16" fill="#101317" stroke="{colour}" stroke-width="3.5"/>')
-            parts.append(_label(*at, _text_of(stop.get('name')), size=PLACE_PT * PT, anchor='end' if at[0] > width / 2 else 'start',
-                                dx=-13 if at[0] > width / 2 else 13, dy=-9))
+    for at, stop in stops:
+        colour = ROLE_COLOURS.get(stop.get('role'), '#ffd166')
+        parts.append(f'<rect x="{at[0] - 8:.1f}" y="{at[1] - 8:.1f}" width="16" height="16" fill="#101317" stroke="{colour}" stroke-width="3.5"/>')
+        parts.append(_label(*at, _text_of(stop.get('name')), size=PLACE_PT * PT, anchor='end' if at[0] > width / 2 else 'start',
+                            dx=-13 if at[0] > width / 2 else 13, dy=-9))
     for threat in strip.get('threats') or []:
         at = _point(frame, threat.get('lat'), threat.get('lon')) if isinstance(threat, dict) else None
         if at:
             parts.append(f'<circle cx="{at[0]:.1f}" cy="{at[1]:.1f}" r="11" fill="#e06a62" fill-opacity="0.35" stroke="#e06a62" stroke-width="3"/>')
             parts.append(_label(*at, _text_of(threat.get('name')) or 'Threat', size=PLACE_PT * PT, colour='#ffb3ad'))
 
-    for point in strip.get('points') or []:
-        at = _point(frame, point.get('lat'), point.get('lon')) if isinstance(point, dict) else None
-        if at:
-            left = at[0] > width / 2
-            parts.append(f'<circle cx="{at[0]:.1f}" cy="{at[1]:.1f}" r="7" fill="#101317" stroke="{FOCUS_COLOUR}" stroke-width="3"/>')
-            parts.append(_label(*at, _text_of(point.get('name')), size=POINT_PT * PT, anchor='end' if left else 'start',
-                                dx=-12 if left else 12, dy=7))
+    for at, point in points:
+        left = at[0] > width / 2
+        parts.append(f'<circle cx="{at[0]:.1f}" cy="{at[1]:.1f}" r="7" fill="#101317" stroke="{FOCUS_COLOUR}" stroke-width="3"/>')
+        parts.append(_label(*at, _text_of(point.get('name')), size=POINT_PT * PT, anchor='end' if left else 'start',
+                            dx=-12 if left else 12, dy=7))
 
     for leg in strip.get('legs') or []:
         at = _pair(leg.get('at')) if isinstance(leg, dict) else None

@@ -1,8 +1,8 @@
 <html><head><style>
   body { margin: 0; font-family: Helvetica, Arial, sans-serif; }
   .row { width: 100%; display: flex; }
-  .bar { flex: 1 1 0; min-width: 0; display: flex; justify-content: space-between; font-size: 7pt; color: #555b62; }
-  .mark { font-size: 8pt; font-weight: 800; letter-spacing: 0.12em; color: #1b5e20; }
+  .bar { flex: 1 1 0; min-width: 0; font-size: 8pt; font-weight: 700; color: #16181b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style></head>
-{#- The brief's header (header.html), drawn once over each card when a page holds two, so each keeps its markings when cut. -#}
-<body><div class="row">{% for i in range(halves) %}<div class="bar" style="padding: 0 {{ inner if (halves == 2 and i == 0) else outer }}in 0 {{ inner if (halves == 2 and i == 1) else outer }}in"><span>{{ format_title }}</span><span class="mark">UNCLASSIFIED</span><span>{{ mission_name }}</span></div>{% endfor %}</div></body></html>
+{#- The operation's name at the top left, and nothing else (the owner, 2026-12-07: no format's name and no marking); drawn once over
+    each card when a page holds two, so each keeps it when cut. -#}
+<body><div class="row">{% for i in range(halves) %}<div class="bar" style="padding: 0 {{ inner if (halves == 2 and i == 0) else outer }}in 0 {{ inner if (halves == 2 and i == 1) else outer }}in">{{ mission_name }}</div>{% endfor %}</div></body></html>
