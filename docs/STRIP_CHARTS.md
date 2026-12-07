@@ -446,18 +446,21 @@ There are two ways to get one, in order of cost.
 
 ### 5.4 Imported map layers on a strip
 
-Another session (item 6, `docs/MAP_LAYERS.md`, not merged yet) lets a person import an MBTiles, a GeoTIFF or a georeferenced PDF as a
+Another session (item 6, `docs/MAP_LAYERS.md`, PR #214, not merged yet) lets a person import an MBTiles, a GeoTIFF or a georeferenced PDF as a
 **map layer**. Each is drawn on the map as an overlay with an opacity, over whichever base map is chosen.
 
 What that work already does, and what the strip relies on:
 - **The server converts every upload into an MBTiles of its own** (raster tiles in Web Mercator) and keeps it by SHA-256 under
   `MAP_LAYERS_DIR`. It keeps nothing else, including the original file.
 - **The layer is a Library record** (`SavedMapLayer`) **or a pack item** of kind `maplayer`. Its data names the file and its `bounds`,
-  `minzoom`, `maxzoom` and tile format.
-- **The server reads one tile from that file with no HTTP** (`maplayers.serve.tile(digest, z, x, y)`), as the brief's figures read our
-  VFR chart build (`charts.serve`).
-- **Who may see a file is one check** (`_seen_by` in `routes/map_layer_routes.py`): the person's live Library layers, and the live
-  layers of the packs they are in.
+  `minzoom`, `maxzoom`, tile format and tile size (`tile_px`: 256 for a GeoTIFF or PDF, the file's own 64 to 1,024 for an MBTiles;
+  optional, so a record without it means reading the first tile).
+- **The server reads one tile from that file with no HTTP**, as the brief's figures read our VFR chart build (`charts.serve`).
+  `maplayers.serve.tile(digest, z, x, y)` takes XYZ rows counted from the north, returns None for a tile the file lacks, and raises
+  `LookupError` for a file not on disk.
+- **Who may see a file is one check**, `maplayers.access.files_seen_by(user, digests)`, the same one the layers' signed links use. A
+  person sees their live Library layers (with `map_layers`), and the live layers of the packs they are in (with `mission_packs`,
+  whether or not they have `map_layers`). It imports the models, so it is called from the API's process.
 - Its owner's answer 4 left map layers **out of the mission overlay**: the MBTiles download stands in there. The strip is a different
   product, and the owner wants layers on it.
 
@@ -466,7 +469,7 @@ What that work already does, and what the strip relies on:
   strips. Ticked by default: the ones switched on in the Layers control, at the opacity set there. Layers that touch no strip are not
   offered. The brief's setup can offer the same choice later, since it uses the same drawer.
 - **Sent by reference, never as pixels.** The client sends each layer's file hash and opacity. The server keeps only the files that
-  `_seen_by` allows for the person asking, as the layers' signed links do, and ignores the rest without a word. This holds in a pack too:
+  `files_seen_by` allows for the person asking, as the layers' signed links do, and ignores the rest without a word. This holds in a pack too:
   every member may draw the pack's layers.
 - **Drawn in this order:** the base map, then each layer over it in the order the Layers control lists them, then the plan's vector marks
   (grid, route, doghouses, ticks, names). That is the map's own order.
@@ -476,8 +479,8 @@ What that work already does, and what the strip relies on:
   - kept with its alpha, since the base's tile reader flattens transparency onto grey and a layer's must not;
   - laid on the base at its opacity.
 
-  Its tiles come off the server's own disk, so a layer adds next to nothing to the job's time. The tile size is read from the record if
-  the map-layers work records it, else from the first tile.
+  Its tiles come off the server's own disk, so a layer adds next to nothing to the job's time. A missing tile is transparent; a file
+  gone from the disk (`LookupError`) leaves the layer off that strip, and the legend says so.
 - **"Where applicable":**
   - A layer is drawn only on the strips it reaches. Outside its bounds, and where its tiles are transparent, the base map shows.
   - Where the strip is finer than the layer's finest level, the layer is enlarged, and the legend says so (*ELLIJAY 1-50K enlarged 3×*),
@@ -490,10 +493,8 @@ What that work already does, and what the strip relies on:
   map (their M4). It needs only to read the `maplayer` records and pack items the feed already carries from API 4.0.0 (names, bounds,
   file hash), which it passes over today.
 
-**What it needs from the map-layers work, all already in its design:**
-- `maplayers.serve.tile` callable from the strip job's process;
-- the access check usable outside its own route;
-- the tile size, recorded or readable.
+**What it needs from the map-layers work** is in PR #214 (2026-12-06): `maplayers.serve.tile`, `maplayers.access.files_seen_by` and
+`tiles.tile_px`, none of them tied to its routes. `docs/MAP_LAYERS.md` §6.3 and §7 point back here.
 
 Nothing changes in their storage, routes or API version. The strip job takes a list of hashes, as `POST /api/map-layers/links` does.
 
@@ -582,7 +583,7 @@ prints, and opens on any tablet. Revisit if crews want strips that change with t
 - **Doctrine's symbols and colours** in `strip_overlay_svg`: black on white casing, ACP circle-dot, LZ triangle, red hazards.
 - **New marks**, from the data sent: doghouses, ticks and checkpoint times.
 - **The grid's spacing** follows the strip: 10 km at 1:250,000.
-- **Imported layers** (§5.4): only the files `_seen_by` allows for the person asking. Each is read through `maplayers.serve.tile`,
+- **Imported layers** (§5.4): only the files `maplayers.access.files_seen_by` allows for the person asking. Each is read through `maplayers.serve.tile`,
   turned with a transparent fill, and laid over the base at its opacity, under the vector marks.
 
 ### 7.3 Steps
