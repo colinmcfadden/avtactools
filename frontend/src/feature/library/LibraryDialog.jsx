@@ -8,6 +8,7 @@ import NameDialog from "../ui/NameDialog";
 import { dateAndTime } from "../ui/time";
 import { useToast } from "../ui/Toast";
 import { documentDetail } from "../documents/documentWords";
+import { layerDetail } from "../mapLayers/mapLayers";
 import { duplicateRecord, renameRecord } from "./libraryApi";
 import "./library.css";
 
@@ -19,7 +20,7 @@ import "./library.css";
  *
  * A source may add to that: `action` ({ icon, label, onClick }) a button beside the search (the Documents tab's Upload document),
  * `menu(entry)` items of its own after Rename, and `duplicable: false` to offer no Duplicate (a document is the paper as sent: a
- * second copy of it in the same Library is no use, docs/DOCUMENTS.md §6).
+ * second copy of it in the same Library is no use, docs/DOCUMENTS.md §6; so is a map layer, docs/MAP_LAYERS.md §7).
  */
 
 const TABS = [
@@ -29,6 +30,7 @@ const TABS = [
   { key: "threats", label: "Threats", icon: "diamond", noun: ["saved set of threats", "saved sets of threats"], search: "Search threats by name" },
   { key: "overlays", label: "Overlays", icon: "image", noun: ["saved map overlay", "saved map overlays"], search: "Search overlays by name" },
   { key: "documents", label: "Documents", icon: "file", noun: ["document", "documents"], search: "Search documents by name" },
+  { key: "maplayers", label: "Map layers", icon: "layers", noun: ["map layer", "map layers"], search: "Search map layers by name" },
 ];
 
 const SORTS = [
@@ -43,6 +45,7 @@ const metaFor = (kind, entry) => {
   if (kind === "threats") return `${entry.threat_count ?? 0} ${entry.threat_count === 1 ? "threat" : "threats"} · ${updated}`;
   if (kind === "overlays") return `${entry.summary || entry.file_name || "Map overlay"} · ${updated}`;
   if (kind === "documents") return [documentDetail(entry), updated].filter(Boolean).join(" · ");
+  if (kind === "maplayers") return [layerDetail(entry.data), updated].filter(Boolean).join(" · ");
   return updated;
 };
 
@@ -230,6 +233,8 @@ const LibraryDialog = ({ initialTab = "lz", sources, onClose, onAddToPack, onOpe
                         ? "No saved overlays yet. Import a .kmz or .kml file and choose Library."
                         : tab === "documents"
                           ? "No documents yet. Upload an OPORD or any other paper: a PDF, or a Word, Excel or PowerPoint file."
+                          : tab === "maplayers"
+                            ? "No map layers yet. Import an MBTiles, a GeoTIFF or a georeferenced PDF and it is made into tiles here."
                           : "No saved point sets yet. Make some, or import an .LPS file, and save them from the Imports panel."}
             </div>
           ) : (
