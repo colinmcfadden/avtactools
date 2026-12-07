@@ -27,6 +27,7 @@ import app.ezpztac.geo.MgrsConverter
 import app.ezpztac.geo.PlaceResult
 import app.ezpztac.geo.PlaceSearch
 import app.ezpztac.missionpacks.PackRef
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.missionpacks.PackStatus
 import app.ezpztac.model.LatLon
 import app.ezpztac.model.LocalPointMatch
@@ -180,6 +181,8 @@ data class OpenSetUi(
     val saveContents: List<String> = emptyList(),
     /** A Mission Pack's set: saved to the pack as it changes, with no *Save* of its own. Null for the person's own. */
     val inPack: InPackUi? = null,
+    /** A pack's set with nothing in it, in a pack that can be changed: its close takes it out of the pack ([PackRoutes.CLOSING_EMPTY]). */
+    val closesEmpty: Boolean = false,
 ) {
     /** Every point of its routes, shaping points included. */
     val pointCount: Int get() = routes.sumOf { it.pointCount }
@@ -368,7 +371,7 @@ class RoutesViewModel @Inject constructor(
         val detail = set?.let { detailOf(it, held) }
         RoutesUiState(
             sets = summaries.map { it.toRow(isOpen = it.uuid == set?.id) },
-            open = set?.let { openOf(it, held?.routeId, byId[it.id]) }?.let { open -> inPack(open, glance) },
+            open = set?.let { openOf(it, held?.routeId, byId[it.id]) }?.let { open -> inPack(open, glance, holdsNothing(set)) },
             alsoOpen = also,
             pack = glance?.let { packListOf(it, set?.id) },
             openCount = also.size + (if (set != null) 1 else 0),
@@ -468,7 +471,7 @@ class RoutesViewModel @Inject constructor(
      * The open set as a pack's item: its chips, where it is saved, who else is in it; no *Save* of its own. Told by its id, so one the pack's state does not list for
      * a moment is still the pack's, never a Library record.
      */
-    private fun inPack(open: OpenSetUi, glance: PackGlance?): OpenSetUi {
+    private fun inPack(open: OpenSetUi, glance: PackGlance?, empty: Boolean): OpenSetUi {
         val ref = PackRef.parse(open.uuid) ?: return open
         val ours = glance?.takeIf { it.uuid == ref.pack }
         val item = ours?.itemOf(open.uuid)
@@ -477,12 +480,17 @@ class RoutesViewModel @Inject constructor(
         return open.copy(
             chips = if (ours != null && item != null) packRouteChips(readOnly, PackFacts.original(item), PackFacts.fromLibrary(item), ours.waiting(item)) else emptyList(),
             madeUpName = false, sync = null, conflictOf = null,
+            // Its close takes a set with nothing in it out of the pack (OpenPack.closeHere), and says so; never in a read-only pack, where it is only closed.
+            closesEmpty = empty && ours != null && ours.loaded && !readOnly,
             inPack = InPackUi(
                 ours?.name ?: "the pack", (if (lock != null) ours.lockedLine else null) ?: ours?.savedLine ?: "Saved to the pack as you work.",
                 item?.let { ours.withItOpen(it.uuid) }?.let(PackFacts::alsoHere), readOnly, lock,
             ),
         )
     }
+
+    // Whether [set] holds nothing: no route (one the types cannot read counts), FLOT or phase line, as the pack would have it (PackRoutes.holdsNothing).
+    private fun holdsNothing(set: RouteSet): Boolean = set.routes.isEmpty() && set.unreadable.isEmpty() && PackRoutes.holdsNothing(set.extras)
 
     // Why the open set cannot be changed now: it is a read-only pack's. Every change asks first, so none is made only to be put back by the pack.
     private fun locked(): String? = pack.lockNow()?.reasonFor(session.active.value?.id)
@@ -736,7 +744,7 @@ class RoutesViewModel @Inject constructor(
     fun close(uuid: String) = run("The set could not be closed.") {
         // A pack's set is closed here and stays in the pack; nothing of the person's own comes back in its place.
         packItem(uuid)?.let { item ->
-            pack.closeItem(item)
+            pack.closeHere(item)                                                                     // one with nothing in it leaves the pack
             return@run
         }
         openSets.remove(uuid)

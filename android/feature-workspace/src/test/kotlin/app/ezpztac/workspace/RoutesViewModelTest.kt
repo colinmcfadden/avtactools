@@ -409,6 +409,31 @@ class RoutesViewModelTest {
     }
 
     @Test
+    fun `a pack's set with nothing in it closes out of the pack, one with a route or a line does not, and a read-only pack's never`() = runTest {
+        val r = rig()
+        val flot = FakeOpenPack.routes("rt-3", "LINES", routes = 0).let { item ->
+            item.copy(data = kotlinx.serialization.json.JsonObject((item.data as kotlinx.serialization.json.JsonObject) + ("flots" to kotlinx.serialization.json.Json.parseToJsonElement("[{\"id\": \"flot-1\", \"points\": []}]"))))
+        }
+        val items = listOf(FakeOpenPack.routes("rt-1", "SERIAL 1", routes = 1), FakeOpenPack.routes("rt-2", "SERIAL 2", routes = 0), flot)
+        r.pack.state.value = FakeOpenPack.open(items)
+        advanceUntilIdle()
+        r.model.openSet("pack:p:rt-2")
+        advanceUntilIdle()
+        assertTrue(r.state.open!!.closesEmpty)
+        r.model.openSet("pack:p:rt-1")
+        advanceUntilIdle()
+        assertFalse(r.state.open!!.closesEmpty)
+        r.model.openSet("pack:p:rt-3")
+        advanceUntilIdle()
+        assertFalse("its lines are something", r.state.open!!.closesEmpty)
+        r.model.openSet("pack:p:rt-2")
+        advanceUntilIdle()
+        r.pack.state.value = FakeOpenPack.open(items, session = FakeOpenPack.session(readOnly = true, status = "finished"))
+        advanceUntilIdle()
+        assertFalse(r.state.open!!.closesEmpty)
+    }
+
+    @Test
     fun `a pack opening says so in place of its route sets`() = runTest {
         val r = rig()
         r.pack.state.value = FakeOpenPack.open(emptyList(), session = null, status = app.ezpztac.missionpacks.PackStatus.LOADING)
