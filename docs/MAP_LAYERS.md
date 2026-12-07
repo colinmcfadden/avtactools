@@ -125,13 +125,17 @@ spin, costs that process and never the API; a refusal is said in the app's words
 ### 6.3 Serving the tiles: signed links
 
 Leaflet's tile requests carry no bearer token. `POST /api/map-layers/links` `{files: [sha256, …]}` answers, for each file the caller
-may see (a live layer of their Library, or a live item of a pack they are a member of), `{tiles, file}`:
+may see (a live layer of their Library, or a live item of a pack they are a member of: `maplayers/access.files_seen_by`), `{tiles, file}`:
 
 - `tiles`: `/api/map-layer-tiles/<sha256>/<token>/{z}/{x}/{y}`: public, no JWT, the token checked (an HMAC under a key made from
   `JWT_SECRET_KEY`, naming the file, the person and when it ends), answered from the file's read-only connection
   (`maplayers/serve.py`, as `charts/serve.py` keeps one a file), `private, max-age=86400`, `nosniff`, the image's own type. A tile not
   in the file is a 404.
 - `file`: `/api/map-layer-files/<sha256>/<token>/<name>.mbtiles`: the whole file, an attachment, ranges answered.
+
+**Work drawn on the server reads the same two things without the routes**: whether a person may see a file
+(`access.files_seen_by(user, digests)`) and a tile's bytes (`serve.tile(digest, z, x, y)`, rows from the north, `None` for a tile the
+file does not hold). The strip charts are to draw a person's layers that way (docs/STRIP_CHARTS.md §5.4).
 
 **A token ends at the second 6-hour boundary from when it is made** (so it lives 6 to 12 hours) and is the same throughout a window,
 so a tile's address is stable and the browser's cache holds; the web asks again every hour. Access is decided when a link is made:
@@ -144,12 +148,13 @@ A synced record (`SyncMixin`), as `SavedDocument`: `layer_data` is the JSON a pa
 ```json
 {"version": 1,
  "tiles": {"sha256": "…", "bytes": 81234567, "format": "png", "minzoom": 9, "maxzoom": 16,
-           "bounds": [-84.62, 34.41, -84.11, 34.92], "count": 21843},
+           "bounds": [-84.62, 34.41, -84.11, 34.92], "count": 21843, "tile_px": 256},
  "source": {"type": "mbtiles | geotiff | pdf", "name": "ELLIJAY 1-50K.pdf", "bytes": 48213004},
  "added_at": "2026-12-06T18:04:05Z"}
 ```
 
-with `tiles_sha256` and `tiles_bytes` columns beside it so the store finds what names a file without reading JSON. **A client never
+(`tile_px` is the tiles' side in pixels: 256 for a GeoTIFF or a PDF, an MBTiles' own for one; a description made before it was
+recorded has none, and a reader takes it from the file's first tile), with `tiles_sha256` and `tiles_bytes` columns beside it so the store finds what names a file without reading JSON. **A client never
 writes a layer's content**: the server makes every one (an upload, a copy), and a client renames (`PUT {name}`, `If-Match`) or deletes
 one (a tombstone). The feed's `maplayer` entries carry `data`. Routes: `GET /api/map-layers`, `GET/PUT/DELETE /api/map-layers/<id>`.
 
@@ -186,6 +191,7 @@ themselves are the web's and not in `contracts/openapi.yaml` until Android draws
 - **The Pack panel**: a *Map layers* group (a row switches it on and goes to it; rename, remove, *Save a copy to Library…*, *Download
   MBTiles*).
 - **Left out**: the mission overlay (each piece is drawn with them off, as the base map is); the LZ card shows them as the screen does.
+  Strip charts are to draw them on the server, over their base map (docs/STRIP_CHARTS.md §5.4; *Work drawn on the server*, §6.3).
 
 ## 8. Later
 

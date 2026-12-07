@@ -29,7 +29,7 @@ import entitlements  # noqa: E402
 import map_layer_samples as samples  # noqa: E402
 from auth_harness import NativeAuthCase  # noqa: E402
 from document_samples import encrypted, pdf_with  # noqa: E402
-from maplayers import convert, core, files, jobs, mbtiles, serve  # noqa: E402
+from maplayers import access, convert, core, files, jobs, mbtiles, serve  # noqa: E402
 from maplayers.core import MapLayerError  # noqa: E402
 from models import MissionPackItem, SavedMapLayer, User, db  # noqa: E402
 from routes.map_layer_routes import complete, map_layers_bp  # noqa: E402
@@ -98,8 +98,11 @@ class KindTests(unittest.TestCase):
         good = {'sha256': 'a' * 64, 'bytes': 10, 'format': 'png', 'minzoom': 3, 'maxzoom': 14,
                 'bounds': [-84.4, 34.7, -84.3, 34.8], 'count': 4}
         self.assertEqual(core.check_tiles({**good, 'extra': 1}), good)
+        # The tiles' size is kept where it is said (made since 2026-12-06), and a description from before it still holds.
+        self.assertEqual(core.check_tiles({**good, 'tile_px': 512}), {**good, 'tile_px': 512})
         for bad in ({'sha256': 'x'}, {'format': 'pbf'}, {'minzoom': 15}, {'bounds': [0, 0, 0, 0]}, {'count': 0},
-                    {'bounds': [-84.3, 34.7, -84.4, 34.8]}, {'bytes': True}):
+                    {'bounds': [-84.3, 34.7, -84.4, 34.8]}, {'bytes': True},
+                    {'tile_px': 32}, {'tile_px': 2048}, {'tile_px': 256.0}, {'tile_px': True}, {'tile_px': '256'}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 core.check_tiles({**good, **bad})
 
@@ -121,6 +124,7 @@ class GeoTiffTests(Folder, unittest.TestCase):
         rows, meta = tiles_of(self.path('map.tif.out.mbtiles'))
         self.assertEqual((meta['format'], meta['type'], meta['scheme'], meta['maxzoom']), ('png', 'overlay', 'tms', '14'))
         self.assertEqual(made['count'], len(rows))
+        self.assertEqual(made['tile_px'], 256)
         self.assertEqual(made['sha256'], hashlib.sha256(Path(self.path('map.tif.out.mbtiles')).read_bytes()).hexdigest())
         # Lower levels down to the one where the whole picture is one tile.
         self.assertEqual(len([key for key in rows if key[0] == made['minzoom']]), 1)
@@ -287,6 +291,15 @@ class MbtilesTests(Folder, unittest.TestCase):
         self.assertEqual(len([key for key in rows if key[0] == made['minzoom']]), 1)
         self.assertEqual(len([key for key in rows if key[0] == made['minzoom'] + 1]), 2 if made['minzoom'] < 13 else 4)
         self.assertEqual(meta['minzoom'], str(made['minzoom']))
+
+    def test_the_tiles_size_is_said_and_kept_through_the_lower_levels(self):
+        made = self.make('mbtiles', samples.mbtiles(self.path('in.mbtiles'), samples.ellijay_tiles(14)))
+        self.assertEqual(made['tile_px'], 256)
+        large = {key: samples.tile_png(size=512) for key in samples.ellijay_tiles(14)}
+        made = self.make('mbtiles', samples.mbtiles(self.path('large.mbtiles'), large))
+        self.assertEqual(made['tile_px'], 512)
+        rows, _meta = tiles_of(self.path('large.mbtiles.out.mbtiles'))
+        self.assertEqual({Image.open(io.BytesIO(data)).size for data in rows.values()}, {(512, 512)})
 
     def test_rows_counted_from_the_north_are_read_as_such(self):
         source = samples.ellijay_tiles(14)
@@ -719,6 +732,10 @@ class PackLayerTests(PackLayerCase):
             self.assertIn(digest, self.links(who['head'], digest))
         stranger = self.person('stranger@example.com', 'Stranger')
         self.assertEqual(self.links(stranger['head'], digest), {})
+        # The same question asked without the routes, as other work drawn on the server asks it (the strip charts).
+        with self.app.app_context():
+            for who, sees in ((self.alex, {digest}), (stranger, set())):
+                self.assertEqual(access.files_seen_by(db.session.get(User, who['id']), [digest, 'b' * 64, 'not a hash']), sees)
 
     def test_a_viewer_and_a_finished_pack_add_nothing(self):
         refused = self.client.post('/api/map-layers/uploads', headers=self.alex['head'],

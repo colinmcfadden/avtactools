@@ -15,11 +15,10 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-import pack_support as packs
 import sync_support as sync
 from entitlements import has_feature, require_feature
-from maplayers import core, files, jobs, serve
-from models import MissionPack, MissionPackItem, SavedMapLayer, User, db
+from maplayers import access, core, files, jobs, serve
+from models import SavedMapLayer, User, db
 
 map_layers_bp = Blueprint('map_layers', __name__)
 
@@ -335,24 +334,6 @@ def cancel_upload(upload_id):
 
 # -- Signed links ----------------------------------------------------------------------
 
-def _seen_by(user, digests):
-    """Of ``digests``, the files ``user`` may see: their live Library layers', and the live layers of the packs they are in."""
-    mine = {d for (d,) in SavedMapLayer.query.filter(SavedMapLayer.user_id == user.id, SavedMapLayer.deleted_at.is_(None),
-                                                     SavedMapLayer.tiles_sha256.in_(digests))
-            .with_entities(SavedMapLayer.tiles_sha256)} if has_feature(user, 'map_layers') else set()
-    rest = set(digests) - mine
-    if rest and has_feature(user, 'mission_packs'):
-        visible = {pack.id for pack in packs.visible_packs(user.id)}
-        if visible:
-            rows = (MissionPackItem.query.join(MissionPack, MissionPack.id == MissionPackItem.pack_id)
-                    .filter(MissionPackItem.pack_id.in_(visible), MissionPackItem.kind == 'maplayer',
-                            MissionPackItem.deleted_at.is_(None), MissionPack.deleted_at.is_(None))
-                    .with_entities(MissionPackItem.data))
-            for (data,) in rows:
-                mine |= core.hashes_of(data) & rest
-    return mine
-
-
 @map_layers_bp.route('/api/map-layers/links', methods=['POST'])
 @jwt_required()
 def links():
@@ -365,7 +346,7 @@ def links():
         return _error(f'Send files: a list of at most {MAX_LINKS} file hashes.', 400, 'invalid_files')
     secret = current_app.config['JWT_SECRET_KEY']
     answer, ends = {}, serve.ends_for()
-    for digest in sorted(_seen_by(me, set(wanted))):
+    for digest in sorted(access.files_seen_by(me, wanted)):
         if files.path_of(digest) is None:
             continue
         value, ends = serve.token(secret, digest, me.id)

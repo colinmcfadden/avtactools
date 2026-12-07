@@ -21,11 +21,10 @@ import time
 
 from PIL import Image
 
-from .core import MAX_UPLOAD_BYTES, MapLayerError
+from .core import MAX_TILE_PX, MAX_UPLOAD_BYTES, MIN_TILE_PX, MapLayerError
 
 MAX_ZOOM = 22
 MAX_TILE_BYTES = 4 * 1024 * 1024
-MAX_TILE_PX = 1024
 MAX_TILES = 4_000_000
 MAX_OVERVIEW_LEVELS = 8
 JPEG_QUALITY = 85
@@ -147,7 +146,7 @@ class Writer:
             for block in iter(lambda: f.read(1024 * 1024), b''):
                 digest.update(block)
         return {'sha256': digest.hexdigest(), 'bytes': os.path.getsize(self.path), 'format': fmt,
-                'minzoom': levels[0], 'maxzoom': top, 'bounds': bounds, 'count': self.count}
+                'minzoom': levels[0], 'maxzoom': top, 'bounds': bounds, 'count': self.count, 'tile_px': self.tile_px or 256}
 
     def abandon(self) -> None:
         try:
@@ -275,7 +274,7 @@ def repack(path: str, writer: Writer, progress=None) -> None:
             except Exception:  # noqa: BLE001 - a tile Pillow cannot read the header of is not kept
                 continue
             # A layer's tiles are one size, the first kept: a tile of another is not one of them.
-            if not (width == height and 64 <= width <= MAX_TILE_PX) or (writer.tile_px and width != writer.tile_px):
+            if not (width == height and MIN_TILE_PX <= width <= MAX_TILE_PX) or (writer.tile_px and width != writer.tile_px):
                 continue
             writer.tile_px = writer.tile_px or width
             y = row if xyz else (1 << z) - 1 - row

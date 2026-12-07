@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 KINDS = ('mbtiles', 'geotiff', 'pdf')
 KIND_WORDS = {'mbtiles': 'MBTiles', 'geotiff': 'GeoTIFF', 'pdf': 'Georeferenced PDF'}
 TILE_FORMATS = ('png', 'jpg', 'webp')
+MIN_TILE_PX = 64                            # a tile's side, square: what an MBTiles' tiles may be
+MAX_TILE_PX = 1024
 
 MAX_UPLOAD_BYTES = 2 * 1024 ** 3            # an upload, and the MBTiles made from it
 LIBRARY_MAX_LAYERS = 50
@@ -105,9 +107,15 @@ def check_tiles(tiles) -> dict:
           and _whole(tiles.get('count')) and tiles['count'] > 0
           and isinstance(bounds, list) and len(bounds) == 4 and all(_finite(v) for v in bounds)
           and -180 <= bounds[0] < bounds[2] <= 180 and -86 <= bounds[1] < bounds[3] <= 86)
-    if not ok:
+    # The tiles' size in pixels, square: written since 2026-12-06 (the strip charts draw from it), so absent from a description
+    # made before that, where a reader takes it from the file's first tile.
+    tile_px = tiles.get('tile_px')
+    if not ok or (tile_px is not None and not (_whole(tile_px) and MIN_TILE_PX <= tile_px <= MAX_TILE_PX)):
         raise ValueError('a description that does not hold')
-    return {key: tiles[key] for key in ('sha256', 'bytes', 'format', 'minzoom', 'maxzoom', 'bounds', 'count')}
+    kept = {key: tiles[key] for key in ('sha256', 'bytes', 'format', 'minzoom', 'maxzoom', 'bounds', 'count')}
+    if tile_px is not None:
+        kept['tile_px'] = tile_px
+    return kept
 
 
 def describe(tiles: dict, source_type: str, file_name: str, source_bytes: int) -> dict:
