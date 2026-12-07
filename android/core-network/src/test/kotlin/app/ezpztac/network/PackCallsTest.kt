@@ -142,6 +142,10 @@ class PackCallsTest {
             "packDocumentText", "pack document: its text", "GET", "$d/items/doc-1/text",
             check = { val text = it as DocumentText; assertEquals("OPORD 24-03 (OPERATION DARK KNIGHT)", text.pages.first()); assertFalse(text.truncated) },
         ) { packDocumentText(docs, "doc-1") },
+        Case(
+            "packDocumentOriginal", "pack document: a PDF has no original", "GET", "$d/items/doc-1/original",
+            check = { assertEquals("no_original", (it as ApiException).code) },
+        ) { runCatching { packDocumentOriginal(docs, "doc-1") }.exceptionOrNull() },
 
         // Members
         Case(

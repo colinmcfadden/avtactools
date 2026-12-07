@@ -1,7 +1,7 @@
 """Documents in the Library: ``/api/documents``, synced like a saved LZ (docs/DOCUMENTS.md §6).
 
-A document is a PDF and its page text, kept by their hashes in the document store (``documents.files``); the record holds the JSON
-that names them (``doc_data``). The server makes every document: an upload is read and, for an Office file, turned into a PDF here,
+A document is a PDF, its page text and the original it was made from, kept by their hashes in the document store
+(``documents.files``); the record holds the JSON that names them (``doc_data``). The server makes every document: an upload is read and, for an Office file, turned into a PDF here,
 so a client never sends a document's content, only the file, a name, a rename or a deletion. ``If-Match`` and ``Idempotency-Key`` work
 as for every saved record, a ``client_uuid`` makes an upload repeatable, and a deletion is a tombstone. Every route needs
 ``documents``; a write needs ``cloud_save`` too, as any saved record does.
@@ -73,25 +73,34 @@ def name_from(value, filename):
     return value, None
 
 
-def serve(digest, title, content_type):
+def serve(digest, title, content_type, extension=None, attachment=False):
     """One of a document's files, to whoever the caller has decided may read it (docs/DOCUMENTS.md §6).
 
     ``private, no-cache`` with the ETag Flask gives a file: a new version is a new file under the same address, so a cached copy is
     always asked about, and a 304 costs nothing. ``nosniff`` and a ``sandbox`` policy, so a PDF opened at its own address in a browser
-    runs nothing of its own. ``?download=1`` makes it an attachment."""
+    runs nothing of its own. ``?download=1`` makes it an attachment; an original (``attachment``) always is one, never shown."""
     path = files.path_of(digest) if digest else None
     if path is None:
         return _error('That file is not on this server.', 404, 'file_missing')
-    extension = 'pdf' if content_type == 'application/pdf' else 'json'
+    extension = extension or ('pdf' if content_type == 'application/pdf' else 'json')
     filename = (_UNSAFE_FILENAME.sub(' ', title or '').strip() or 'document')[:100] + f'.{extension}'
     response = send_file(path, mimetype=content_type, conditional=True, etag=True, max_age=None,
-                         as_attachment=request.args.get('download') == '1', download_name=filename)
+                         as_attachment=attachment or request.args.get('download') == '1', download_name=filename)
     response.cache_control.public = False
     response.cache_control.private = True
     response.cache_control.no_cache = True
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Content-Security-Policy'] = 'sandbox'
     return response
+
+
+def serve_original(data, title):
+    """A document's original (docs/DOCUMENTS.md §16.3), always as an attachment under its own extension, or why there is none."""
+    found = core.original_of(data)
+    if found is None:
+        return _error('This document keeps only its PDF.', 404, 'no_original')
+    digest, kind = found
+    return serve(digest, title, core.MEDIA_TYPES[kind], extension=core.EXTENSIONS.get(kind, kind), attachment=True)
 
 
 def _summary(d):
@@ -102,6 +111,7 @@ def _summary(d):
         'bytes': d.pdf_bytes,
         'source_type': d.source_type,
         'has_text': d.text_sha256 is not None,
+        'has_original': d.original_sha256 is not None,
         'created_at': d.created_at.isoformat(),
         'updated_at': d.updated_at.isoformat(),
         **sync.sync_fields(d),
@@ -135,11 +145,19 @@ def _fill(record, prepared, filename, source_bytes):
     record.page_count = prepared.pages
     record.pdf_bytes = len(prepared.pdf)
     record.source_type = prepared.kind
+    record.original_sha256 = prepared.original_sha256
+    record.original_bytes = len(prepared.original) if prepared.original is not None else 0
+
+
+def kept_bytes(prepared):
+    """What an upload counts against a Library's or a pack's room: its PDF and its original."""
+    return len(prepared.pdf) + (len(prepared.original) if prepared.original is not None else 0)
 
 
 def library_use(user_id):
-    """``(documents, bytes)`` of the caller's live Library."""
-    count, used = (db.session.query(func.count(SavedDocument.id), func.coalesce(func.sum(SavedDocument.pdf_bytes), 0))
+    """``(documents, bytes)`` of the caller's live Library: every PDF and original it keeps."""
+    kept = func.coalesce(SavedDocument.pdf_bytes, 0) + func.coalesce(SavedDocument.original_bytes, 0)
+    count, used = (db.session.query(func.count(SavedDocument.id), func.coalesce(func.sum(kept), 0))
                    .filter(SavedDocument.user_id == user_id, SavedDocument.deleted_at.is_(None)).one())
     return count, int(used or 0)
 
@@ -149,7 +167,11 @@ def _library_full():
 
 
 def _old_hashes(record):
-    return {d for d in (record.pdf_sha256, record.text_sha256) if d}
+    return {d for d in (record.pdf_sha256, record.text_sha256, record.original_sha256) if d}
+
+
+def _kept_by(record):
+    return (record.pdf_bytes or 0) + (record.original_bytes or 0)
 
 
 @documents_bp.route('/api/documents', methods=['GET'])
@@ -197,7 +219,7 @@ def create_document():
         prepared = core.prepare(data, filename)
     except core.DocumentError as error:
         return refusal(error)
-    if used + len(prepared.pdf) > core.LIBRARY_MAX_BYTES:
+    if used + kept_bytes(prepared) > core.LIBRARY_MAX_BYTES:
         return _library_full()
 
     record = SavedDocument(user_id=user_id, name=name, client_uuid=client_uuid or sync.new_client_uuid())
@@ -205,7 +227,7 @@ def create_document():
     with files.held():
         # Asked again under the lock: uploads side by side each passed the check above while the other converted.
         count, used = library_use(user_id)
-        if count >= core.LIBRARY_MAX_DOCUMENTS or used + len(prepared.pdf) > core.LIBRARY_MAX_BYTES:
+        if count >= core.LIBRARY_MAX_DOCUMENTS or used + kept_bytes(prepared) > core.LIBRARY_MAX_BYTES:
             return _library_full()
         files.keep(prepared)
         db.session.add(record)
@@ -283,7 +305,7 @@ def new_version(document_id):
     except core.DocumentError as error:
         return refusal(error)
     _count, used = library_use(user_id)
-    if used - saved.pdf_bytes + len(prepared.pdf) > core.LIBRARY_MAX_BYTES:
+    if used - _kept_by(saved) + kept_bytes(prepared) > core.LIBRARY_MAX_BYTES:
         return _library_full()
 
     with files.held():
@@ -296,7 +318,7 @@ def new_version(document_id):
         if early is not None:
             return early
         _count, used = library_use(user_id)
-        if used - saved.pdf_bytes + len(prepared.pdf) > core.LIBRARY_MAX_BYTES:
+        if used - _kept_by(saved) + kept_bytes(prepared) > core.LIBRARY_MAX_BYTES:
             return _library_full()
         before = _old_hashes(saved)
         files.keep(prepared)
@@ -325,8 +347,8 @@ def delete_document(document_id):
     before = _old_hashes(saved)
     # A tombstone, so a device that was offline learns of the deletion, with the content gone; the files go once nothing names them.
     saved.doc_data = {}
-    saved.pdf_sha256 = saved.text_sha256 = saved.source_type = None
-    saved.page_count = saved.pdf_bytes = 0
+    saved.pdf_sha256 = saved.text_sha256 = saved.source_type = saved.original_sha256 = None
+    saved.page_count = saved.pdf_bytes = saved.original_bytes = 0
     saved.name = ''
     sync.stamp(saved, user_id, sync.idempotency_key(request), deleted=True)
     db.session.commit()
@@ -354,3 +376,15 @@ def document_text(document_id):
     if saved.text_sha256 is None:
         return _error('This document has no text to search (a scan?).', 404, 'no_text')
     return serve(saved.text_sha256, saved.name, 'application/json')
+
+
+@documents_bp.route('/api/documents/<int:document_id>/original', methods=['GET'])
+@jwt_required()
+@require_feature('documents')
+def document_original(document_id):
+    """The file the document was made from (docs/DOCUMENTS.md §16.3): always a download, never shown, 404 ``no_original`` when only
+    its PDF is kept."""
+    saved = _live(int(get_jwt_identity()), document_id)
+    if not saved:
+        return _error('Not found', 404, 'not_found')
+    return serve_original(saved.doc_data, saved.name)

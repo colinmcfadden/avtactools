@@ -8,7 +8,7 @@ import "./documents.css";
 
 /*
  * A new version of a document (docs/DOCUMENTS.md §5.5): a file chosen, then uploaded under the same name and identity, the dialog
- * waiting while the server reads it (and turns a Word, Excel or PowerPoint file into a PDF, which can take a minute). A refusal is
+ * waiting while the server reads it (and turns an office file into a PDF, which can take a minute). A refusal is
  * said here, in the server's words where it gave some, and the file can be chosen again. `onUpload(file)` resolves once it is kept.
  * `where` says who sees the new version: the person's own devices, or everyone in a pack.
  */
@@ -37,7 +37,7 @@ const DocumentVersionDialog = ({ name, where, conversion = true, onUpload, onCan
       icon="upload"
       onClose={busy ? undefined : onCancel}
       dismissible={!busy}
-      note={conversion ? "PDF, Word, Excel or PowerPoint, up to 25 MB" : "PDF, up to 25 MB (this server does not convert Office files)"}
+      note={conversion ? "PDF, Word, Excel, PowerPoint, OpenDocument, RTF, text, CSV or a picture, up to 25 MB" : "PDF or a picture, up to 25 MB (this server does not convert office files)"}
       footer={
         <>
           <button type="button" className="ui-btn ui-btn--ghost ui-btn--38" onClick={onCancel} disabled={busy}>

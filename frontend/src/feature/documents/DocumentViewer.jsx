@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Draggable from "react-draggable";
 import Icon from "../ui/Icon";
+import Menu, { MenuItem, useMenu } from "../ui/Menu";
 import Spinner from "../ui/Spinner";
 import { findInDocument } from "./documentSearch";
 import { openPdf } from "./pdfLoader";
@@ -15,7 +16,8 @@ import "./documents.css";
  * server's page text (documentSearch.js). No link is followed and nothing in the PDF runs (pdfLoader.js).
  *
  * `loadPdf` gives the PDF's bytes and `loadText` its page text (`{ pages }`, or null for a scan); both are the caller's, so a Library
- * document and a pack's are read the same way.
+ * document and a pack's are read the same way. `original`, where the document keeps the file it was made from (§16.3), is
+ * `{ title, download }`: the download button then offers the PDF and the original.
  */
 
 const PLACE_KEY = "ezpz.documentViewer";
@@ -134,8 +136,9 @@ const PdfPage = ({ doc, number, width, ratio, near, registerRef }) => {
   );
 };
 
-const DocumentViewer = ({ title, detail, loadPdf, loadText, onClose }) => {
+const DocumentViewer = ({ title, detail, loadPdf, loadText, original, onClose }) => {
   const narrow = useNarrow();
+  const downloads = useMenu();
   const windowRef = useRef(null);
   const scrollRef = useRef(null);
   const findRef = useRef(null);
@@ -343,9 +346,21 @@ const DocumentViewer = ({ title, detail, loadPdf, loadText, onClose }) => {
           <div className="document-viewer__name">{title}</div>
           {detail && <div className="document-viewer__detail">{detail}</div>}
         </div>
-        <button type="button" className="ui-btn ui-btn--ghost ui-btn--30 ui-btn--square" aria-label="Download PDF" title="Download PDF" disabled={status !== "ready"} onClick={download}>
-          <Icon name="download" size={16} />
-        </button>
+        {original ? (
+          <>
+            <button type="button" className="ui-btn ui-btn--ghost ui-btn--30 ui-btn--square" aria-label="Download" title="Download" {...downloads.buttonProps}>
+              <Icon name="download" size={16} />
+            </button>
+            <Menu open={downloads.open} onClose={downloads.close} anchorRef={downloads.anchorRef} label="Download" align="end" width={250}>
+              <MenuItem icon={<Icon name="download" size={15} />} title="Download PDF" disabled={status !== "ready"} onClose={downloads.close} onSelect={download} />
+              <MenuItem icon={<Icon name="download" size={15} />} title={original.title} text="The file it was made from" onClose={downloads.close} onSelect={original.download} />
+            </Menu>
+          </>
+        ) : (
+          <button type="button" className="ui-btn ui-btn--ghost ui-btn--30 ui-btn--square" aria-label="Download PDF" title="Download PDF" disabled={status !== "ready"} onClick={download}>
+            <Icon name="download" size={16} />
+          </button>
+        )}
         <button type="button" className="ui-btn ui-btn--ghost ui-btn--30 ui-btn--square" aria-label="Close" title="Close" onClick={onClose}>
           <Icon name="x" size={16} />
         </button>

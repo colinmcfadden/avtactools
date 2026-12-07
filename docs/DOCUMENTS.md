@@ -1,6 +1,6 @@
 # Documents — plan
 
-Status: **decided** (2026-11-22; the owner's answers are §13). D1 to D3 (the server, the web, Android) are built and D4 (iOS) is planned. **Two follow-ups are decided (the owner, 2026-12-02), not built**: D5, more formats with the original kept for download (§16), and D6, a Google Drive folder in a pack, as a link and then as files picked from Drive (§17); the questions are §18 and the answers §19. The owner asked for a place to keep the OPORD and the other papers of a mission
+Status: **decided** (2026-11-22; the owner's answers are §13). D1 to D3 (the server, the web, Android) are built and D4 (iOS) is planned. **Two follow-ups are decided (the owner, 2026-12-02)**: D5, more formats with the original kept for download (§16), **its server and web built** (D5a, D5b: §16.8) and Android and iOS next, and D6, a Google Drive folder in a pack, as a link and then as files picked from Drive (§17), not built; the questions are §18 and the answers §19. The owner asked for a place to keep the OPORD and the other papers of a mission
 beside its plan, to look through quickly while planning: a document is uploaded to a person's **Library** or into a **Mission Pack**,
 where it sits in the Pack panel's **Items** beside the LZ/PZs, route sets and point sets. Word, Excel, PowerPoint and PDF are taken, and
 every one is **shown as a PDF**, on the web, Android and later iOS. It is **not an editor**: a document is read, never changed, with a
@@ -400,6 +400,11 @@ pack's documents and opens them). Launching is taking the key out of `DEFAULT_OF
 
 - Deploy Gotenberg at one exact version ≥ 8.34.0 with the flags of §4.1 (and re-check the brief's print with it), or say to keep 8.21.1
   for the brief and run a second Gotenberg for documents.
+- **With D5** (§16.8), try on the Gotenberg chosen, before staging takes uploads: that a `.txt` and a `.csv` holding HTML, or Flat
+  OpenDocument XML, are printed as text and fetch nothing; that a `.csv` with `=WEBSERVICE("https://…")` or `=cmd|' /c calc'!A0`
+  fetches and runs nothing while it converts; and that a `.docx` whose template is fetched from elsewhere converts without fetching
+  it (the API keeps such a file as a PDF only, but LibreOffice still reads it). If any does, the text kinds go to LibreOffice as
+  something it cannot read as anything else, or are refused, before production.
 - Mount `/data/documents/prod` and `/data/documents/staging` and set `DOCUMENTS_DIR` on each API. Decide whether it is backed up off the
   VM: documents can be uploaded again by whoever has the paper, and a backup keeps a deleted one.
 - `pip install -r requirements.txt` picks up pypdf.
@@ -420,7 +425,7 @@ updated in the same commit, a PR to `develop`.
 | **D3 Android** | core-network, `RecordKind.DOCUMENT`, `DocumentFiles`, `feature-documents`, the Library tab, the Pack panel's group, Import and the share target, `FileKinds`, the ports held to the fixtures, `ezpz.apiMajors`; AGENTS.md §17, `docs/HANDOFF.md`. **Built** (`feat/documents-android`), with database version 6 and the upload's priority by method (§9.2); not yet run on a device | D1 (D2 for the fixtures it writes) |
 | **D4 iOS** | The section of §9.4 in `docs/IOS_PLAN.md`. **Planned** (its §1.5, 2026-11-30); built as the iOS plan's step ID | the iOS plan on `develop` |
 | launch | Take `documents` out of `DEFAULT_OFF` (the owner) | D2, D3 tried on a device |
-| **D5** | More formats and the original kept (§16): D5a server, D5b web, D5c Android, then iOS's §1.5. **Decided** (§19), not built | D1 to D3 |
+| **D5** | More formats and the original kept (§16): D5a server, D5b web, D5c Android, then iOS's §1.5. **D5a and D5b built** (§16.8); D5c and iOS next | D1 to D3 |
 | **D6** | A Google Drive folder in a pack (§17): A, the link, then B, files picked from Drive kept in step; server and web first, then Android, then iOS. **Decided** (§19), not built | D5 for B (its files are made PDFs as §16 makes them) |
 
 ---
@@ -473,7 +478,8 @@ volume's free space).
 
 The owner, after D1 to D3: *"Let's make sure I can open PowerPoint, Excel sheets, etc. in the documents area as well. They can be
 converted to a PDF or use native Android/iOS/browser based tools for previewing. But I want to be able to at least view and download
-popular formats."* Nothing here is built. The questions it asked are §18; the owner's answers, which take every proposal here, are §19.
+popular formats."* The questions it asked are §18; the owner's answers, which take every proposal here, are §19. **The server and the web
+are built** (D5a, D5b); what they do where it differs from the plan below is §16.8.
 
 ### 16.1 What works where today
 
@@ -515,10 +521,10 @@ a format crews rarely send; HTML and SVG would also fetch what they link to.
 **This reverses decision 2 of 2026-11-22** (§4.3, §13), so it is the owner's to make (§18, question 2). Proposed: keep it, and download
 both.
 
-- **What changes.** `source.sha256` in the JSON of §2 (an optional field), a column `source_sha256` on `saved_document` (added by
-  `schema_sync`, as the saved records' other columns were), counted with the PDF and the text wherever a file is released or swept
+- **What changes.** `original: {sha256, bytes}` in the JSON of §2 (an optional field; planned as `source.sha256`), columns
+  `original_sha256` and `original_bytes` on `saved_document` (added by `schema_sync`, as the saved records' other columns were), counted with the PDF and the text wherever a file is released or swept
   (§5.3), and a route beside `…/pdf` in the Library and a pack: **`GET …/original`**, always an attachment, its type the format's media
-  type, with the file routes' `private, no-cache`, `ETag`, `nosniff` and `sandbox`. A PDF's original is its PDF (one file, one hash).
+  type, with the file routes' `private, no-cache`, `ETag`, `nosniff` and `sandbox`. A PDF's original is its PDF (one file, one hash: it has no `original`, and `has_original` is false).
   An image's original is the image as kept, without its metadata, not the bytes sent; the review says so.
 - **What a download serves: both, named.** *Download PDF* and *Download original (Word)*, on every client. The viewer still shows the
   PDF, so search and the page count are the same everywhere; the original is for editing elsewhere and for the native previews of
@@ -530,7 +536,7 @@ both.
   review says *Kept as a PDF only: this file has macros.* (Refusing it, so the person saves it as `.docx` first, is the stricter choice.)
 - **Storage.** An Office document keeps up to 25 MB more than today. The Library's and a pack's 1 GB count every file a document keeps;
   the rest of §5.4 stands. A real OPORD's `.docx` is a few hundred KB; a briefing deck 10 to 25 MB, its PDF often smaller.
-- **Documents uploaded before D5 have no original**: their JSON has no `source.sha256`, and every client offers the PDF alone for them.
+- **Documents uploaded before D5 have no original**: their JSON has no `original`, and every client offers the PDF alone for them.
   A new version adds one.
 
 ### 16.4 Native previews
@@ -556,17 +562,75 @@ Every client keeps showing the PDF. The kept original adds the platform's own lo
 ### 16.6 The API
 
 `source.type` and the summaries' `source_type` are enums in responses (`contracts/openapi.yaml`), and widening one is breaking (AGENTS.md
-§6): D5 is **API 4.0.0**, with majors 1 to 4 served. Nothing a client already does breaks on a type it does not know: the web's and
-Android's `sourceWords` say nothing for one. `source.sha256` and the `…/original` routes are additive.
+§6): D5 is **API 5.0.0**, with majors 1 to 5 served (it was planned as 4.0.0, which the map layers took on `develop` meanwhile). Nothing a client already does breaks on a type it does not know: the web's and
+Android's `sourceWords` say nothing for one. `original`, the summaries' `has_original`, `source.pdf_only` and the `…/original` routes are additive.
 
 ### 16.7 Steps
 
 | Step | What |
 |---|---|
-| **D5a Server** | `kind_of` for the new formats and the macro mark; images through Pillow; the original kept, its column, its routes in the Library and a pack, its hash in the release and the sweep; the API at 4.0.0 with recorded responses; tests for each format's sniff and each hostile case (an ODF zip that is not one, a CSV that is binary, an image bomb, a macro file's original not kept) |
-| **D5b Web** | `detectImport` for the new formats (ODF's `mimetype` before Office's parts and the mission's; JPEG and PNG out of the image-overlay refusal, TIFF left in it), the accept lists, the review's lines (hidden content, macros, no metadata), *Download original* in the viewer and every document's menu, the source words (*from OpenDocument*, *image*), `apiSupport.json` 4 |
-| **D5c Android** | `FileKinds`, `DocumentPick`'s and the SEND filter's types (JPEG and PNG in the SEND filter put EZ/PZ in every photo's share sheet: §18, question 4), the original kept by hash when first asked for, *Open in another app* and *Save original to device*, the source words, `ezpz.apiMajors` 4 |
+| **D5a Server** | `kind_of` for the new formats and the macro mark; images through Pillow; the original kept, its column, its routes in the Library and a pack, its hash in the release and the sweep; the API at 5.0.0 with recorded responses; tests for each format's sniff and each hostile case (an ODF zip that is not one, a CSV that is binary, an image bomb, a macro file's original not kept) |
+| **D5b Web** | `detectImport` for the new formats (ODF's `mimetype` before Office's parts and the mission's; JPEG and PNG out of the image-overlay refusal, TIFF left in it), the accept lists, the review's lines (hidden content, macros, no metadata), *Download original* in the viewer and every document's menu, the source words (*from OpenDocument*, *image*), `apiSupport.json` 5 |
+| **D5c Android** | `FileKinds`, `DocumentPick`'s and the SEND filter's types (JPEG and PNG in the SEND filter put EZ/PZ in every photo's share sheet: §18, question 4), the original kept by hash when first asked for, *Open in another app* and *Save original to device*, the source words, `ezpz.apiMajors` 5 |
 | **iOS** | `docs/IOS_PLAN.md` §1.5 gains QuickLook of the original, HEIC to JPEG on the device and the new formats in its document types |
+
+### 16.8 As built (D5a, D5b)
+
+What the server and the web do, where it is more exact than, or differs from, the plan above.
+
+- **What is taken, by content** (`documents/core.kind_of`, the web's `detectImport` the same): `%PDF-` in the first KB; a zip, read by
+  its central directory (its end record found first), is Office by its parts (`[Content_Types].xml` and Word's, Excel's or
+  PowerPoint's main part, the macro-enabled type where a `vbaProject.bin` is among them) or OpenDocument by its `mimetype` entry (80
+  bytes read, one of the three types; any other is refused, never taken for a mission); an OLE file is a legacy Office file by its
+  name, its macro storages (`Macros`, `VBA`, `_VBA_PROJECT_CUR`, `_VBA_PROJECT`, read in UTF-16 as OLE names them) marking it, and an
+  `EncryptedPackage` refused as before; `{\rtf`; JPEG's and PNG's marks. **Text is the one kind taken by its name** (`.txt`, `.csv`),
+  once nothing else's mark is found, at most 5 MB (413 `file_too_large`), and only when it reads as text (`text_of`): UTF-8 with or
+  without its byte order mark, UTF-16 with one, else Windows-1252, with no control character but tab, line feed, carriage return, form
+  feed and DOS's end of file (400 `unreadable`). It goes to LibreOffice as UTF-8 with a byte order mark (so Calc and Writer read it
+  whatever it was) and is kept as it was sent. Anything else is 415 `unsupported_type`: GIF, TIFF and HEIC included.
+- **What keeps its PDF only** (`source.pdf_only`, and no `original`), a little more than §16.3 planned, from the independent
+  review of D5:
+  - `macros`: a macro-enabled OOXML file, or one whose relationships name a `vbaProject` part whatever it is called; an
+    OpenDocument file with a `Basic/` or `Scripts/` library; a legacy file with a macro storage (its names matched in any case, as
+    a compound file's are).
+  - `objects`: an RTF holding `\object` or `\objdata`; an OOXML file with an ActiveX control, anything embedded but Office's
+    own files and pictures (an OLE object, a package, a macro-enabled workbook), or a template, OLE object, frame or subdocument
+    fetched from elsewhere when it opens (`TargetMode="External"`, the "Follina" pattern). A link to the web is no such thing.
+    Relationships past 16 MB, or a part that cannot be read, cost the original too.
+  - `legacy`: **every `.doc`, `.xls` and `.ppt`** (planned for `.ppt` alone). The server does not read their streams far enough to
+    rule out what could run: an `.xls`'s Excel 4.0 macro sheets live in its workbook stream, a `.ppt`'s project in its
+    presentation's, and a `.ppt` with a stream named as Word's reads as a `.doc`.
+  - The upload review says why (*Kept as a PDF only: this file has macros.*).
+  - **Not looked for**, and the owner's to weigh: DDE fields in a Word file or an RTF (Office asks before it runs one), and a CSV's
+    formulas (`=cmd|…`, which Excel asks about too); what LibreOffice does with them while it converts is in §10's check of the
+    Gotenberg deployed.
+- **A picture** is turned upright, kept at most 4,000 px a side (`IMAGE_MAX_EDGE_PX`; the survey's photos stay at theirs) and
+  re-encoded with nothing of the file's metadata (`survey/assets.prepare_photo`, its limits read when it is called), JPEG as JPEG and
+  PNG as PNG. That is its original. Its PDF is written on the API, one page the picture's shape with its long side 11 in (a JPEG as
+  it is, `DCTDecode`; a PNG flattened onto white, `FlateDecode`), so a picture needs no Gotenberg. A picture Pillow will not open
+  whole is 400 `unreadable`, one past 50 megapixels (`IMAGE_MAX_PIXELS`: a 48-megapixel phone photo passes) 413
+  `image_too_large`. A JPEG holding more than one picture (MPO, a phone's photo with its depth or gain map) is its first; 16-bit
+  grey is brought to 8 bits before anything else. **Memory**: a JPEG is decoded reduced where that is still large enough, the
+  picture is turned once it is small, and one picture is made at a time (`_picturing`): about half a GB at 49 megapixels, beside
+  SAM's gigabyte in the one worker.
+- **Gotenberg's routes**: a spreadsheet (`.xls`, `.xlsx`, `.xlsm`, `.ods`, `.csv`) is one page a sheet, as before; the macro-enabled,
+  OpenDocument, RTF and text types are sent under their own extensions.
+- **The JSON** of §2 gains `original: {sha256, bytes}` where one is kept and `source.pdf_only` where it is not; the summaries gain
+  `has_original`. `GET …/original` (the Library's and a pack's) serves it as the PDF is served (`ETag`, ranges, `private, no-cache`,
+  `nosniff`, `sandbox`), always `attachment` under the document's name and its type's extension (`.jpg` for a JPEG), its
+  `Content-Type` the format's own; 404 `no_original` where only the PDF is kept. Recorded in `contracts/fixtures/network/responses.json`.
+- **The room** (the Library's and a pack's 1 GB) counts a document's PDF and its original (`core.kept_bytes_of`) in an upload, a new
+  version, a copy in or out and an update from the original; the 25 MB an upload and 50 MB a PDF are unchanged. The original's hash is
+  named wherever the PDF's is (`files.hashes_held_by`, the release and the daily sweep; `saved_document.original_sha256` is indexed,
+  added at startup on an existing table by `schema_sync.ensure_index`). A pack's new version asked again is the same only when its
+  original is the one the item keeps, or, with none, its PDF is (`core.same_version`): the document's own PDF sent to take a
+  `.docx`'s place is a new version, and lets the `.docx` go.
+- **The web**: every document's menu (the Library's, the Pack panel's) and the viewer's download button offer *Download original
+  (Word)* beside *Download PDF* where one is kept (`documentWords.hasOriginal`, `originalTitle`), the viewer following a new
+  version's (`libraryOriginal`, a Library document; a pack's opens again); a row says *from OpenDocument*,
+  *from CSV*, *from a picture*. The picker and the review offer PDFs, JPEGs and PNGs everywhere and the rest only where the server
+  converts (`needsConversion`); a file named `.png` that is not one is no document, and a world file (`.pgw`, `.jgw`, `.tfw`) is
+  still refused as a layer. `apiSupport.json` lists 1 to 5.
 
 ---
 
@@ -692,7 +756,7 @@ Most of it is the documents machinery already built:
    policy requires); for B, Google's Picker script on the web, loaded only when it opens. A and D5 need none (Pillow, LibreOffice and
    `@react-oauth/google` are here already).
 
-Taken as defaults, for the owner to overturn: API 4.0.0 for D5's new types (§16.6); a Drive file renamed and removed in Drive, not in
+Taken as defaults, for the owner to overturn: a new API major for D5's new types (§16.6; 5.0.0 as built); a Drive file renamed and removed in Drive, not in
 EZ/PZ; the 15-minute look while a pack is open; nothing written back to Drive in v1; connecting a Drive on the web first.
 
 ---

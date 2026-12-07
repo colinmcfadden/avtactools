@@ -87,7 +87,19 @@ OFFICE_TYPES = {
     'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'ppt': 'application/vnd.ms-powerpoint',
     'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    # docs/DOCUMENTS.md §16.2: the same with macros (which LibreOffice never runs), OpenDocument, rich text, text and CSV.
+    'docm': 'application/vnd.ms-word.document.macroEnabled.12',
+    'xlsm': 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    'pptm': 'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
+    'odt': 'application/vnd.oasis.opendocument.text',
+    'ods': 'application/vnd.oasis.opendocument.spreadsheet',
+    'odp': 'application/vnd.oasis.opendocument.presentation',
+    'rtf': 'application/rtf',
+    'txt': 'text/plain',
+    'csv': 'text/csv',
 }
+# Laid out one page a sheet.
+SPREADSHEETS = ('xls', 'xlsx', 'xlsm', 'ods', 'csv')
 OFFICE_TIMEOUT_S = 120
 
 # Office files are converted only by a Gotenberg that says it is this or later: before 8.34.0 its LibreOffice fetched a document's
@@ -129,8 +141,8 @@ def converts_office(now=None):
 
 
 def convert_office(data, kind, max_bytes=50 * 1024 * 1024):
-    """The PDF LibreOffice makes of an Office file, or Unavailable, Refused, Busy or Failed. ``kind`` is the file's type as read from its
-    content (``docx``, ``xls``…), which names the file for LibreOffice: it picks its import filter by the extension.
+    """The PDF LibreOffice makes of an office file, or Unavailable, Refused, Busy or Failed. ``kind`` is the file's type as read from its
+    content (``docx``, ``xls``, ``odt``, ``csv``…), which names the file for LibreOffice: it picks its import filter by the extension.
 
     A spreadsheet is laid out one page a sheet (``singlePageSheets``), so a sync matrix reads as one page to zoom into rather than forty
     cut at its print area. Gotenberg must be 8.34.0 or later, which drops a document's linked content rather than fetching it, and run
@@ -141,7 +153,7 @@ def convert_office(data, kind, max_bytes=50 * 1024 * 1024):
     if not converts_office():
         raise Unavailable(f'Gotenberg is not {".".join(map(str, OFFICE_MIN_VERSION))} or later (or did not say its version)')
     form = dict(_OFFICE_FORM)
-    if kind in ('xls', 'xlsx'):
+    if kind in SPREADSHEETS:
         form['singlePageSheets'] = 'true'
     parts = [('files', (f'document.{kind}', data, OFFICE_TYPES[kind]))]
     try:

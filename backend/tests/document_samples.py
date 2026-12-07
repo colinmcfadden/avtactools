@@ -58,13 +58,53 @@ def encrypted(pdf, user_password, owner_password='owner'):
     return out.getvalue()
 
 
-def ooxml(kind):
-    """A zip shaped as a .docx, .xlsx or .pptx: the parts the server reads its type from. LibreOffice is stood in for in the tests."""
+def _part(archive, name, data, compress_type=zipfile.ZIP_STORED):
+    """Writes a zip entry dated 1 January 1980 (the zip format's first day), so a sample is the same bytes on every run: the
+    network fixtures record its hash as the document's original."""
+    entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    entry.compress_type = compress_type
+    archive.writestr(entry, data)
+
+
+def ooxml(kind, macros=False, parts=None):
+    """A zip shaped as a .docx, .xlsx or .pptx: the parts the server reads its type from, a macro project's with ``macros``, and
+    any ``parts`` (name to text) besides. LibreOffice is stood in for in the tests."""
     main = {'docx': 'word/document.xml', 'xlsx': 'xl/workbook.xml', 'pptx': 'ppt/presentation.xml'}[kind]
     out = io.BytesIO()
     with zipfile.ZipFile(out, 'w') as archive:
-        archive.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
-        archive.writestr(main, '<root/>')
+        _part(archive, '[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        _part(archive, main, '<root/>')
+        if macros:
+            _part(archive, main.split('/')[0] + '/vbaProject.bin', b'\xd0\xcf\x11\xe0 a macro project')
+        for name, content in (parts or {}).items():
+            _part(archive, name, content, zipfile.ZIP_DEFLATED)
+    return out.getvalue()
+
+
+def odf(kind, macros=False, mimetype=None):
+    """A zip shaped as an OpenDocument file: its ``mimetype`` first, as the format writes it, and a Basic library with ``macros``."""
+    mimetype = mimetype or {'odt': 'text', 'ods': 'spreadsheet', 'odp': 'presentation'}[kind]
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as archive:
+        _part(archive, 'mimetype', f'application/vnd.oasis.opendocument.{mimetype}')
+        _part(archive, 'content.xml', '<office:document-content/>', zipfile.ZIP_DEFLATED)
+        if macros:
+            _part(archive, 'Basic/Standard/Module1.xml', '<script:module/>')
+    return out.getvalue()
+
+
+def picture(fmt='JPEG', size=(64, 48), gps=True, mode='RGB'):
+    """A JPEG or a PNG of ``size``, carrying a GPS position in its EXIF (as a phone's photo does) when ``gps``."""
+    from PIL import Image
+    image = Image.new(mode, size, (200, 30, 30, 128) if mode == 'RGBA' else (200, 30, 30))
+    out = io.BytesIO()
+    if gps:
+        exif = Image.Exif()
+        exif[0x8825] = {1: 'N', 2: (34.0, 47.0, 2.0), 3: 'W', 4: (84.0, 4.0, 55.0)}     # GPSInfo: north Georgia
+        exif[0x010F] = 'PhoneMaker'
+        image.save(out, fmt, exif=exif)
+    else:
+        image.save(out, fmt)
     return out.getvalue()
 
 

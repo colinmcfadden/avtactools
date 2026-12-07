@@ -1,12 +1,14 @@
 import { act, render, screen } from "@testing-library/react";
 import React from "react";
-import { randomId } from "./documentsApi";
+import { listDocuments, randomId } from "./documentsApi";
+import { saveFile } from "./savePdf";
 import { useDocuments } from "./useDocuments";
 
 vi.mock("./documentsApi", async (importOriginal) => ({
   ...(await importOriginal()),
   listDocuments: vi.fn(async () => []),
 }));
+vi.mock("./savePdf", async (importOriginal) => ({ ...(await importOriginal()), saveFile: vi.fn() }));
 vi.mock("./DocumentViewer", () => ({ default: ({ title, detail }) => <div role="dialog" aria-label={`Document: ${title}`}>{detail}</div> }));
 
 /*
@@ -62,6 +64,41 @@ describe("documents on the web", () => {
     } finally {
       back.mockRestore();
     }
+  });
+
+  it("offers a document's original only where it keeps one, and saves it under its own type", async () => {
+    render(<Harness enabled signedIn />);
+    expect(docs.originalFor({ pages: 2, source_type: "pdf", has_original: false }, "OPORD", vi.fn())).toBeNull();
+    const bytes = new Uint8Array([80, 75]).buffer;
+    const load = vi.fn(async () => bytes);
+    const original = docs.originalFor({ source: { type: "xlsm" }, original: { sha256: "a".repeat(64), bytes: 2 } }, "SYNC MATRIX", load);
+    expect(original.title).toBe("Download original (Excel)");
+    await act(async () => original.download());
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(saveFile).toHaveBeenCalledWith(bytes, "SYNC MATRIX", "xlsm", "application/octet-stream");
+  });
+
+  it("follows a Library document's original through a new version", async () => {
+    const entry = (patch) => ({ id: 7, name: "OPORD", pages: 3, bytes: 900, revision: 1, ...patch });
+    listDocuments.mockResolvedValue([entry({ source_type: "docx", has_original: true })]);
+    render(<Harness enabled signedIn />);
+    await act(async () => docs.refresh());
+    act(() => docs.openLibrary(entry({ source_type: "docx", has_original: true })));
+    expect(docs.viewing.original.title).toBe("Download original (Word)");
+    const first = docs.viewing.original;
+    await act(async () => docs.refresh());
+    expect(docs.viewing.original).toBe(first);                      // the same original: nothing made anew
+
+    // Its own PDF as the new version: no original to offer, where the old one would now be a 404.
+    listDocuments.mockResolvedValue([entry({ source_type: "pdf", has_original: false, revision: 2 })]);
+    await act(async () => docs.refresh());
+    expect(docs.viewing.original).toBeNull();
+
+    // A picture in its place: offered, and saved as a picture.
+    listDocuments.mockResolvedValue([entry({ source_type: "jpeg", has_original: true, revision: 3 })]);
+    await act(async () => docs.refresh());
+    expect(docs.viewing.original.title).toBe("Download original (JPEG)");
+    listDocuments.mockResolvedValue([]);
   });
 
   it("makes an upload's identity a UUID the server takes, even where crypto.randomUUID is missing", () => {

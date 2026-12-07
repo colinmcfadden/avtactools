@@ -18,8 +18,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from aircraft_seed import seed_aircraft_profiles  # noqa: E402
-from models import AccountToken, AircraftProfile, DataJob, LoginEvent, SavedLZ, SavedPointSet, SavedRoute, User, db  # noqa: E402
-from schema_sync import ensure_unique_index, sync_table_columns  # noqa: E402
+from models import AccountToken, AircraftProfile, DataJob, LoginEvent, SavedDocument, SavedLZ, SavedPointSet, SavedRoute, User, db  # noqa: E402
+from schema_sync import ensure_index, ensure_unique_index, sync_table_columns  # noqa: E402
 
 
 # The shape aircraft_profile had before perf_source and the template_* columns
@@ -451,6 +451,45 @@ class SavedRecordSyncColumnsTests(unittest.TestCase):
         db.session.commit()
         self.assertFalse(ensure_unique_index(db, model, ("user_id", "client_uuid"), f"ux_{table}_user_client_uuid"))
         self.assertEqual(model.query.count(), 2)            # still usable afterwards
+
+
+class SavedDocumentOriginalTests(unittest.TestCase):
+    """saved_document as D1 made it gains the original (docs/DOCUMENTS.md §16.3): its columns and the index its hash is found by."""
+
+    def setUp(self):
+        self.app = Flask(__name__)
+        self.app.config.update(SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", SQLALCHEMY_TRACK_MODIFICATIONS=False)
+        db.init_app(self.app)
+        self.ctx = self.app.app_context()
+        self.ctx.push()
+        db.session.execute(text(
+            "CREATE TABLE saved_document (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name VARCHAR(100) NOT NULL, "
+            "doc_data JSON NOT NULL, pdf_sha256 VARCHAR(64), text_sha256 VARCHAR(64), page_count INTEGER NOT NULL, "
+            "pdf_bytes INTEGER NOT NULL, source_type VARCHAR(10), created_at DATETIME, updated_at DATETIME, "
+            "client_uuid VARCHAR(36), revision INTEGER NOT NULL, deleted_at DATETIME, change_seq INTEGER, last_idem_key VARCHAR(64))"
+        ))
+        db.session.execute(text(
+            "INSERT INTO saved_document (id, user_id, name, doc_data, pdf_sha256, page_count, pdf_bytes, revision) "
+            "VALUES (1, 1, 'OPORD', '{}', 'a', 3, 900, 1)"
+        ))
+        db.session.commit()
+
+    def tearDown(self):
+        db.session.remove()
+        self.ctx.pop()
+
+    def test_an_existing_table_gains_the_original_and_its_index(self):
+        self.assertEqual({"original_sha256", "original_bytes"}, set(sync_table_columns(db, SavedDocument)))
+        self.assertTrue(ensure_index(db, SavedDocument, ("original_sha256",), "ix_saved_document_original_sha256"))
+        self.assertTrue(ensure_index(db, SavedDocument, ("original_sha256",), "ix_saved_document_original_sha256"))  # idempotent
+        indexes = {index["name"]: index["column_names"] for index in sa_inspect(db.engine).get_indexes("saved_document")}
+        self.assertEqual(indexes["ix_saved_document_original_sha256"], ["original_sha256"])
+        row = SavedDocument.query.one()
+        self.assertEqual((row.original_sha256, row.original_bytes, row.pdf_bytes), (None, 0, 900))
+
+    def test_the_index_has_the_name_a_fresh_database_gives_it(self):
+        names = {index.name for index in SavedDocument.__table__.indexes}
+        self.assertIn("ix_saved_document_original_sha256", names)
 
 
 # "user" before mil_pending_email: what every deployment holds, the ALTERs in app.py having added the rest.

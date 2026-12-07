@@ -4,6 +4,7 @@ import Dialog from "../ui/Dialog";
 import Icon from "../ui/Icon";
 import { BusyButton } from "../ui/Spinner";
 import { KIND_LABELS } from "./detectImport";
+import { needsConversion } from "../documents/documentWords";
 import "./imports.css";
 
 /*
@@ -78,6 +79,16 @@ const destinationsFor = (kind, pack, threatsSaved = false, overlaysSaved = false
   return options;
 };
 
+// What is kept of a document of this type (docs/DOCUMENTS.md §16.3): its PDF, and the file it was made from unless that could run
+// something once downloaded and opened.
+const keptWords = (type) => {
+  if (type === "pdf") return "";
+  if (type === "jpeg" || type === "png") return " The picture is laid on a page and kept to download too, with its location and camera details taken out.";
+  if (type === "docm" || type === "xlsm" || type === "pptm") return " The server turns it into a PDF, which is what is kept: the file itself is not, since it has macros.";
+  if (type === "doc" || type === "xls" || type === "ppt") return " The server turns it into a PDF, which is what is kept: an Office 97–2003 file is not, since what could run in it cannot be checked.";
+  return " The server turns it into a PDF to read and search, and keeps the file itself to download, with anything hidden in it (tracked changes, comments, speaker notes), unless it holds something that could run when it is opened.";
+};
+
 // While a pack is open only its own things are shown (docs/MISSION_PACKS.md §5a): what goes to the
 // Library or stays in this session appears once the person switches back to the Library.
 const noteFor = (item, pack, threatsSaved, overlaysSaved) => {
@@ -87,7 +98,7 @@ const noteFor = (item, pack, threatsSaved, overlaysSaved) => {
     return { tone: "", text: `Kept in your Library and switched on in Layers once it is made.${made}` };
   }
   if (item.kind === "document") {
-    const converted = item.docType !== "pdf" ? " The server turns it into a PDF, which is what is kept and read; the original is not kept." : "";
+    const converted = keptWords(item.docType);
     if (item.destination === "pack" && pack) return { tone: "pack", text: `Everyone in ${pack.name} (${pack.memberCount} ${pack.memberCount === 1 ? "member" : "members"}) can read it.${converted}` };
     return { tone: "", text: `Kept in your Library, to read on any device you use.${converted}` };
   }
@@ -166,8 +177,8 @@ const ImportReviewDialog = ({ items: chosen, pack, threatsSaved = false, overlay
       onClose={busy ? undefined : onCancel}
       dismissible={!busy}
       note={
-        busy && usable.some((item) => item.kind === "document" && item.docType !== "pdf")
-          ? "Uploading. Turning an Office file into a PDF can take a minute."
+        busy && usable.some((item) => item.kind === "document" && needsConversion(item.docType))
+          ? "Uploading. Turning a file into a PDF can take a minute."
           : summary || "Nothing here can be imported."
       }
       footer={

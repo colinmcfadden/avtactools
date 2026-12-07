@@ -29,11 +29,11 @@ const form = (file, fields = {}) => {
   return data;
 };
 
-/** The caller's documents, newest change first: `{ id, name, pages, bytes, source_type, has_text, created_at, updated_at, ... }`. */
+/** The caller's documents, newest change first: `{ id, name, pages, bytes, source_type, has_text, has_original, created_at, ... }`. */
 export const listDocuments = () => api.get("/documents").then(body);
 
 /**
- * Uploads a file (a PDF, or a Word, Excel or PowerPoint file, which the server turns into a PDF). `clientUuid` makes a retry after a
+ * Uploads a file (a PDF or a picture, or an office, OpenDocument, RTF, text or CSV file, which the server turns into a PDF). `clientUuid` makes a retry after a
  * lost answer the same document; `name` defaults on the server to the file's name less its extension.
  */
 export const uploadDocument = (file, { name, clientUuid } = {}) =>
@@ -53,6 +53,9 @@ export const getDocumentPdf = (id) => api.get(`${one(id)}/pdf`, { responseType: 
 
 /** `{ version, pages, truncated }`: each page's text, for find in the document. A scan has none (404 `no_text`). */
 export const getDocumentText = (id) => api.get(`${one(id)}/text`).then(body);
+
+/** The bytes of the file the document was made from (docs/DOCUMENTS.md §16.3); 404 `no_original` where only its PDF is kept. */
+export const getDocumentOriginal = (id) => api.get(`${one(id)}/original`, { responseType: "arraybuffer" }).then(body);
 
 /** What a refused upload says, in words for the person: the server's sentence where it gave one. */
 export const uploadErrorMessage = (error) => {

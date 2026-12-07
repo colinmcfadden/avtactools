@@ -524,8 +524,9 @@ export const usePackWorkspace = ({
       detail: documentDetail(item.data),
       loadPdf: () => packApi.getDocumentPdf(open, item.uuid),
       loadText: () => packApi.getDocumentText(open, item.uuid),
+      original: documents?.originalFor?.(item.data, item.name, () => packApi.getDocumentOriginal(open, item.uuid)) ?? null,
     }),
-    [open],
+    [open, documents],
   );
 
   const openItem = useCallback(
@@ -679,6 +680,8 @@ export const usePackWorkspace = ({
           },
         }),
       download: (item) => documents?.download(() => packApi.getDocumentPdf(open, item.uuid), item.name),
+      downloadOriginal: (item) =>
+        documents?.downloadOriginal(() => packApi.getDocumentOriginal(open, item.uuid), item.name, item.data?.source?.type),
       finish: () => setDialog({ kind: "finish" }),
       reopen: () => setDialog({ kind: "reopen" }),
       duplicate: () => setDialog({ kind: "duplicate" }),
