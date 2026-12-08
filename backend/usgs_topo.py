@@ -25,7 +25,7 @@ from requests.adapters import HTTPAdapter
 URL = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'
 MAX_ZOOM = 16
 TILE = 256
-WORKERS = 16          # about 70 tiles a second from a home connection (measured 2026-11-15)
+WORKERS = 64          # tiles fetched at once: 79 a second at 16, 135 at 32, 222 at 64 (cold tiles, measured 2026-12-08)
 TRIES = 3
 ANCESTOR_LEVELS = 6   # how far up a tile over water is looked for
 DECODED_KEPT = 256    # decoded tiles kept at once (about 50 MB)

@@ -33,9 +33,23 @@ import {
  * something in them are drawn and sent a batch at a time (the rest are see-through, or the USGS map alone), the job is
  * started and asked how it stands every POLL_MS until its file is made, which is downloaded from a link of its own. A
  * stop, or the dialog closing, stops the job on the server too.
+ *
+ * The pieces are drawn in this window, which must stay in front meanwhile: html-to-image waits for an animation frame,
+ * and a browser draws none for a window that is covered or in the background, so drawing stops until it is shown again.
+ * The job is asked about every KEEP_ALIVE_MS while it is drawn, so the server keeps it however long that takes (it lets
+ * go of one it has not heard from in 15 minutes, and a big mission's pieces were all sent at the end). A status check
+ * that does not get through (the connection, a proxy) is tried again for up to POLL_GIVE_UP_MS before it counts.
  */
 
 const POLL_MS = 2000;
+const KEEP_ALIVE_MS = 30_000;
+const POLL_GIVE_UP_MS = 3 * 60_000;
+
+/** A failed status check worth trying again: no answer at all, or a proxy's or a busy server's. */
+const passing = (err) => {
+  const status = err?.response?.status;
+  return status === undefined || status === 429 || status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 524);
+};
 
 const stopped = () => new DOMException("The overlay was stopped.", "AbortError");
 
@@ -102,7 +116,7 @@ const Group = ({ id, label, children, style }) => (
 const describePlan = (plan) =>
   `About ${describeScale(plan.metresPerPixel)} · ${describeResolution(plan.metresPerPixel).replace(/^about /, "")} · ${describePixels(plan)} pixels`;
 
-const OverlayDialog = ({ map, areas, defaultName = "MISSION OVERLAY", mapStyle, onClose, notify, pollMs = POLL_MS }) => {
+const OverlayDialog = ({ map, areas, defaultName = "MISSION OVERLAY", mapStyle, onClose, notify, pollMs = POLL_MS, keepAliveMs = KEEP_ALIVE_MS }) => {
   const ids = useId();
   const [area, setArea] = useState(areas.mission ? "mission" : "shown");
   const [base, setBase] = useState(mapStyle === "usgs-topo" ? "usgs-topo" : "none");
@@ -133,6 +147,21 @@ const OverlayDialog = ({ map, areas, defaultName = "MISSION OVERLAY", mapStyle, 
   };
   useEffect(() => () => letGo(run.current), []);
 
+  // While the pieces are drawn, the tab says so when it is out of sight, where drawing waits.
+  useEffect(() => {
+    if (stage !== "drawing") return undefined;
+    const title = document.title;
+    const show = () => {
+      document.title = document.hidden ? `Paused: drawing the overlay · ${title}` : title;
+    };
+    document.addEventListener("visibilitychange", show);
+    show();
+    return () => {
+      document.removeEventListener("visibilitychange", show);
+      document.title = title;
+    };
+  }, [stage]);
+
   const stop = () => {
     letGo(run.current);
     run.current = null;
@@ -159,6 +188,10 @@ const OverlayDialog = ({ map, areas, defaultName = "MISSION OVERLAY", mapStyle, 
 
       setStage("drawing");
       setDrawn({ done: 0, total: wanted.size });
+      const keepAlive = setInterval(() => {
+        api.get(`/overlay-jobs/${made.id}`, { signal }).catch(() => {});
+      }, keepAliveMs);
+      try {
       let batch = new FormData();
       let bytes = 0;
       let count = 0;
@@ -170,28 +203,40 @@ const OverlayDialog = ({ map, areas, defaultName = "MISSION OVERLAY", mapStyle, 
         count = 0;
         await api.post(`/overlay-jobs/${made.id}/pieces`, sending, { signal });
       };
-      if (wanted.size > 0) {
-        await captureOverlay(map, plan, {
-          pieces: wanted,
-          signal,
-          onPiece: (done, total) => setDrawn({ done, total }),
-          onDrawn: async (piece) => {
-            if (count > 0 && bytes + piece.blob.size > BATCH_BYTES) await send();
-            const key = `piece-${piece.column}-${piece.row}`;
-            batch.append(key, piece.blob, `${key}.png`);
-            bytes += piece.blob.size;
-            count += 1;
-          },
-        });
+        if (wanted.size > 0) {
+          await captureOverlay(map, plan, {
+            pieces: wanted,
+            signal,
+            onPiece: (done, total) => setDrawn({ done, total }),
+            onDrawn: async (piece) => {
+              if (count > 0 && bytes + piece.blob.size > BATCH_BYTES) await send();
+              const key = `piece-${piece.column}-${piece.row}`;
+              batch.append(key, piece.blob, `${key}.png`);
+              bytes += piece.blob.size;
+              count += 1;
+            },
+          });
+        }
+        await send();
+      } finally {
+        clearInterval(keepAlive);
       }
-      await send();
 
       await api.post(`/overlay-jobs/${made.id}/start`, null, { signal });
       setStage("making");
       let status = null;
+      let failingSince = null;
       for (;;) {
         await pause(pollMs, signal);
-        ({ data: status } = await api.get(`/overlay-jobs/${made.id}`, { signal }));
+        try {
+          ({ data: status } = await api.get(`/overlay-jobs/${made.id}`, { signal }));
+          failingSince = null;
+        } catch (err) {
+          if (signal.aborted || !passing(err)) throw err;
+          failingSince ??= Date.now();
+          if (Date.now() - failingSince > POLL_GIVE_UP_MS) throw err;
+          continue;
+        }
         setJob(status);
         if (status.state === "done") break;
         if (status.state === "failed" || status.state === "cancelled") {
@@ -354,9 +399,13 @@ const OverlayDialog = ({ map, areas, defaultName = "MISSION OVERLAY", mapStyle, 
       {!busy && (drawsText || estimateText) && (
         <div className="ui-field__hint" style={{ marginTop: 8 }}>{`${drawsText}${estimateText}`.trim()}</div>
       )}
-      {stage === "drawing" && drawn.total > 1 && (
+      {stage === "drawing" && (
         <div style={{ marginTop: 12 }}>
-          <ProgressBar done={drawn.done} total={drawn.total} label="Pieces of the overlay drawn" />
+          {drawn.total > 1 && <ProgressBar done={drawn.done} total={drawn.total} label="Pieces of the overlay drawn" />}
+          <div className="ui-field__hint" style={{ marginTop: 8 }}>
+            Keep this window in front while the map is drawn: a browser stops drawing a window that is covered or in the
+            background. Once the server is making the file, you can switch away.
+          </div>
         </div>
       )}
       {stage === "making" && (

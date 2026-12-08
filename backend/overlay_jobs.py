@@ -13,7 +13,11 @@ Things to keep true:
   runs (`terrain_tiles.wait_while_analysing`). The store is in this process, which is why the server has one worker
   (AGENTS.md §9).
 - **Nobody's work is done for nobody**: a job nobody has asked about for POLL_TIMEOUT is stopped and let go of (a closed
-  tab), and so is one never started; each person has one job, a new one stopping the last.
+  tab), and so is one never started; each person has one job, a new one stopping the last. A tab in the background
+  asks once a minute at best (browsers throttle its timers), so POLL_TIMEOUT is ten minutes: at two it lost the jobs
+  of people who switched away while the file was made. The web also asks every half minute while it draws the pieces,
+  which can take many minutes and stops altogether while the window is covered (html-to-image waits for animation
+  frames), so a job is not let go of as never started (UNSTARTED_SECONDS) while the page that made it is open.
 - **Nothing is kept**: the pieces and the file are in a folder of the job's own under the system's temporary directory,
   removed when the job is (FILE_KEPT after it is made, at the latest). The link is a random token for that one file, and
   no place is in a URL.
@@ -37,7 +41,7 @@ MAX_QUEUED = 4                  # waiting to be made
 MAX_PIECE_BYTES = 24 * 1024 * 1024
 MAX_JOB_BYTES = 1024 * 1024 * 1024   # what a job's pieces may come to on disk
 UNSTARTED_SECONDS = 15 * 60     # a job never started is let go of after this
-POLL_TIMEOUT = 120              # one nobody has asked about for this long is stopped
+POLL_TIMEOUT = 10 * 60          # one nobody has asked about for this long is stopped (a background tab asks once a minute)
 FILE_KEPT = 30 * 60             # a file made is kept this long for its link
 ENDED_KEPT = 10 * 60            # a failure or a cancel is told for this long
 ROOM_RESERVE = 2 * 1024 ** 3    # free space a build leaves on the temporary directory's disk

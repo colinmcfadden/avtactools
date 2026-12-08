@@ -2,7 +2,7 @@ import L from "leaflet";
 import * as htmlToImage from "html-to-image";
 import { SCREEN_ONLY_CLASS } from "../export/captureFilter";
 import { IMAGE_PANE, VECTOR_PANE } from "../overlays/KmzOverlayLayer";
-import { captureOverlay, isScreenOnly, keepInOverlay, missionBounds, piecesWithContent } from "./captureOverlay";
+import { captureOverlay, isScreenOnly, keepInOverlay, missionBounds, nearPiece, piecesWithContent } from "./captureOverlay";
 import { areaAt, PIECE, PIECE_CSS, PIXEL_RATIO } from "./overlayPlan";
 
 vi.mock("html-to-image", () => ({ toCanvas: vi.fn() }));
@@ -72,6 +72,42 @@ describe("what goes in a mission overlay", () => {
     for (const name of ["leaflet-overlay-pane", "leaflet-marker-pane", "leaflet-tooltip-pane", "map-slope"]) {
       expect(keepInOverlay(node(name))).toBe(true);
     }
+  });
+});
+
+describe("what a piece copies of the map", () => {
+  const BOX = { left: 0, top: 0, right: 1024, bottom: 1024 };
+  // A marker in a pane, whose box on the screen is `at`.
+  const marker = (at) => {
+    const pane = node("leaflet-pane", "leaflet-marker-pane");
+    const icon = node("leaflet-marker-icon");
+    icon.getBoundingClientRect = () => ({ left: at[0], top: at[1], right: at[0] + 24, bottom: at[1] + 24 });
+    pane.appendChild(icon);
+    return icon;
+  };
+
+  it("copies what a pane holds within a marker's reach of the piece, and leaves out what lies beyond it", () => {
+    expect(nearPiece(marker([500, 500]), BOX)).toBe(true);
+    expect(nearPiece(marker([1024 + 255, 500]), BOX)).toBe(true);
+    expect(nearPiece(marker([-24 - 255, -24 - 255]), BOX)).toBe(true);
+    expect(nearPiece(marker([1024 + 257, 500]), BOX)).toBe(false);
+    expect(nearPiece(marker([500, -24 - 257]), BOX)).toBe(false);
+    expect(nearPiece(marker([6000, 3000]), BOX)).toBe(false);
+  });
+
+  it("always copies a pane itself and what is not in a pane, whatever their boxes say", () => {
+    const far = { left: 9000, top: 9000, right: 9000, bottom: 9000 };
+    const panes = node("leaflet-pane", "leaflet-map-pane");
+    const pane = node("leaflet-pane", "leaflet-overlay-pane");
+    panes.appendChild(pane);
+    pane.getBoundingClientRect = () => far;
+    const inside = node("dh-input");
+    const holder = node("leaflet-marker-icon");
+    holder.appendChild(inside);
+    inside.getBoundingClientRect = () => far;
+    expect(nearPiece(pane, BOX)).toBe(true);
+    expect(nearPiece(inside, BOX)).toBe(true);
+    expect(nearPiece(document.createTextNode("RP1"), BOX)).toBe(true);
   });
 });
 
@@ -213,7 +249,9 @@ describe("drawing a mission overlay", () => {
       expect(at.tiles).toBe(false);
       expect(at.retina).toBe(true);
       expect(at.lzCard).toBe(0);
-      expect(at.options).toMatchObject({ pixelRatio: PIXEL_RATIO, width: PIECE_CSS, height: PIECE_CSS, filter: keepInOverlay });
+      expect(at.options).toMatchObject({ pixelRatio: PIXEL_RATIO, width: PIECE_CSS, height: PIECE_CSS });
+      expect(at.options.filter(node("leaflet-tile-pane"))).toBe(false);
+      expect(at.options.filter(node("leaflet-marker-pane"))).toBe(true);
     });
     expect(told).toEqual([[0, 6], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6]]);
 

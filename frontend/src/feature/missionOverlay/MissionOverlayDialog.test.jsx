@@ -225,6 +225,69 @@ describe("the mission overlay dialog", () => {
     expect(api.delete).toHaveBeenCalledWith("/overlay-jobs/j1");
   });
 
+  it("asks about the job while it draws, so the server keeps it however long drawing takes", async () => {
+    // Drawing that waits, as it does while the window is covered: it goes on once the job has been asked about twice.
+    captureOverlay.mockImplementation(async (_, plan, { onDrawn }) => {
+      await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 2000 });
+      await onDrawn({ column: 0, row: 0, blob: new Blob(["x"], { type: "image/png" }) });
+    });
+    open({ keepAliveMs: 5 });
+    fireEvent.click(screen.getByRole("button", { name: /Download/ }));
+    await waitFor(() => expect(downloadUrl).toHaveBeenCalled());
+    expect(api.get.mock.calls.slice(0, 2).map(([url]) => url)).toEqual(["/overlay-jobs/j1", "/overlay-jobs/j1"]);
+    expect(calls("/overlay-jobs/j1/start")).toHaveLength(1);
+  });
+
+  it("says to keep the window in front while it draws, and the tab says when drawing waits out of sight", async () => {
+    let hidden = false;
+    const seen = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+    let release;
+    captureOverlay.mockImplementation(async (_, plan, { onPiece }) => {
+      onPiece(0, 4);
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    document.title = "EZ-PZ";
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /Download/ }));
+    expect(await screen.findByText(/Keep this window in front while the map is drawn/)).toBeInTheDocument();
+    hidden = true;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(document.title).toBe("Paused: drawing the overlay · EZ-PZ");
+    hidden = false;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(document.title).toBe("EZ-PZ");
+    hidden = true;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => release());
+    await waitFor(() => expect(downloadUrl).toHaveBeenCalled());
+    expect(document.title).toBe("EZ-PZ");
+    seen.mockRestore();
+  });
+
+  it("asks again when a status check does not get through, and goes on", async () => {
+    const lost = (status) => Object.assign(new Error(String(status)), { isAxiosError: true, response: status ? { status, data: {} } : undefined });
+    const answers = [lost(undefined), lost(502), lost(524), { data: { id: "j1", state: "done", download: DOWNLOAD } }];
+    api.get.mockImplementation(async () => {
+      const next = answers.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const { onClose } = open();
+    fireEvent.click(screen.getByRole("button", { name: /Download/ }));
+    await waitFor(() => expect(downloadUrl).toHaveBeenCalledWith(`https://api.test/api${DOWNLOAD}`, "OP DK.mbtiles"));
+    expect(api.get).toHaveBeenCalledTimes(4);
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("stops the job on the server when it closes part way", async () => {
     polls = [{ id: "j1", state: "running", stage: "fetching", done: 1, total: 10 }];
     const { unmount } = open();
