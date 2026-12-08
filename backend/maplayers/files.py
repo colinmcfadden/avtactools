@@ -1,11 +1,18 @@
-"""Where map layers' files are kept, and when they go (docs/MAP_LAYERS.md §5), as documents' are (``documents/files.py``).
+"""Where map layers' files are kept, and when they go (docs/MAP_LAYERS.md §5, docs/STORAGE.md §2), as documents' are
+(``documents/files.py``).
 
-An MBTiles we wrote is kept under its SHA-256 in ``<MAP_LAYERS_DIR>/files/<aa>/<sha256>.mbtiles``, never in the database: one file
-however many Library records and pack items name it, deleted once no live one does. Writing a file and committing the row that names
-it, and deciding a file is named by nothing and deleting it, each happen under one lock (``held``), so a delete can never take a file
-a new record is about to name. The lock is the process's, which holds while the API runs one worker (AGENTS.md §9).
+A layer is two files under the hash of the MBTiles we made: ``<sha256>.pmtiles``, which the browser reads by byte range, and
+``<sha256>.mbtiles``, for *Download MBTiles*. They are kept in ``storage``'s map layer store: on this machine
+(``<MAP_LAYERS_DIR>/files/<aa>/``) or in the bucket (``maplayers/``), never in the database. One pair however many Library records and
+pack items name it, deleted once no live one does. A layer kept before PMTiles has only its MBTiles until ``python -m storage migrate``
+makes the other.
 
-A file is moved into place, never copied: what the conversion wrote is in ``incoming/`` under the same root, so on the same disk.
+Writing the files and committing the row that names them, and deciding they are named by nothing and deleting them, each happen under
+one lock (``held``), so a delete can never take a file a new record is about to name. The lock is the process's, which holds while the
+API runs one worker (AGENTS.md §9). A bucket upload of up to 2 GB is too long to hold it through, so a job ``stage``s its files first,
+and ``keep``, under the lock, checks they are still there and sends again only what a release took meanwhile.
+
+``MAP_LAYERS_DIR/incoming/`` is the conversions' scratch, on this machine whichever store keeps the files.
 """
 
 from __future__ import annotations
@@ -14,13 +21,16 @@ import os
 import shutil
 import tempfile
 import threading
-import time
+
+import storage
+from storage import sweep as storage_sweep
 
 from . import core
 
-SWEEP_MIN_AGE_S = 3600          # a file younger than this is never swept: a job moves it in a moment before its row commits
+SWEEP_MIN_AGE_S = 3600          # a file younger than this is never swept: a job keeps it a moment before its row commits
 SWEEP_EVERY_S = 24 * 3600
 _FIRST_SWEEP_AFTER_S = 600
+PMTILES = 'application/vnd.pmtiles'
 
 _lock = threading.RLock()
 
@@ -35,43 +45,109 @@ def root() -> str:
     return os.environ.get('MAP_LAYERS_DIR') or os.path.join(tempfile.gettempdir(), 'ezpz-map-layers')
 
 
-def files_dir() -> str:
-    return os.path.join(root(), 'files')
-
-
 def incoming_dir() -> str:
     return os.path.join(root(), 'incoming')
 
 
-def path_for(digest: str) -> str:
+def store():
+    return storage.blobs('maplayers')
+
+
+def pmtiles_name(digest: str) -> str:
+    return f'{digest}.pmtiles'
+
+
+def mbtiles_name(digest: str) -> str:
+    return f'{digest}.mbtiles'
+
+
+def digest_of(name: str) -> str | None:
+    digest = name.split('.', 1)[0]
+    return digest if core.is_sha256(digest) and name in (pmtiles_name(digest), mbtiles_name(digest)) else None
+
+
+def has(digest) -> bool:
+    """Whether the layer's files are kept (either of them: an old layer has only its MBTiles until it is moved)."""
     if not core.is_sha256(digest):
-        raise ValueError('not a file name')
-    return os.path.join(files_dir(), digest[:2], f'{digest}.mbtiles')
+        return False
+    kept = store()
+    return kept.exists(pmtiles_name(digest)) or kept.exists(mbtiles_name(digest))
 
 
 def path_of(digest) -> str | None:
-    """The kept file's path, or None if it is not here (or ``digest`` is not a SHA-256)."""
-    try:
-        path = path_for(digest)
-    except ValueError:
+    """The MBTiles on this machine's disk: kept here, or in the old folder while files move to the bucket; else None."""
+    if not core.is_sha256(digest):
         return None
-    return path if os.path.isfile(path) else None
+    kept = store()
+    found = kept.local_path(mbtiles_name(digest)) if kept.where == 'local' else None
+    if found is None and kept.where == 'bucket' and getattr(kept, 'legacy', None):
+        found = kept.legacy.local_path(mbtiles_name(digest))
+    return found
 
 
-def keep(source_path: str, digest: str) -> str:
-    """Move a finished MBTiles into place under its hash. The caller holds ``held()`` until the row naming it is committed.
-    A file already kept under that hash is the same file: the new one is dropped."""
-    target = path_for(digest)
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    if os.path.isfile(target):
-        os.unlink(source_path)
-    else:
-        os.replace(source_path, target)
+def pmtiles_beside(mbtiles_path: str) -> str:
+    return os.path.splitext(mbtiles_path)[0] + '.pmtiles'
+
+
+def make_pmtiles(mbtiles_path: str, tiles: dict, name: str = '') -> str:
+    """The PMTiles beside an MBTiles, made if it is not there (a conversion makes it; this is for one made before)."""
+    from . import pmtiles_file
+
+    target = pmtiles_beside(mbtiles_path)
+    if not os.path.isfile(target):
+        partial = target + '.partial'
+        pmtiles_file.from_mbtiles(mbtiles_path, partial, tiles, name)
+        os.replace(partial, target)
     return target
 
 
+def stage(mbtiles_path: str, digest: str, progress=None) -> None:
+    """Before the lock: send a finished layer's two files to the bucket (nothing to do on this machine). Raises
+    ``storage.StorageUnavailable`` when the bucket cannot take them."""
+    kept = store()
+    if kept.where != 'bucket':
+        return
+    pmtiles = pmtiles_beside(mbtiles_path)
+    total = os.path.getsize(mbtiles_path) + os.path.getsize(pmtiles)
+    done = 0
+
+    def told(sent, _size):
+        if progress:
+            progress(done + sent, total)
+
+    for name, path, content_type in ((pmtiles_name(digest), pmtiles, PMTILES),
+                                     (mbtiles_name(digest), mbtiles_path, 'application/octet-stream')):
+        if not kept.exists(name):
+            kept.put_file(name, path, content_type, disposition='attachment', progress=told)
+        done += os.path.getsize(path)
+
+
+def keep(source_path: str, digest: str, tiles: dict | None = None) -> None:
+    """Keep a finished MBTiles and its PMTiles (``pmtiles_beside``; made here if it is not there) under its hash. The caller
+    holds ``held()`` until the row naming them is committed. A file already kept under that hash is the same file."""
+    pmtiles = pmtiles_beside(source_path)
+    if not os.path.isfile(pmtiles):
+        if tiles is None:
+            raise ValueError('a layer kept without its PMTiles needs its description, to make one')
+        make_pmtiles(source_path, tiles)
+    kept = store()
+    if kept.where == 'local':
+        kept.put_file(pmtiles_name(digest), pmtiles, move=True)
+        kept.put_file(mbtiles_name(digest), source_path, move=True)
+        return
+    for name, path, content_type in ((pmtiles_name(digest), pmtiles, PMTILES),
+                                     (mbtiles_name(digest), source_path, 'application/octet-stream')):
+        if not kept.exists(name):
+            kept.put_file(name, path, content_type, disposition='attachment')
+    for path in (pmtiles, source_path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
 def free_bytes(path: str | None = None) -> int:
-    """Free space on the store's disk."""
+    """Free space on the scratch's disk (and on this machine's store's, which is the same disk)."""
     folder = path or root()
     os.makedirs(folder, exist_ok=True)
     return shutil.disk_usage(folder).free
@@ -106,18 +182,18 @@ def _named(digests=None) -> set[str]:
 
 
 def release(digests) -> int:
-    """Delete each file of ``digests`` that nothing live names any more; how many went. Called after the commit that let them go."""
+    """Delete each layer of ``digests`` that nothing live names any more; how many files went. Called after the commit that let them
+    go."""
     digests = {d for d in digests if core.is_sha256(d)}
     if not digests:
         return 0
     gone = 0
     with _lock:
+        kept = store()
         for digest in digests - _named(digests):
-            try:
-                os.unlink(path_for(digest))
-                gone += 1
-            except FileNotFoundError:
-                continue
+            for name in (pmtiles_name(digest), mbtiles_name(digest)):
+                if kept.delete(name):
+                    gone += 1
             from . import serve
 
             serve.forget(digest)
@@ -125,27 +201,10 @@ def release(digests) -> int:
 
 
 def sweep(min_age_s=SWEEP_MIN_AGE_S, now=None) -> int:
-    """Delete every kept file nothing live names, older than ``min_age_s``; how many went."""
-    now = time.time() if now is None else now
-    base = files_dir()
-    if not os.path.isdir(base):
-        return 0
-    gone = 0
+    """Delete every kept file nothing live names, older than ``min_age_s``; how many went (``storage.sweep``: it holds back rather
+    than take most of what is kept)."""
     with _lock:
-        named = _named()
-        for folder, _dirs, names in os.walk(base):
-            for name in names:
-                path = os.path.join(folder, name)
-                digest = name[:-len('.mbtiles')] if name.endswith('.mbtiles') else None
-                try:
-                    if now - os.path.getmtime(path) < min_age_s:
-                        continue
-                    if digest is None or digest not in named:
-                        os.unlink(path)
-                        gone += 1
-                except OSError:
-                    continue
-    return gone
+        return storage_sweep.run('maplayers', store(), _named(), digest_of, min_age_s=min_age_s, now=now)
 
 
 def hashes_held_by(user_id) -> set[str]:
@@ -173,11 +232,13 @@ def pack_hashes(pack_id) -> set[str]:
 
 
 def start_sweeping(app):
-    """Sweep once ten minutes after startup and then every day, where a deployment keeps layers (``MAP_LAYERS_DIR``)."""
-    if not os.environ.get('MAP_LAYERS_DIR'):
+    """Sweep once ten minutes after startup and then every day, where a deployment keeps layers (``MAP_LAYERS_DIR``, or a bucket)."""
+    if not os.environ.get('MAP_LAYERS_DIR') and not storage.in_bucket():
         return None
 
     def run():
+        import time
+
         time.sleep(_FIRST_SWEEP_AFTER_S)
         while True:
             try:

@@ -10,17 +10,21 @@ Library write needs ``cloud_save`` too, as any saved record does. Uploads into a
 
 from datetime import datetime, timezone
 
-from flask import Blueprint, current_app, jsonify, request, send_file
+from flask import Blueprint, current_app, jsonify, redirect, request, send_file
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
+import storage
 import sync_support as sync
 from entitlements import has_feature, require_feature
 from maplayers import access, core, files, jobs, serve
+from storage import usage as storage_usage
 from models import SavedMapLayer, User, db
+from routes.storage_routes import answer_storage_errors
 
 map_layers_bp = Blueprint('map_layers', __name__)
+answer_storage_errors(map_layers_bp)
 
 MAX_LINKS = 200
 
@@ -111,7 +115,7 @@ def _complete(upload, tiles, out_path):
         if refused:
             raise refused
         record = new_record(user_id, upload['name'], data, target['client_uuid'])
-        files.keep(out_path, tiles['sha256'])
+        files.keep(out_path, tiles['sha256'], tiles)
         db.session.add(record)
         sync.stamp(record, user_id)
         try:
@@ -198,6 +202,14 @@ def _refusal(error):
     return _error(str(error), error.status, error.code)
 
 
+def _storage_unavailable():
+    response = jsonify({'error': 'The map layers\' storage cannot be reached just now. Try again in a minute.',
+                        'code': 'storage_unavailable'})
+    response.status_code = 503
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 def _me():
     return db.session.get(User, int(get_jwt_identity()))
 
@@ -259,10 +271,14 @@ def create_upload():
     again = jobs.matching(me.id, target)
     if again is not None:
         return _private(jsonify(jobs.status(again)))
+    if storage_usage.full(size):
+        return _error(storage_usage.FULL_WORDS, 507, 'storage_full')
     try:
         upload = jobs.create(me.id, name, file_name, size, target)
     except core.MapLayerError as error:
         return _refusal(error)
+    except storage.StorageError:
+        return _storage_unavailable()
     return _private(jsonify(jobs.status(upload))), 201
 
 
@@ -289,7 +305,10 @@ def get_upload(upload_id):
     upload = _upload_or_404(upload_id)
     if upload is None:
         return _error('Not found', 404, 'not_found')
-    return _private(jsonify(jobs.status(upload)))
+    try:
+        return _private(jsonify(jobs.status(jobs.refreshed(upload))))
+    except storage.StorageError:
+        return _storage_unavailable()
 
 
 @map_layers_bp.route('/api/map-layers/uploads/<upload_id>/chunks/<int:index>', methods=['PUT'])
@@ -305,7 +324,32 @@ def put_chunk(upload_id, index):
         upload = jobs.write_chunk(upload, index, request.stream, request.content_length)
     except core.MapLayerError as error:
         return _refusal(error)
+    except storage.StorageError:
+        return _storage_unavailable()
     return _private(jsonify({'id': upload['id'], 'received': upload['received'], 'chunks': upload['chunks']}))
+
+
+@map_layers_bp.route('/api/map-layers/uploads/<upload_id>/parts', methods=['POST'])
+@jwt_required()
+@require_feature('map_layers')
+def upload_parts(upload_id):
+    """``{parts: [index, …]}``, for an upload with ``direct``: where the browser sends each piece straight to the bucket, good for an
+    hour, each held to its piece's length (docs/STORAGE.md §2.3). At most 64 at once."""
+    upload = _upload_or_404(upload_id)
+    if upload is None:
+        return _error('Not found', 404, 'not_found')
+    body = request.get_json(silent=True)
+    wanted = body.get('parts') if isinstance(body, dict) else None
+    if (not isinstance(wanted, list) or not wanted or len(wanted) > 64
+            or not all(isinstance(i, int) and not isinstance(i, bool) for i in wanted)):
+        return _error('Send parts: a list of at most 64 piece numbers.', 400, 'invalid_parts')
+    try:
+        urls = jobs.part_links(upload, wanted)
+    except core.MapLayerError as error:
+        return _refusal(error)
+    except storage.StorageError:
+        return _storage_unavailable()
+    return _private(jsonify({'id': upload['id'], 'parts': {str(i): url for i, url in urls.items()}}))
 
 
 @map_layers_bp.route('/api/map-layers/uploads/<upload_id>/finish', methods=['POST'])
@@ -319,6 +363,8 @@ def finish_upload(upload_id):
         upload = jobs.finish(upload)
     except core.MapLayerError as error:
         return _refusal(error)
+    except storage.StorageError:
+        return _storage_unavailable()
     return _private(jsonify(jobs.status(upload))), 202
 
 
@@ -346,12 +392,20 @@ def links():
         return _error(f'Send files: a list of at most {MAX_LINKS} file hashes.', 400, 'invalid_files')
     secret = current_app.config['JWT_SECRET_KEY']
     answer, ends = {}, serve.ends_for()
-    for digest in sorted(access.files_seen_by(me, wanted)):
-        if files.path_of(digest) is None:
-            continue
-        value, ends = serve.token(secret, digest, me.id)
-        answer[digest] = {'tiles': f'/map-layer-tiles/{digest}/{value}/{{z}}/{{x}}/{{y}}',
-                          'file': f'/map-layer-files/{digest}/{value}/layer.mbtiles'}
+    try:
+        for digest in sorted(access.files_seen_by(me, wanted)):
+            if not files.has(digest):
+                continue
+            value, ends = serve.token(secret, digest, me.id)
+            answer[digest] = {'tiles': f'/map-layer-tiles/{digest}/{value}/{{z}}/{{x}}/{{y}}',
+                              'file': f'/map-layer-files/{digest}/{value}/layer.mbtiles'}
+            # Read by the browser by range, straight from where it is kept (docs/STORAGE.md §2.2): an absolute address in the
+            # bucket, or one under the API's base on this machine. Left out for a layer kept before PMTiles.
+            pmtiles = serve.pmtiles_link(digest, secret)
+            if pmtiles:
+                answer[digest]['pmtiles'] = pmtiles
+    except storage.StorageError:
+        return _storage_unavailable()
     expires = datetime.fromtimestamp(ends, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     return _private(jsonify({'links': answer, 'expires': expires}))
 
@@ -373,6 +427,8 @@ def layer_tile(digest, token, z, x, y):
         return refused
     try:
         data = serve.tile(digest, z, x, y)
+    except storage.StorageError:
+        return _storage_unavailable()
     except LookupError:
         response = jsonify({'error': 'That map layer is not on this server.', 'code': 'gone'})
         response.status_code = 404
@@ -393,11 +449,20 @@ def layer_file(digest, token, name):
     refused = _signed(digest, token)
     if refused is not None:
         return refused
+    wanted = core.clean_name(request.args.get('name')) or 'map layer'
+    safe = ''.join(ch if ch.isalnum() or ch in ' ._()-' else ' ' for ch in wanted).strip()[:100] or 'map layer'
+    try:
+        # In the bucket, the browser is sent there: a download of up to 2 GB never crosses the VM (docs/STORAGE.md D3).
+        there = serve.download_link(digest, f'{safe}.mbtiles', current_app.config['JWT_SECRET_KEY'])
+    except storage.StorageError:
+        return _storage_unavailable()
+    if there:
+        response = redirect(there, code=302)
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
     path = files.path_of(digest)
     if path is None:
         return _error('That map layer is not on this server.', 404, 'gone')
-    wanted = core.clean_name(request.args.get('name')) or 'map layer'
-    safe = ''.join(ch if ch.isalnum() or ch in ' ._()-' else ' ' for ch in wanted).strip()[:100] or 'map layer'
     response = send_file(path, mimetype='application/octet-stream', as_attachment=True, download_name=f'{safe}.mbtiles',
                          conditional=True, etag=True, max_age=None)
     response.headers['Cache-Control'] = 'private, no-store'

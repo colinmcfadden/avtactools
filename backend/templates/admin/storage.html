@@ -1,0 +1,92 @@
+{% extends "admin/base.html" %}
+{% block title %}Storage{% endblock %}
+
+{% block topbar %}
+<form method="post" action="{{ url_for('admin.logout') }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button class="btn btn-sm" type="submit">Log out</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="row" style="justify-content:space-between;margin-bottom:14px;">
+  <h1 style="font-size:20px;margin:0;">Storage</h1>
+</div>
+<p class="muted" style="font-size:13px;margin:0 0 14px;">
+  Users' files: imported map layers, documents and LZ survey files (docs/STORAGE.md). Read only.
+  {% if backend == 's3' %}Kept in the bucket <span class="mono">{{ bucket }}</span>, read through this server's cache.
+  {% else %}Kept on this server's disk (<span class="mono">STORAGE_BACKEND</span> is not <span class="mono">s3</span>).{% endif %}
+</p>
+
+{% for problem in problems %}
+<div class="card" style="border-color:var(--danger, #b33);margin-bottom:12px;">{{ problem }}: users' files cannot be kept until it is.</div>
+{% endfor %}
+
+<div class="card" style="padding:0;overflow-x:auto;margin-bottom:16px;">
+  <table>
+    <thead><tr><th>Kind</th><th>Files</th><th>Size</th><th>At the last sweep</th></tr></thead>
+    <tbody>
+      {% for key, label in (('maplayers', 'Map layers (PMTiles and MBTiles)'), ('documents', 'Documents (PDFs)'), ('surveys', 'LZ survey files')) %}
+      {% set kind = kinds[key] %}
+      {% set swept = sweeps.get(key) %}
+      <tr>
+        <td>{{ label }}</td>
+        <td>{{ kind.files }}</td>
+        <td class="mono">{{ human_bytes(kind.bytes) }}</td>
+        <td class="muted" style="font-size:12px;">
+          {% if swept %}
+            {{ when(swept.when) }}: {{ swept.files }} file(s), {{ human_bytes(swept.bytes) }} {{ 'in the bucket' if swept.where == 'bucket' else 'on disk' }};
+            {% if swept.held_back %}<span class="badge badge-off">held back</span> {{ swept.held_back }}
+            {% else %}{{ swept.taken }} taken to {{ 'trash/' if swept.where == 'bucket' else 'deletion' }}{% endif %}
+          {% elif key == 'surveys' %}never swept: a published page may show any of them
+          {% else %}not swept since the server started{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td><strong>All</strong></td><td></td>
+        <td class="mono"><strong>{{ human_bytes(total) }}</strong>{% if cap %} <span class="muted">of {{ human_bytes(cap) }} allowed</span>{% endif %}</td>
+        <td class="muted" style="font-size:12px;">{% if cap %}Past <span class="mono">STORAGE_MAX_GB</span>, new layers and documents are refused.{% else %}No cap for the whole deployment (<span class="mono">STORAGE_MAX_GB</span> is not set).{% endif %}</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="row" style="gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:16px;">
+  <div class="card" style="min-width:260px;">
+    <div class="muted" style="font-size:12px;">This server's cache</div>
+    {% if cache_max is not none %}
+      <div class="mono">{{ human_bytes(cache_bytes) }} of {{ human_bytes(cache_max) }}</div>
+    {% else %}<div class="muted">None: the files are on this server's disk.</div>{% endif %}
+  </div>
+  <div class="card" style="min-width:260px;">
+    <div class="muted" style="font-size:12px;">Free for map layers' conversions</div>
+    <div class="mono">{{ human_bytes(scratch_free) if scratch_free is not none else '—' }}</div>
+  </div>
+  <div class="card" style="min-width:260px;">
+    <div class="muted" style="font-size:12px;">Map layer uploads under way</div>
+    <div>{{ uploads|length }}{% if uploads %}: {% for u in uploads %}{{ u.state }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</div>
+  </div>
+</div>
+
+<h2 style="font-size:15px;margin:0 0 8px;">Storing most</h2>
+<div class="card" style="padding:0;overflow-x:auto;">
+  <table>
+    <thead><tr><th>User</th><th>Map layers</th><th>Documents</th><th>All</th></tr></thead>
+    <tbody>
+      {% for user, entry in top %}
+      <tr>
+        <td>{% if user %}<a href="{{ url_for('admin.user_detail', uid=user.id) }}">{{ user.name }}</a>
+          <div class="muted mono" style="font-size:12px;">{{ user.email }}</div>{% else %}<span class="muted">a deleted account</span>{% endif %}</td>
+        <td class="mono">{{ human_bytes(entry.layers) }}</td>
+        <td class="mono">{{ human_bytes(entry.documents) }}</td>
+        <td class="mono">{{ human_bytes(entry.bytes) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted" style="padding:24px;text-align:center;">Nobody stores anything yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="muted" style="font-size:12px;margin-top:8px;">A person's Library, and the packs they own. A map layer counts twice its MBTiles, as its PMTiles is kept beside it. A file two people hold is counted for each, and once in the totals above.</p>
+{% endblock %}

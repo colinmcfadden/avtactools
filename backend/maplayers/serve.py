@@ -6,8 +6,10 @@ the token ends. Who may see a file is decided when a link is made (``routes/map_
 its signature alone and answered from the file, with no database. A token ends at the second 6-hour boundary from when it was made, so
 it lives 6 to 12 hours and is the same all through a window: a tile's address is stable, and the browser's cache holds it.
 
-One read-only connection per file (``immutable``: a file never changes under its hash), in one registry for the process, used under
-a lock per file; one not used for 10 minutes is closed, so a deleted file's space comes back.
+The browser reads a layer's PMTiles itself, by a signed URL (``pmtiles_link``: a presigned GET in the bucket, or the storage route's
+own link on this machine; docs/STORAGE.md §2.2). ``tile`` is for a page loaded before that, and for work the server draws itself: it
+reads the PMTiles by byte range, its header and directories held in memory, and an MBTiles kept before PMTiles (one not yet moved)
+through one read-only connection per file (``immutable``: a file never changes under its hash). One not used for 10 minutes is let go.
 """
 
 from __future__ import annotations
@@ -19,13 +21,14 @@ import sqlite3
 import threading
 import time
 
-from . import core, files
+from . import core, files, pmtiles_file
 
 WINDOW_S = 6 * 3600
 IDLE_S = 600
 
 _registry_lock = threading.Lock()
 _open = {}                     # digest -> [connection, lock, last used]
+_archives = {}                 # digest -> [pmtiles_file.Archive, last used]
 
 
 def _key(secret: str) -> bytes:
@@ -61,6 +64,26 @@ def check(secret: str, digest: str, value: str, now: float | None = None) -> boo
     return hmac.compare_digest(signature, _signature(secret, digest, user_id, ends))
 
 
+def _archive(digest: str):
+    """The layer's PMTiles, its header and root directory read once; None where it has none."""
+    with _registry_lock:
+        entry = _archives.get(digest)
+        if entry is not None:
+            entry[1] = time.monotonic()
+            return entry[0]
+    kept = files.store()
+    name = files.pmtiles_name(digest)
+    if not kept.exists(name):
+        return None
+    archive = pmtiles_file.Archive(lambda start, length: kept.read_range(name, start, length))
+    with _registry_lock:
+        _archives[digest] = [archive, time.monotonic()]
+        for other, (_a, used) in list(_archives.items()):
+            if time.monotonic() - used > IDLE_S:
+                _archives.pop(other, None)
+    return archive
+
+
 def _connection(digest: str):
     path = files.path_of(digest)
     if path is None:
@@ -90,6 +113,7 @@ def forget(digest: str) -> None:
     """Close a file's connection (it was deleted)."""
     with _registry_lock:
         entry = _open.pop(digest, None)
+        _archives.pop(digest, None)
     if entry is not None:
         with entry[1]:
             entry[0].close()
@@ -100,6 +124,10 @@ def tile(digest: str, z: int, x: int, y: int) -> bytes | None:
     that is not here."""
     if not (0 <= z <= 24 and 0 <= x < (1 << z) and 0 <= y < (1 << z)):
         return None
+    if core.is_sha256(digest):
+        archive = _archive(digest)
+        if archive is not None:
+            return archive.tile(z, x, y)
     entry = _connection(digest)
     if entry is None:
         raise LookupError(digest)
@@ -124,6 +152,26 @@ def reset():
     with _registry_lock:
         entries = list(_open.values())
         _open.clear()
+        _archives.clear()
     for db, lock, _used in entries:
         with lock:
             db.close()
+
+
+def pmtiles_link(digest: str, secret: str, now=None) -> str | None:
+    """Where a browser reads the layer's PMTiles by range, good for 6 to 12 hours and the same all through a 6-hour window; None for
+    a layer that has none yet (kept before PMTiles, and not moved)."""
+    kept = files.store()
+    name = files.pmtiles_name(digest)
+    if kept.where == 'local' and not kept.exists(name):
+        return None
+    return kept.link(name, WINDOW_S, secret=secret, now=now)
+
+
+def download_link(digest: str, file_name: str, secret: str) -> str | None:
+    """A presigned GET of the layer's MBTiles saved as ``file_name`` (the bucket only), or None."""
+    kept = files.store()
+    if kept.where != 'bucket' or not kept.in_bucket(files.mbtiles_name(digest)):
+        return None
+    return kept.link(files.mbtiles_name(digest), 600, secret=secret, download_name=file_name,
+                     content_type='application/octet-stream')

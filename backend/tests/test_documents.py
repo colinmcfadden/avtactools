@@ -22,7 +22,9 @@ for folder in (BACKEND_DIR, TESTS_DIR):
 from app_config import build_config  # noqa: E402
 from auth_harness import PASSWORD, NativeAuthCase  # noqa: E402
 from document_samples import FakeResponse, encrypted, ole, ooxml, pdf_with  # noqa: E402
+import storage  # noqa: E402
 from brief import gotenberg  # noqa: E402
+from fake_s3 import FakeS3  # noqa: E402
 from documents import core, files  # noqa: E402
 from models import MissionPackItem, SavedDocument, User, db  # noqa: E402
 from openapi_check import check_response, load_spec  # noqa: E402
@@ -38,14 +40,31 @@ DOCX_AS_PDF = pdf_with('Converted by LibreOffice')
 
 
 class DocumentStore:
-    """A document store of its own for each test (``DOCUMENTS_DIR``), removed after."""
+    """A document store of its own for each test (``DOCUMENTS_DIR``), removed after. With ``in_the_bucket``, a fake S3
+    (``tests/fake_s3.py``) and a cache of its own instead: the Library's and the packs' tests run both ways (docs/STORAGE.md)."""
+
+    in_the_bucket = False
 
     def use_a_store(self):
         self.store_dir = tempfile.mkdtemp(prefix='ezpz-documents-test-')
-        environ = patch.dict(os.environ, {'DOCUMENTS_DIR': self.store_dir, 'GOTENBERG_URL': 'http://gotenberg.test'})
+        self.addCleanup(shutil.rmtree, self.store_dir, True)
+        settings = {'GOTENBERG_URL': 'http://gotenberg.test', 'STORAGE_BACKEND': 'local', 'DOCUMENTS_DIR': self.store_dir}
+        self.bucket = None
+        if self.in_the_bucket:
+            self.bucket = FakeS3(min_part=1).start()
+            self.addCleanup(self.bucket.stop)
+            settings.update(self.bucket.env(), STORAGE_CACHE_DIR=os.path.join(self.store_dir, 'cache'))
+            del settings['DOCUMENTS_DIR']
+        environ = patch.dict(os.environ, settings)
         environ.start()
         self.addCleanup(environ.stop)
-        self.addCleanup(shutil.rmtree, self.store_dir, True)
+        if 'DOCUMENTS_DIR' not in settings:
+            os.environ.pop('DOCUMENTS_DIR', None)
+        storage.reset()
+        self.addCleanup(storage.reset)
+        retries = patch('storage.s3.RETRY_AFTER_S', (0, 0, 0))
+        retries.start()
+        self.addCleanup(retries.stop)
         self.gotenberg = []
 
         def post(url, files=None, data=None, timeout=None, stream=False):
@@ -64,6 +83,8 @@ class DocumentStore:
         self.addCleanup(forget_gotenberg_version)
 
     def stored(self):
+        if self.bucket is not None:
+            return sorted(key[len('documents/'):] for key in self.bucket.keys('documents/'))
         return sorted(name for _folder, _dirs, names in os.walk(self.store_dir) for name in names)
 
 
@@ -1010,6 +1031,136 @@ class PackSideBySideTests(FileDatabase, PackDocumentCase):
         response = self.call(self.colin, 'post', f'/api/packs/{self.uuid}/items',
                              json={'source': {'kind': 'document', 'id': record['id']}, 'item': 'copy-1'})
         self.assertEqual(self.ok(response, 409)['code'], 'file_missing')
+
+
+# -- In a bucket (docs/STORAGE.md) ---------------------------------------------------------------------------------------------------
+
+class BucketLibraryTests(LibraryTests):
+    in_the_bucket = True
+
+
+class BucketAccountDeletionTests(AccountDeletionTests):
+    in_the_bucket = True
+
+
+class BucketPackDocumentTests(PackDocumentTests):
+    in_the_bucket = True
+
+
+class BucketDocumentTests(LibraryCase):
+    """What only a bucket does: files kept as objects, read through the VM's cache, the old folder read while files are moved,
+    trash in place of deletion, the deployment's cap, and a 503 while the bucket does not answer."""
+
+    in_the_bucket = True
+
+    def test_the_files_are_objects_and_the_pdf_an_attachment_in_the_bucket(self):
+        saved = self.upload()
+        text = self.client.get(self.here(saved), headers=self.head).get_json()['data']['text']['sha256']
+        self.assertEqual(self.stored(), sorted([sha(OPORD), text]))
+        pdf = self.bucket.objects[f'documents/{sha(OPORD)}']
+        self.assertEqual((pdf['data'], pdf['type']), (OPORD, 'application/pdf'))
+        self.assertEqual(self.bucket.objects[f'documents/{text}']['type'], 'application/json')
+
+    def test_a_pdf_is_read_through_the_cache_and_fetched_again_once_let_go(self):
+        saved = self.upload()
+        shutil.rmtree(os.path.join(self.store_dir, 'cache'), True)
+        storage.reset()
+        before = len(self.bucket.calls)
+        response = self.client.get(self.here(saved, '/pdf'), headers=self.head)
+        self.assertEqual((response.status_code, response.data), (200, OPORD))
+        self.assertTrue(any(call[0] == 'GET' and call[1] == f'documents/{sha(OPORD)}' for call in self.bucket.calls[before:]))
+        before = len(self.bucket.calls)
+        again = self.client.get(self.here(saved, '/pdf'), headers={**self.head, 'Range': 'bytes=0-3'})
+        self.assertEqual((again.status_code, again.data), (206, OPORD[:4]))
+        self.assertFalse(any(call[0] == 'GET' for call in self.bucket.calls[before:]))   # the cache's copy
+
+    def test_a_deletion_moves_the_files_to_trash(self):
+        saved = self.upload()
+        response = self.client.delete(self.here(saved), headers=self.head)
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(self.stored(), [])
+        self.assertIn(sha(OPORD), [key.rsplit('/', 1)[1] for key in self.bucket.keys('trash/')])
+
+    def test_a_file_still_in_its_old_folder_is_read_and_released(self):
+        old = os.path.join(self.store_dir, 'old')
+        os.environ['DOCUMENTS_DIR'] = old
+        saved = self.upload()
+        digest = sha(OPORD)
+        del self.bucket.objects[f'documents/{digest}']                         # as if uploaded before the bucket, not moved yet
+        os.makedirs(os.path.join(old, digest[:2]))
+        Path(old, digest[:2], digest).write_bytes(OPORD)
+        shutil.rmtree(os.path.join(self.store_dir, 'cache'), True)
+        storage.reset()
+        response = self.client.get(self.here(saved, '/pdf'), headers=self.head)
+        self.assertEqual((response.status_code, response.data), (200, OPORD))
+        self.client.delete(self.here(saved), headers=self.head)
+        self.assertFalse(Path(old, digest[:2], digest).exists())
+
+    def test_the_sweep_takes_what_nothing_names_from_the_bucket(self):
+        self.upload()
+        stray = 'e' * 64
+        self.bucket.objects[f'documents/{stray}'] = {'data': b'left', 'type': None, 'disposition': None,
+                                                     'modified': time.time() - 7200, 'etag': '"x"'}
+        with self.app.app_context():
+            self.assertEqual(files.sweep(), 1)
+        self.assertNotIn(stray, self.stored())
+        self.assertIn(stray, [key.rsplit('/', 1)[1] for key in self.bucket.keys('trash/')])
+
+    def test_the_deployments_cap(self):
+        with patch.dict(os.environ, {'STORAGE_MAX_GB': '0.0000001'}):           # about 107 bytes
+            __import__('storage.usage').usage.forget()
+            refused = self.client.post('/api/documents', headers=self.head, content_type='multipart/form-data',
+                                       data={'file': (io.BytesIO(OPORD), 'OPORD 24-03.pdf')})
+        __import__('storage.usage').usage.forget()
+        self.assertEqual((refused.status_code, refused.get_json()['code']), (507, 'storage_full'))
+        self.assertEqual(self.stored(), [])
+
+    def test_the_bucket_not_answering_is_a_503(self):
+        saved = self.upload()
+        shutil.rmtree(os.path.join(self.store_dir, 'cache'), True)
+        storage.reset()
+        self.bucket.down = True
+        response = self.client.get(self.here(saved, '/pdf'), headers=self.head)
+        self.assertEqual((response.status_code, response.get_json()['code']), (503, 'storage_unavailable'))
+        upload = self.client.post('/api/documents', headers=self.head, content_type='multipart/form-data',
+                                  data={'file': (io.BytesIO(CHANGE_1), 'other.pdf')})
+        self.assertEqual((upload.status_code, upload.get_json()['code']), (503, 'storage_unavailable'))
+        self.bucket.down = False
+        with self.app.app_context():
+            self.assertEqual(SavedDocument.query.count(), 1)
+
+
+class AdminStorageTests(LibraryCase):
+    """The admin's Storage page and the Users list's *Stored* column (docs/STORAGE.md D9)."""
+
+    in_the_bucket = True
+    extra_blueprints = LibraryCase.extra_blueprints + (__import__('routes.admin_routes', fromlist=['admin_bp']).admin_bp,)
+
+    def setUp(self):
+        super().setUp()
+        self.app.secret_key = 'test-only-admin-session-key'
+        self.app.root_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with self.app.app_context():
+            admin = User(email='admin@example.com', name='Admin', role='admin')
+            db.session.add(admin)
+            db.session.commit()
+            admin_id = admin.id
+        self.admin = self.app.test_client()
+        with self.admin.session_transaction() as session:
+            session['admin_uid'] = admin_id
+            session['csrf'] = 'token'
+
+    def test_the_page_and_the_column_say_what_is_kept(self):
+        self.upload()
+        with self.app.app_context():
+            files.sweep()
+        page = self.admin.get('/admin/storage')
+        self.assertEqual(page.status_code, 200, page.get_data(as_text=True)[:500])
+        text = page.get_data(as_text=True)
+        self.assertIn('ezpz-test', text)
+        self.assertIn('pilot@example.com', text)
+        users = self.admin.get('/admin/').get_data(as_text=True)
+        self.assertIn('Stored', users)
 
 
 def document_core_module():

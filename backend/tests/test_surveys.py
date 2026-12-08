@@ -16,7 +16,9 @@ if str(BACKEND_DIR) not in sys.path:
 
 from PIL import Image  # noqa: E402
 
+import storage  # noqa: E402
 from auth_harness import NativeAuthCase  # noqa: E402
+from fake_s3 import FakeS3  # noqa: E402
 from models import LzSurvey, LzSurveyAsset, SurveyBook, User, db  # noqa: E402
 from routes.survey_routes import survey_bp  # noqa: E402
 from survey import assets as asset_store  # noqa: E402
@@ -472,3 +474,53 @@ class StoreTests(SurveyCase):
         self.assertIsNone(store.get(key))
         store.delete(key)                   # deleting what is gone is nothing
         self.assertEqual([p.name for p in Path(self.store_dir).rglob('.incoming-*')], [])
+
+
+class InTheBucket:
+    """A survey case whose files are kept in a fake S3 (``tests/fake_s3.py``) and read through a cache (docs/STORAGE.md)."""
+
+    def setUp(self):
+        self.bucket = FakeS3(min_part=1).start()
+        self.addCleanup(self.bucket.stop)
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        self.cache_dir = cache.name
+        env = patch.dict(os.environ, {**self.bucket.env(), 'STORAGE_CACHE_DIR': cache.name}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        retries = patch('storage.s3.RETRY_AFTER_S', (0, 0, 0))
+        retries.start()
+        self.addCleanup(retries.stop)
+        storage.reset()
+        self.addCleanup(storage.reset)
+        super().setUp()
+        os.environ.pop('SURVEY_ASSETS_DIR', None)
+
+
+class BucketAssetTests(InTheBucket, AssetTests):
+    def test_the_same_picture_is_stored_once(self):
+        first = self.upload(jpeg_with_exif((800, 600), 1)).get_json()
+        second = self.upload(jpeg_with_exif((800, 600), 1)).get_json()
+        self.assertEqual(first['sha256'], second['sha256'])
+        self.assertEqual(self.bucket.keys('surveys/'), [f'surveys/{first["sha256"]}'])
+        self.assertEqual(self.bucket.objects[f'surveys/{first["sha256"]}']['type'], 'image/jpeg')
+
+    def test_a_photo_is_read_from_the_bucket_once_the_cache_lets_it_go(self):
+        asset = self.upload(jpeg_with_exif((800, 600), 1)).get_json()
+        for path in Path(self.cache_dir).rglob('*'):
+            if path.is_file():
+                path.unlink()
+        storage.reset()
+        served = self.client.get(f'/api{asset["url"]}', headers=self.admin)
+        self.assertEqual(served.status_code, 200)
+        self.assertEqual(__import__('hashlib').sha256(served.get_data()).hexdigest(), asset['sha256'])
+
+    def test_the_bucket_not_answering_is_a_503(self):
+        asset = self.upload(jpeg_with_exif((800, 600), 1)).get_json()
+        for path in Path(self.cache_dir).rglob('*'):
+            if path.is_file():
+                path.unlink()
+        storage.reset()
+        self.bucket.down = True
+        served = self.client.get(f'/api{asset["url"]}', headers=self.admin)
+        self.assertEqual((served.status_code, served.get_json()['code']), (503, 'storage_unavailable'))

@@ -40,9 +40,12 @@ from survey import assets as asset_store
 from survey import changes as change_lines
 from survey import compare, fields, flightpath, importing, measure, pages
 from survey.compile import as_date, compile_page, landing_alert
+from routes.storage_routes import answer_storage_errors
+from storage import usage as storage_usage
 from version import __version__
 
 survey_bp = Blueprint('surveys', __name__)
+answer_storage_errors(survey_bp)
 log = logging.getLogger(__name__)
 
 MAX_NAME = 100
@@ -444,7 +447,7 @@ def _import_photos(bundle, page, store):
             # A picture that cannot be read refuses nothing but itself.
             warnings.append(f'A photo could not be read ({problem}) and was left out.')
             continue
-        store.put(prepared.key, prepared.data)
+        store.put(prepared.key, prepared.data, prepared.content_type)
         kept.append({**photo, 'content_type': prepared.content_type, 'width': prepared.width, 'height': prepared.height,
                      'size_bytes': len(prepared.data), 'sha256': prepared.key})
     return kept
@@ -1168,7 +1171,7 @@ def _keep_pdf(survey, revision):
             return kept
     pdf = pages.print_pdf(_page_model(survey, revision), _asset_reader(survey))
     key = hashlib.sha256(pdf).hexdigest()
-    asset_store.store().put(key, pdf)
+    asset_store.store().put(key, pdf, 'application/pdf')
     revision.pdf_sha256 = key
     db.session.commit()
     return pdf
@@ -1404,7 +1407,7 @@ def _print_book_now(print_id):
         log.warning('surveys: the book %s could not be printed: %s', book.uuid, problem)
         return failed('The printer could not print the book. Try again in a moment.')
     pdf_key = hashlib.sha256(pdf).hexdigest()
-    store.put(pdf_key, pdf)
+    store.put(pdf_key, pdf, 'application/pdf')
     row.state, row.pdf_sha256, row.size_bytes, row.done_pages, row.finished_at = 'ready', pdf_key, len(pdf), total, datetime.utcnow()
     row.error = None
     db.session.commit()
@@ -1544,7 +1547,9 @@ def upload_asset(survey_uuid):
     except asset_store.AssetError as problem:
         return _error(str(problem), 413 if problem.code == 'too_large' else 400, problem.code)
     key = prepared.key
-    asset_store.store().put(key, prepared.data)
+    if storage_usage.full(len(prepared.data)):
+        return _error(storage_usage.FULL_WORDS, 507, 'storage_full')
+    asset_store.store().put(key, prepared.data, prepared.content_type)
     user = _me()
     for _try in range(PHOTO_TRIES):
         survey, _book, refused = _editable(survey_uuid)
