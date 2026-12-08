@@ -62,6 +62,28 @@ describe("the imported map layers' state", () => {
     expect(JSON.parse(window.localStorage.getItem(MAP_LAYERS_STORAGE_KEY))).toEqual({ [A]: { on: true, opacity: 40 } });
   });
 
+  it("asks once for a file the server has not got, says so, and does not ask again and again", async () => {
+    vi.mocked(layersApi.layerLinks).mockImplementation(async () => ({ expires: later(), links: {}, missing: [A] }));
+    const toast = vi.fn();
+    const { result } = renderHook(() => both({ enabled: true, toast }));
+    await waitFor(() => expect(result.current.layers.missing.has(A)).toBe(true));
+    // A page once asked again the moment each answer came, for as long as it was open.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(layersApi.layerLinks).toHaveBeenCalledTimes(1);
+    act(() => result.current.layers.show(result.current.layers.layerOf("library:4")));
+    expect(toast).toHaveBeenCalledWith({ tone: "error", message: "“ELLIJAY” cannot be drawn: its file is not on the server any more. Remove it and import it again." });
+    expect(layersApi.layerLinks).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks once too for a file left out with no word why (a server from before missing)", async () => {
+    vi.mocked(layersApi.layerLinks).mockImplementation(async () => ({ expires: later(), links: {} }));
+    const { result } = renderHook(() => both({ enabled: true }));
+    await waitFor(() => expect(result.current.layers.links?.asked).toEqual([A]));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(layersApi.layerLinks).toHaveBeenCalledTimes(1);
+    expect(result.current.layers.missing.size).toBe(0);
+  });
+
   it("asks for nothing, and draws nothing, without the feature", async () => {
     window.localStorage.setItem(MAP_LAYERS_STORAGE_KEY, JSON.stringify({ [A]: { on: true, opacity: 100 } }));
     const { result } = renderHook(() => both({ enabled: false }));

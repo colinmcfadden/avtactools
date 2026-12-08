@@ -1,7 +1,8 @@
 """Where documents' files are kept, and when they go (docs/DOCUMENTS.md §5).
 
-A PDF and its page text are each kept under their own SHA-256 in an asset store (the LZ surveys' ``LocalAssetStore``, under
-``DOCUMENTS_DIR``, or with a bucket its ``BlobAssetStore``, read through the VM's cache: docs/STORAGE.md), never in the database: one PDF uploaded twice, or copied into three packs, is one file. A file goes once no live
+A PDF, its page text and the original it was made from are each kept under their own SHA-256 in an asset store (the LZ surveys'
+``LocalAssetStore``, under ``DOCUMENTS_DIR``, or with a bucket its ``BlobAssetStore``, read through the VM's cache: docs/STORAGE.md),
+never in the database: one PDF uploaded twice, or copied into three packs, is one file. A file goes once no live
 Library record and no live pack item names it.
 
 Writing a file and committing the row that names it, and deciding a file is named by nothing and deleting it, each happen under one
@@ -46,12 +47,14 @@ def store() -> AssetStore:
 
 
 def keep(prepared: core.Prepared) -> None:
-    """Write an upload's PDF and text. The caller holds ``held()`` until the row naming them is committed. In the bucket the PDF is
-    kept as an attachment, so one opened at the bucket's own address is saved, never shown there (docs/STORAGE.md D4)."""
+    """Write an upload's PDF, text and original. The caller holds ``held()`` until the row naming them is committed. In the bucket the
+    PDF is kept as an attachment, so one opened at the bucket's own address is saved, never shown there (docs/STORAGE.md D4)."""
     target = store()
     target.put(prepared.pdf_sha256, prepared.pdf, 'application/pdf')
     if prepared.text is not None:
         target.put(prepared.text_sha256, prepared.text, 'application/json')
+    if prepared.original is not None:
+        target.put(prepared.original_sha256, prepared.original, core.MEDIA_TYPES.get(prepared.kind))
 
 
 def path_of(digest) -> str | None:
@@ -77,8 +80,9 @@ def _named(digests=None) -> set[str]:
     named = set()
     query = SavedDocument.query.filter(SavedDocument.deleted_at.is_(None))
     if digests is not None:
-        query = query.filter((SavedDocument.pdf_sha256.in_(digests)) | (SavedDocument.text_sha256.in_(digests)))
-    for record in query.with_entities(SavedDocument.pdf_sha256, SavedDocument.text_sha256):
+        query = query.filter((SavedDocument.pdf_sha256.in_(digests)) | (SavedDocument.text_sha256.in_(digests))
+                             | (SavedDocument.original_sha256.in_(digests)))
+    for record in query.with_entities(SavedDocument.pdf_sha256, SavedDocument.text_sha256, SavedDocument.original_sha256):
         named.update(d for d in record if d)
     # A pack's documents are its live items of the kind: few, and their JSON is small.
     items = MissionPackItem.query.filter(MissionPackItem.kind == 'document', MissionPackItem.deleted_at.is_(None))
@@ -122,7 +126,8 @@ def hashes_held_by(user_id) -> set[str]:
     from models import MissionPack, MissionPackItem, SavedDocument
 
     found = set()
-    for record in SavedDocument.query.filter_by(user_id=user_id).with_entities(SavedDocument.pdf_sha256, SavedDocument.text_sha256):
+    for record in SavedDocument.query.filter_by(user_id=user_id).with_entities(
+            SavedDocument.pdf_sha256, SavedDocument.text_sha256, SavedDocument.original_sha256):
         found.update(d for d in record if d)
     items = (MissionPackItem.query.join(MissionPack, MissionPack.id == MissionPackItem.pack_id)
              .filter(MissionPack.owner_id == user_id, MissionPackItem.kind == 'document')

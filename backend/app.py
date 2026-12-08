@@ -21,7 +21,7 @@ from models import (
 from affiliation_gate import enforce_affiliation_gate
 from token_revocation import is_revoked
 from aircraft_seed import seed_aircraft_profiles
-from schema_sync import ensure_unique_index, sync_table_columns
+from schema_sync import ensure_index, ensure_unique_index, sync_table_columns
 from security_config import (
     is_production,
     resolve_jwt_secret,
@@ -42,6 +42,7 @@ from routes.export_routes import export_bp
 from routes.auth import auth_bp, keep_unconfirmed_mil_addresses_pending
 from routes.lz_routes import lz_bp
 from routes.brief_routes import brief_bp
+from routes.strip_routes import strip_bp
 from routes.saved_routes import saved_routes_bp
 from routes.point_sets import point_sets_bp
 from routes.overlay_routes import overlay_bp
@@ -141,6 +142,7 @@ app.register_blueprint(weather_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(lz_bp)
 app.register_blueprint(brief_bp)
+app.register_blueprint(strip_bp)
 app.register_blueprint(saved_routes_bp)
 app.register_blueprint(point_sets_bp)
 app.register_blueprint(overlay_bp)
@@ -201,9 +203,12 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     if is_production(os.environ) and not storage.in_bucket() and not os.environ.get("DOCUMENTS_DIR"):
         app.logger.warning("Documents: DOCUMENTS_DIR is not set, so documents are kept in a temporary directory and lost on "
                            "redeploy. Point it at a persistent mount (docs/DOCUMENTS.md §5.1).")
-    if is_production(os.environ) and not storage.in_bucket() and not os.environ.get("MAP_LAYERS_DIR"):
-        app.logger.warning("Map layers: MAP_LAYERS_DIR is not set, so imported map layers are kept in a temporary directory and "
-                           "lost on redeploy. Point it at a persistent mount (docs/MAP_LAYERS.md §5).")
+    from maplayers import files as _layer_files
+
+    _layer_store = _layer_files.store_problem()
+    if _layer_store:
+        app.logger.warning("Map layers: %s, so a layer would be lost on redeploy: uploads are refused (no_store) until it is a "
+                           "persistent mount (docs/MAP_LAYERS.md §5).", _layer_store)
     if is_production(os.environ) and storage.in_bucket() and not os.environ.get("MAP_LAYERS_DIR"):
         app.logger.warning("Map layers: MAP_LAYERS_DIR is not set, so their conversions' scratch (up to three times an upload) "
                            "is in the container's own temporary directory. Point it at a mount with room (docs/STORAGE.md §2.4).")
@@ -300,6 +305,10 @@ with app.app_context():
             db, _model, ('user_id', 'client_uuid'), f'ux_{_model.__tablename__}_user_client_uuid'
         ):
             app.logger.warning("sync: could not add the client_uuid index on %s", _model.__tablename__)
+    # saved_document gained the original a document was made from (docs/DOCUMENTS.md §16.3): its hash is looked up wherever a
+    # file is released, as the PDF's and the text's are.
+    if not ensure_index(db, SavedDocument, ('original_sha256',), 'ix_saved_document_original_sha256'):
+        app.logger.warning("documents: could not add the original_sha256 index on saved_document")
 
     # Master aircraft profiles. Fills in missing slugs only — admin edits and
     # user-created profiles are never touched.

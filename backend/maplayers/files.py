@@ -45,6 +45,24 @@ def root() -> str:
     return os.environ.get('MAP_LAYERS_DIR') or os.path.join(tempfile.gettempdir(), 'ezpz-map-layers')
 
 
+def store_problem(environ=os.environ) -> str | None:
+    """Why this server could not keep a layer past a redeploy, in an administrator's words, or None. Only production asks: there a
+    layer kept in the container's own disk is lost with the next container, while its record (in the database) stays and names a
+    file that is gone. A bare local run keeps layers wherever it can. With a bucket the layers are kept there, and ``MAP_LAYERS_DIR``
+    is only the conversions' scratch (docs/STORAGE.md)."""
+    from data_admin.volumes import on_container_disk
+    from security_config import is_production
+
+    if not is_production(environ) or (environ.get('STORAGE_BACKEND') or '').strip().lower() == 's3':
+        return None
+    folder = environ.get('MAP_LAYERS_DIR')
+    if not folder:
+        return 'MAP_LAYERS_DIR is not set'
+    if on_container_disk(folder):
+        return f'MAP_LAYERS_DIR ({folder}) has no volume mounted over it, so it is on the container\'s own disk'
+    return None
+
+
 def incoming_dir() -> str:
     return os.path.join(root(), 'incoming')
 

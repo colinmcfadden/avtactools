@@ -59,7 +59,6 @@ class RouteDoghousesFixtureTest {
                 val offset = e.getValue("offset").jsonObject
                 assertEquals(offset.getValue("x").jsonPrimitive.double, a.offset.x, 1e-9, "$label x")
                 assertEquals(offset.getValue("y").jsonPrimitive.double, a.offset.y, 1e-9, "$label y")
-                assertEquals(e.getValue("lengthPx0").jsonPrimitive.double, a.lengthPx0, 1e-8, "$label length")
                 val box = e.getValue("box").jsonObject
                 assertEquals(
                     LegDoghouseBox(text(box, "id"), text(box, "heading"), text(box, "minutes"), text(box, "seconds"), text(box, "distance"), text(box, "airspeed")),
@@ -71,7 +70,7 @@ class RouteDoghousesFixtureTest {
     }
 
     @Test
-    fun `the box stands clear of the line on its right, and is drawn smaller where its leg is short`() {
+    fun `the box stands clear of the line on its right, and every one is drawn the same size at a zoom`() {
         for (case in cases("offsets")) {
             val course = case.getValue("course").jsonPrimitive.double
             val stretch = case.getValue("stretch").jsonPrimitive.double
@@ -80,7 +79,7 @@ class RouteDoghousesFixtureTest {
         }
         for (case in cases("scales")) {
             val zoom = case.getValue("zoom").jsonPrimitive.doubleOrNull ?: Double.NaN
-            val scale = RouteDoghouses.scaleAt(case.getValue("lengthPx0").jsonPrimitive.double, zoom, case.getValue("min").jsonPrimitive.double)
+            val scale = RouteDoghouses.scaleAt(zoom, case.getValue("min").jsonPrimitive.double)
             assertEquals(case.getValue("scale").jsonPrimitive.double, scale, "zoom $zoom")
         }
     }

@@ -46,6 +46,41 @@ describe("what a document is taken for", () => {
     }
   });
 
+  it("takes a zip with a macro project as its macro-enabled type, whatever it is called", async () => {
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", "<Types/>");
+    zip.file("xl/workbook.xml", "<root/>");
+    zip.file("xl/vbaProject.bin", "macros");
+    const found = await detectImport(fileOf(await zip.generateAsync({ type: "uint8array" }), "SYNC MATRIX.xlsx"));
+    expect(found).toMatchObject({ kind: "document", docType: "xlsm", summary: expect.stringMatching(/with macros/) });
+  });
+
+  it("takes an OpenDocument zip by its mimetype, never a broken mission", async () => {
+    for (const [mimetype, type] of [["text", "odt"], ["spreadsheet", "ods"], ["presentation", "odp"]]) {
+      const zip = new JSZip();
+      zip.file("mimetype", `application/vnd.oasis.opendocument.${mimetype}`);
+      zip.file("content.xml", "<office:document-content/>");
+      // eslint-disable-next-line no-await-in-loop
+      const found = await detectImport(fileOf(await zip.generateAsync({ type: "uint8array" }), `OPORD.${type}`));
+      expect(found).toMatchObject({ kind: "document", docType: type, name: "OPORD" });
+    }
+  });
+
+  it("takes a JPEG, a PNG and an RTF by their content, whatever they are called", async () => {
+    expect(await detectImport(fileOf([0xff, 0xd8, 0xff, 0xe0, 0, 16], "IMG_0412.HEIC"))).toMatchObject({ kind: "document", docType: "jpeg", name: "IMG_0412" });
+    expect(await detectImport(fileOf([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0], "screenshot"))).toMatchObject({ kind: "document", docType: "png" });
+    expect(await detectImport(fileOf(text("{\\rtf1\\ansi Annex C}"), "annex.doc"))).toMatchObject({ kind: "document", docType: "rtf" });
+  });
+
+  it("takes a text or CSV file by its name once its start reads as text", async () => {
+    expect(await detectImport(fileOf(text("GRID,NAME\n16S GC 31204 58811,LZ HAWK\n"), "points.CSV"))).toMatchObject({ kind: "document", docType: "csv", name: "points" });
+    expect(await detectImport(fileOf(text("Annex C\tLZ HAWK\r\n"), "notes.txt"))).toMatchObject({ kind: "document", docType: "txt" });
+    expect(await detectImport(fileOf([0xff, 0xfe, 0x41, 0x00], "utf16.txt"))).toMatchObject({ kind: "document", docType: "txt" });
+    expect(await detectImport(fileOf([0x00, 0x01, 0x02], "points.csv"))).toMatchObject({ kind: null, error: /is not text/ });
+    expect(await detectImport(fileOf(text("a,b"), "big.csv", 5 * 1024 * 1024 + 1))).toMatchObject({ kind: null, error: /larger than 5 MB/ });
+    expect(await detectImport(fileOf(text("Annex C"), "notes.md"))).toMatchObject({ kind: null, error: /Not supported/ });
+  });
+
   it("takes a legacy Office file by its name, and one whose name does not say as Office", async () => {
     expect(await detectImport(fileOf(ole("Workbook"), "matrix.xls"))).toMatchObject({ kind: "document", docType: "xls" });
     expect(await detectImport(fileOf(ole("WordDocument"), "attachment.bin"))).toMatchObject({ kind: "document", docType: "office" });
@@ -76,8 +111,15 @@ describe("where a document may go", () => {
   });
 
   it("takes an Office file only where the server converts it", () => {
-    expect(documentRules(word, { documents: { ...on, conversion: false }, pack: null })).toMatchObject({ kind: null, error: /cannot turn Office files into PDFs/ });
+    expect(documentRules(word, { documents: { ...on, conversion: false }, pack: null })).toMatchObject({ kind: null, error: /cannot turn this file into a PDF/ });
     expect(documentRules(pdf, { documents: { ...on, conversion: false }, pack: null })).toMatchObject({ kind: "document" });
+    // A picture is laid on a page by the server itself; everything else waits on the converter.
+    for (const docType of ["jpeg", "png"]) {
+      expect(documentRules({ ...pdf, docType }, { documents: { ...on, conversion: false }, pack: null })).toMatchObject({ kind: "document" });
+    }
+    for (const docType of ["csv", "txt", "odt", "rtf", "docm"]) {
+      expect(documentRules({ ...pdf, docType }, { documents: { ...on, conversion: false }, pack: null })).toMatchObject({ kind: null });
+    }
   });
 
   it("without cloud save goes only into a pack this person may change", () => {
@@ -145,7 +187,7 @@ describe("a document in the review", () => {
     const onImport = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
     render(<ToastProvider><ImportReviewDialog items={[item(null)]} pack={null} documentsSaved onCancel={() => {}} onImport={onImport} /></ToastProvider>);
     fireEvent.click(screen.getByRole("button", { name: /Import 1 file/ }));
-    expect(await screen.findByText("Uploading. Turning an Office file into a PDF can take a minute.")).toBeInTheDocument();
+    expect(await screen.findByText("Uploading. Turning a file into a PDF can take a minute.")).toBeInTheDocument();
     await act(async () => finish());
     expect(screen.getByText("1 to your Library")).toBeInTheDocument();
   });

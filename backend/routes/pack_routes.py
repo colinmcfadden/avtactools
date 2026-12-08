@@ -845,7 +845,7 @@ def _copy_in(pack, me, kind, source, item_uuid, body):
             return _item_reply(pack, existing, None, me.id, 200)                # the same copy, asked again
         return _error('The pack already has an item with that id.', 409, 'item_exists')
     if kind == 'document':
-        refused = _pack_has_room(pack, document_core.pdf_bytes_of(data))
+        refused = _pack_has_room(pack, document_core.kept_bytes_of(data))
         if refused:
             return refused
     if kind == 'maplayer':
@@ -934,7 +934,7 @@ def _update_from_original(pack, me, item_uuid):
     if item.kind == 'document':
         if not _files_present(data):
             return _file_missing()
-        refused = _pack_has_room(pack, document_core.pdf_bytes_of(data), replacing=item.data)
+        refused = _pack_has_room(pack, document_core.kept_bytes_of(data), replacing=item.data)
         if refused:
             return refused
     if item.kind == 'maplayer':
@@ -1027,10 +1027,13 @@ def _save_to_library(me, item, name):
         pdf, text = data['pdf'], data.get('text') if isinstance(data.get('text'), dict) else None
         source = data.get('source') if isinstance(data.get('source'), dict) else {}
         # The same files, named again: a copy costs no bytes, and keeps them while either is live.
+        original = document_core.original_of(data)
         record = SavedDocument(user_id=me.id, name=name, doc_data=data, pdf_sha256=pdf['sha256'],
                                text_sha256=text['sha256'] if text else None, page_count=pdf.get('pages') or 0,
                                pdf_bytes=document_core.pdf_bytes_of(data),
-                               source_type=source.get('type') if source.get('type') in document_core.KINDS else None)
+                               source_type=source.get('type') if source.get('type') in document_core.KINDS else None,
+                               original_sha256=original[0] if original else None,
+                               original_bytes=document_core.original_bytes_of(data) if original else 0)
     elif item.kind == 'maplayer':
         try:
             data = {**data, 'tiles': layer_core.check_tiles(data.get('tiles'))}
@@ -1061,7 +1064,7 @@ def _pack_documents(pack):
     """``(count, bytes)`` of a pack's live documents."""
     rows = (MissionPackItem.query.filter_by(pack_id=pack.id, kind='document', deleted_at=None)
             .with_entities(MissionPackItem.data).all())
-    return len(rows), sum(document_core.pdf_bytes_of(data) for (data,) in rows)
+    return len(rows), sum(document_core.kept_bytes_of(data) for (data,) in rows)
 
 
 def _pack_has_room(pack, adding_bytes, replacing=None):
@@ -1069,7 +1072,7 @@ def _pack_has_room(pack, adding_bytes, replacing=None):
     count, used = _pack_documents(pack)
     if replacing is not None:
         count -= 1
-        used -= document_core.pdf_bytes_of(replacing)
+        used -= document_core.kept_bytes_of(replacing)
     if count + 1 > document_core.PACK_MAX_DOCUMENTS or used + adding_bytes > document_core.PACK_MAX_BYTES:
         return _error('This pack has no room for this document: remove one first.', 413, 'pack_full')
     return None
@@ -1081,7 +1084,7 @@ def _document_record_refusal(user_id, data):
     if not isinstance(pdf, dict) or not document_core.hashes_of(data) or pdf.get('sha256') not in document_core.hashes_of(data):
         return _error('That document cannot be read.', 400, 'unreadable_source')
     count, used = document_routes.library_use(user_id)
-    if count >= document_core.LIBRARY_MAX_DOCUMENTS or used + document_core.pdf_bytes_of(data) > document_core.LIBRARY_MAX_BYTES:
+    if count >= document_core.LIBRARY_MAX_DOCUMENTS or used + document_core.kept_bytes_of(data) > document_core.LIBRARY_MAX_BYTES:
         return _error('Your Library has no room for this document: delete one first.', 413, 'library_full')
     return None
 
@@ -1235,7 +1238,7 @@ def upload_document(pack_uuid):
                 db.session.commit()
                 return _item_reply(pack, existing, None, me.id, 200)
             return _error('The pack already has an item with that id.', 409, 'item_exists')
-        refused = _pack_has_room(pack, len(prepared.pdf))
+        refused = _pack_has_room(pack, document_routes.kept_bytes(prepared))
         if refused:
             return refused
         document_files.keep(prepared)
@@ -1286,10 +1289,12 @@ def new_document_version(pack_uuid, item_uuid):
         if item is None:
             return _error('Not found', 404, 'item_not_found')
         before = document_core.hashes_of(item.data)
-        if prepared.pdf_sha256 in before:
+        # This version already: a retry after a lost answer. Only the document's own original (or PDF, where it keeps no original) is
+        # the same: its PDF sent as a new version is meant to replace the original it was made from.
+        if document_core.same_version(prepared, item.data):
             db.session.commit()
-            return _item_reply(pack, item, None, me.id, 200)         # this version already: a retry after a lost answer
-        refused = _pack_has_room(pack, len(prepared.pdf), replacing=item.data)
+            return _item_reply(pack, item, None, me.id, 200)
+        refused = _pack_has_room(pack, document_routes.kept_bytes(prepared), replacing=item.data)
         if refused:
             return refused
         document_files.keep(prepared)
@@ -1314,7 +1319,7 @@ def new_document_version(pack_uuid, item_uuid):
 
 
 def _document_file(pack_uuid, item_uuid, part):
-    """A pack's document's PDF or text, to any member in any state of the pack."""
+    """A pack's document's PDF, text or original, to any member in any state of the pack."""
     user_id = int(get_jwt_identity())
     pack, _role, refused = _load(pack_uuid, user_id)
     if refused:
@@ -1322,6 +1327,8 @@ def _document_file(pack_uuid, item_uuid, part):
     item = _live_item(pack, item_uuid)
     if item is None or item.kind != 'document' or not isinstance(item.data, dict):
         return _error('Not found', 404, 'item_not_found')
+    if part == 'original':
+        return document_routes.serve_original(item.data, item.name)
     value = item.data.get(part)
     digest = value.get('sha256') if isinstance(value, dict) else None
     if part == 'text' and digest is None:
@@ -1343,6 +1350,15 @@ def document_item_pdf(pack_uuid, item_uuid):
 @require_feature('mission_packs')
 def document_item_text(pack_uuid, item_uuid):
     return _document_file(pack_uuid, item_uuid, 'text')
+
+
+@pack_bp.route('/api/packs/<pack_uuid>/items/<item_uuid>/original', methods=['GET'])
+@jwt_required()
+@require_feature('mission_packs')
+def document_item_original(pack_uuid, item_uuid):
+    """The file a pack's document was made from (docs/DOCUMENTS.md §16.3), to any member: always a download, 404 ``no_original``
+    when only its PDF is kept."""
+    return _document_file(pack_uuid, item_uuid, 'original')
 
 
 # -- Members --------------------------------------------------------------------

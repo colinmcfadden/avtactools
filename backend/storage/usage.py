@@ -2,7 +2,7 @@
 column, and the deployment's cap (``STORAGE_MAX_GB``).
 
 Counted from the rows that name files, each hash once, which is what the store holds. A map layer counts twice its MBTiles' size, as
-its PMTiles beside it is about as large. A document counts its PDF (its page text is small, and not in a column). Survey files count
+its PMTiles beside it is about as large. A document counts its PDF and its original (its page text is small, and not in a column). Survey files count
 their photos', captures' and printed books' sizes, as their rows give them. The cap's figure is kept five minutes: an upload asks it,
 and a sum over every table on each would be a cost for nothing.
 """
@@ -43,16 +43,21 @@ def _documents():
     from models import MissionPackItem, SavedDocument
 
     found = {}
-    for digest, size in (SavedDocument.query.filter(SavedDocument.deleted_at.is_(None))
-                         .with_entities(SavedDocument.pdf_sha256, SavedDocument.pdf_bytes)):
-        if digest:
-            found[digest] = int(size or 0)
+    rows = (SavedDocument.query.filter(SavedDocument.deleted_at.is_(None))
+            .with_entities(SavedDocument.pdf_sha256, SavedDocument.pdf_bytes, SavedDocument.original_sha256,
+                           SavedDocument.original_bytes))
+    for pdf, pdf_size, original, original_size in rows:
+        if pdf:
+            found[pdf] = int(pdf_size or 0)
+        if original:
+            found[original] = int(original_size or 0)
     items = MissionPackItem.query.filter(MissionPackItem.kind == 'document', MissionPackItem.deleted_at.is_(None))
     for (data,) in items.with_entities(MissionPackItem.data):
-        pdf = data.get('pdf') if isinstance(data, dict) else None
-        digest = pdf.get('sha256') if isinstance(pdf, dict) else None
-        if isinstance(digest, str):
-            found.setdefault(digest, document_core.pdf_bytes_of(data))
+        for part, size_of in (('pdf', document_core.pdf_bytes_of), ('original', document_core.original_bytes_of)):
+            kept = data.get(part) if isinstance(data, dict) else None
+            digest = kept.get('sha256') if isinstance(kept, dict) else None
+            if isinstance(digest, str):
+                found.setdefault(digest, size_of(data))
     return found
 
 
@@ -115,7 +120,8 @@ def by_person() -> dict:
                           .group_by(SavedMapLayer.user_id)):
         add(user_id, 'layers', 2 * int(size or 0))
     for user_id, size in (SavedDocument.query.filter(SavedDocument.deleted_at.is_(None))
-                          .with_entities(SavedDocument.user_id, func.sum(SavedDocument.pdf_bytes))
+                          .with_entities(SavedDocument.user_id,
+                                         func.sum(SavedDocument.pdf_bytes + func.coalesce(SavedDocument.original_bytes, 0)))
                           .group_by(SavedDocument.user_id)):
         add(user_id, 'documents', size)
     items = (MissionPackItem.query.join(MissionPack, MissionPack.id == MissionPackItem.pack_id)
@@ -126,7 +132,7 @@ def by_person() -> dict:
         if kind == 'maplayer':
             add(owner_id, 'layers', 2 * layer_core.bytes_of(data))
         else:
-            add(owner_id, 'documents', document_core.pdf_bytes_of(data))
+            add(owner_id, 'documents', document_core.kept_bytes_of(data))
     return people
 
 

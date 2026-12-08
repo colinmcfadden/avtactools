@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import io
 import sqlite3
 import threading
 import time
@@ -137,6 +138,41 @@ def tile(digest: str, z: int, x: int, y: int) -> bytes | None:
     return bytes(row[0]) if row else None
 
 
+_described = {}                # digest -> (min zoom, max zoom, tile px), or None: a file never changes under its hash
+
+
+def describe(digest: str) -> tuple[int, int, int] | None:
+    """A file's levels and its tiles' size in pixels, ``(min zoom, max zoom, tile px)``, read from the file itself (never what a client
+    says of it); None for a file with no tile that can be read. Raises ``LookupError`` for a file that is not here. For work drawn on
+    the server from a layer (the strip charts), which tiles it asks for."""
+    if digest in _described:
+        return _described[digest]
+    archive = _archive(digest) if core.is_sha256(digest) else None
+    if archive is not None:
+        # The PMTiles, where the layer has one (with a bucket, the only copy the server reads: docs/STORAGE.md §2.2).
+        low, high = archive.header['min_zoom'], archive.header['max_zoom']
+        data = archive.first_tile(high)
+        row = (data,) if data is not None else None
+    else:
+        entry = _connection(digest)
+        if entry is None:
+            raise LookupError(digest)
+        with entry[1]:
+            low, high = entry[0].execute('SELECT MIN(zoom_level), MAX(zoom_level) FROM tiles').fetchone()
+            row = entry[0].execute('SELECT tile_data FROM tiles WHERE zoom_level=? LIMIT 1', (high,)).fetchone() if high is not None else None
+    found = None
+    if row is not None and isinstance(low, int) and isinstance(high, int):
+        try:
+            from PIL import Image
+            width, height = Image.open(io.BytesIO(bytes(row[0]))).size
+            if width == height and core.MIN_TILE_PX <= width <= core.MAX_TILE_PX:
+                found = (low, high, width)
+        except Exception:  # noqa: BLE001 - a file whose tiles cannot be read is drawn as nothing
+            found = None
+    _described[digest] = found
+    return found
+
+
 def content_type(data: bytes) -> str:
     if data[:8] == b'\x89PNG\r\n\x1a\n':
         return 'image/png'
@@ -153,6 +189,7 @@ def reset():
         entries = list(_open.values())
         _open.clear()
         _archives.clear()
+        _described.clear()
     for db, lock, _used in entries:
         with lock:
             db.close()

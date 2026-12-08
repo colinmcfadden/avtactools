@@ -20,25 +20,21 @@ RUN apt-get update \
 RUN pip3 install --no-cache-dir torch==2.10.0 torchvision==0.25.0 \
         --index-url https://download.pytorch.org/whl/cpu
 
-COPY requirements.txt requirements.txt
-RUN pip3 install --no-cache-dir -r requirements.txt
+# Geoid grids for the 3D terrain (terrain_tiles.py): about 420 MB, the CONUS set
+# the LiDAR build image has too. geoid_grids.py says why, and why each download
+# has a timeout and is tried again. Their own layers, ahead of requirements.txt,
+# with pyproj alone at the version requirements.txt pins (a test holds the two
+# together), so changing any other dependency does not download them again.
+ARG PYPROJ_VERSION=3.7.2
+RUN pip3 install --no-cache-dir pyproj==${PYPROJ_VERSION}
+COPY geoid_grids.py geoid_grids.py
+RUN python geoid_grids.py
 
-# Geoid grids for the 3D terrain (terrain_tiles.py). Without them PROJ passes
-# heights through unchanged and reports success, and the terrain sits ~30 m
-# off the point clouds. Same CONUS set as the LiDAR build image, so both pick
-# the same NAVD88 -> ellipsoid transformation and agree. The check fails the
-# build rather than shipping uncorrected terrain.
-#
-# --target-directory is load-bearing: --system-directory downloads somewhere
-# pyproj never reads, and the check below then fails at 0 m. "--bbox=" because
-# argparse would read a bare -125,... as an option and refuse it.
-RUN pyproj sync --bbox=-125,24,-66,50 \
-        --target-directory "$(python -c 'import pyproj; print(pyproj.datadir.get_data_dir())')" \
-    && python -c "from pyproj import Transformer; \
-t = Transformer.from_crs('EPSG:4326+5703', 'EPSG:4979', always_xy=True); \
-sep = t.transform(-84.08, 34.78, 0.0)[2]; \
-assert abs(sep) > 1, f'geoid grids missing: separation {sep} m'; \
-print(f'geoid grids OK: separation {sep:.2f} m')"
+# The grids are files pip did not install, so the rest of requirements.txt
+# leaves them where they are; the check fails the build if it did not.
+COPY requirements.txt requirements.txt
+RUN pip3 install --no-cache-dir -r requirements.txt \
+    && python geoid_grids.py --check
 
 COPY . .
 

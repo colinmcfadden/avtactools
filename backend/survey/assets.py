@@ -171,31 +171,44 @@ def store() -> AssetStore:
     return LocalAssetStore(default_root())
 
 
-def _open(data: bytes) -> Image.Image:
+def _open(data: bytes, max_pixels: int | None = None) -> Image.Image:
+    max_pixels = MAX_PIXELS if max_pixels is None else max_pixels
     try:
         image = Image.open(io.BytesIO(data))
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
         raise AssetError("That file is not a picture that can be read.", "not_an_image") from error
-    if image.format not in ("JPEG", "PNG"):
+    # MPO is a JPEG holding more than one picture (a phone's depth or gain map after the photo): Pillow reads the first, the photo.
+    if image.format not in ("JPEG", "MPO", "PNG"):
         raise AssetError("Send a JPEG or a PNG.", "unsupported_image")
     width, height = image.size
-    if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
+    if width <= 0 or height <= 0 or width * height > max_pixels:
         raise AssetError("That picture is too large to read.", "image_too_large")
     return image
 
 
-def prepare_photo(data: bytes) -> Prepared:
-    """A photo as it is kept: the right way up, at most MAX_EDGE_PX on its long side, with no metadata. JPEG stays JPEG, PNG PNG."""
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise AssetError("A photo can be at most 20 MB.", "too_large")
-    image = _open(data)
-    source_format = image.format
+def prepare_photo(data: bytes, max_edge: int | None = None, max_bytes: int | None = None, max_pixels: int | None = None) -> Prepared:
+    """A photo as it is kept: the right way up, at most ``max_edge`` (MAX_EDGE_PX) on its long side, with no metadata. JPEG stays
+    JPEG, PNG PNG. A document made from a picture (docs/DOCUMENTS.md §16.2) keeps more of it than a survey's photo, and takes a larger
+    file and fewer pixels (``max_pixels``, else MAX_PIXELS). The limits are read when it is called, so a test that changes the
+    module's is heard."""
+    max_edge = MAX_EDGE_PX if max_edge is None else max_edge
+    max_bytes = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    if len(data) > max_bytes:
+        raise AssetError(f"A photo can be at most {max_bytes // (1024 * 1024)} MB.", "too_large")
+    image = _open(data, max_pixels)
+    source_format = "JPEG" if image.format == "MPO" else image.format
     try:
+        if source_format == "JPEG":
+            image.draft("RGB", (max_edge, max_edge))  # decoded at a half, a quarter or an eighth where that is still large enough
         image.load()
-        image = ImageOps.exif_transpose(image)  # turned as its orientation says, before the orientation goes with the rest
+        if image.mode.startswith("I;16") or image.mode == "I":
+            # 16-bit grey: brought to 8 bits first, since converting it clips (to white) and resizing it scales it wrong.
+            image = image.convert("I").point(lambda value: value * (1 / 256)).convert("L")
+        image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+        # Turned as its orientation says once it is small, before the orientation goes with the rest: a full-size copy is costly.
+        image = ImageOps.exif_transpose(image)
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise AssetError("That picture could not be read whole.", "not_an_image") from error
-    image.thumbnail((MAX_EDGE_PX, MAX_EDGE_PX), Image.Resampling.LANCZOS)
 
     out = io.BytesIO()
     if source_format == "JPEG":

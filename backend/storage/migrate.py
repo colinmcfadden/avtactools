@@ -35,12 +35,16 @@ SNIFF = ((b'%PDF-', 'application/pdf'), (b'\x89PNG\r\n\x1a\n', 'image/png'), (b'
 
 
 def _content_type(path: str, kind: str) -> tuple[str, str | None]:
+    """A kept file's type, from its first bytes: a document's PDF (an attachment), its page text (JSON), or its original (a picture,
+    or an Office file kept as it came, which the original's own route names when it is downloaded)."""
     with open(path, 'rb') as source:
         head = source.read(16)
     for magic, content_type in SNIFF:
         if head.startswith(magic):
             return content_type, ('attachment' if content_type == 'application/pdf' and kind == 'documents' else None)
-    return ('application/json' if kind == 'documents' else 'application/octet-stream'), None
+    if kind == 'documents' and head.lstrip()[:1] in (b'{', b'['):
+        return 'application/json', None
+    return 'application/octet-stream', None
 
 
 def _description(mbtiles_path: str) -> dict:

@@ -285,7 +285,9 @@ public data class ThreatSetFull(
 
 /**
  * A document in the Library (`/api/documents`, docs/DOCUMENTS.md §6): a PDF the server made or kept, and its page text. [bytes] is the
- * PDF's size, [sourceType] what was uploaded (`pdf`, `docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`), [hasText] false for a scan.
+ * PDF's size, [sourceType] what was uploaded (`pdf`, `docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`, and from API 5 `docm`, `xlsm`,
+ * `pptm`, `odt`, `ods`, `odp`, `rtf`, `txt`, `csv`, `jpeg`, `png`: a type this version does not know is no words), [hasText] false for
+ * a scan, [hasOriginal] whether the file it was made from is kept for download (§16.3; false from a server before API 5).
  */
 @Serializable
 public data class DocumentSummary(
@@ -295,6 +297,7 @@ public data class DocumentSummary(
     val bytes: Long,
     @SerialName("source_type") val sourceType: String,
     @SerialName("has_text") val hasText: Boolean,
+    @SerialName("has_original") val hasOriginal: Boolean = false,
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     @SerialName("client_uuid") val clientUuid: String,
@@ -309,6 +312,7 @@ public data class DocumentFull(
     val bytes: Long,
     @SerialName("source_type") val sourceType: String,
     @SerialName("has_text") val hasText: Boolean,
+    @SerialName("has_original") val hasOriginal: Boolean = false,
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     @SerialName("client_uuid") val clientUuid: String,
@@ -327,10 +331,19 @@ public data class DocumentData(
     val text: Text? = null,
     val source: Source,
     @SerialName("added_at") val addedAt: String,
+    /** The file it was made from, kept for download (docs/DOCUMENTS.md §16.3); null for a PDF, one kept as a PDF only, an older one. */
+    val original: Original? = null,
 ) {
     @Serializable public data class Pdf(val sha256: String, val bytes: Long, val pages: Int)
     @Serializable public data class Text(val sha256: String, val chars: Int)
-    @Serializable public data class Source(val type: String, val name: String? = null, val bytes: Long)
+    /** [pdfOnly] says why no original is kept, where it could run something: `macros`, `objects`, `legacy`. */
+    @Serializable public data class Source(
+        val type: String,
+        val name: String? = null,
+        val bytes: Long,
+        @SerialName("pdf_only") val pdfOnly: String? = null,
+    )
+    @Serializable public data class Original(val sha256: String, val bytes: Long)
 }
 
 /** Each page's text as the server read it, for search; [truncated] when reading stopped short and later pages have none. */

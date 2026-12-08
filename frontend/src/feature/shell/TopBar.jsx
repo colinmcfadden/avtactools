@@ -32,7 +32,7 @@ export const IMPORT_KINDS = [
   { kind: "ths", icon: "diamond", title: "Threats", text: ".ths · AMPS threats, saved to your Library" },
   { kind: "overlay", icon: "image", title: "Map overlay", text: ".kmz, .kml · drawn over the map" },
   // Offered only to an account with documents (docs/DOCUMENTS.md §9.1): canImport.document is false otherwise.
-  { kind: "document", icon: "file", title: "Document", text: "PDF, Word, Excel, PowerPoint · read beside the plan", needs: true },
+  { kind: "document", icon: "file", title: "Document", text: "PDF, Word, Excel, PowerPoint, pictures · read beside the plan", needs: true },
   // Offered only to an account with map layers (docs/MAP_LAYERS.md), as a document is.
   { kind: "maplayer", icon: "layers", title: "Map layer", text: ".mbtiles, GeoTIFF, GeoPDF · made into tiles, shown in Layers", needs: true },
 ];

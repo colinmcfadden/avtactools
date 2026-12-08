@@ -146,6 +146,22 @@ open class DocumentSession<D : Any>(
     }
 
     /**
+     * A change made for good to document [id], which undo never takes back: what [update] does, but where [id] is open the steps of its history the change
+     * leaves with nothing to do go too ([retract]), so no undo is spent on one. A route moved to another set ([RouteMoves]): an undo here must never bring it
+     * back while it is there. False if there is no such document any more.
+     */
+    suspend fun updateForGood(id: String, change: (D) -> D): Boolean = switching.withLock {
+        if (_active.value?.let(idOf) == id) {
+            retract(FOR_GOOD, change)
+            return@withLock true
+        }
+        val stored = store.open(id) ?: return@withLock false
+        val changed = settled(change)(stored)
+        if (changed != stored) store.save(changed)
+        true
+    }
+
+    /**
      * Applies [change] to the open document. [label] names the edit for an undo button ("Move helicopter"). A change that leaves the document as
      * it was is not an edit: nothing is recorded or saved.
      *
@@ -317,5 +333,8 @@ open class DocumentSession<D : Any>(
     companion object {
         const val SAVE_AFTER_STILL_MS = 600L
         const val MAX_UNDO = 100
+
+        // [updateForGood]'s key to [retract]: no edit is ever made under it, so no step goes for having it.
+        private val FOR_GOOD = Any()
     }
 }

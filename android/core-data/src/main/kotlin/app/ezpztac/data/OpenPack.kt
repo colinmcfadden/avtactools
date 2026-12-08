@@ -45,6 +45,12 @@ interface OpenPack {
     /** A new, empty route set in the open pack, opened; its local id, or null when it was not made. */
     suspend fun createRouteSet(name: String? = null): String?
 
+    /**
+     * A new, empty route set in the open pack called [name], left closed: what a route moved into a set made for it goes into ([RouteMoves]), while the set it
+     * leaves stays open. Its local id, or null when it was not made (the person is told why).
+     */
+    suspend fun makeRouteSet(name: String): String? = null
+
     /** The open pack's control measures (its FLOTs and phase lines), opened, made first when it has none; their local id, or null when they were not. */
     suspend fun openMeasures(): String? = null
 

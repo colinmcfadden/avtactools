@@ -167,7 +167,9 @@ class NetworkFixtureTests(NativeAuthCase):
         if kept:
             entry["headers"] = kept
         entry["body"] = normalise(response.get_json(silent=True))
-        if response.mimetype in ("application/octet-stream", "application/pdf") and response.get_data():
+        # A document's original comes under its format's own type (an .xlsx's is application/vnd.openxmlformats-...).
+        binary = response.mimetype in ("application/octet-stream", "application/pdf") or (response.mimetype or "").startswith(("application/vnd.", "image/"))
+        if binary and response.get_data():
             data = response.get_data()
             entry["bytes"] = len(data)
             entry["sha256"] = hashlib.sha256(data).hexdigest()
@@ -1195,7 +1197,7 @@ class NetworkFixtureTests(NativeAuthCase):
                                    "ETag").get_json()
                 self.rec("document: upload again with the same identity",
                          upload("/api/documents", opord, "OPORD 24-03.pdf", client_uuid=doc_uuid), "ETag")
-                self.rec("document: an Excel file", upload("/api/documents", ooxml("xlsx"), "SYNC MATRIX.xlsx"), "ETag")
+                excel = self.rec("document: an Excel file", upload("/api/documents", ooxml("xlsx"), "SYNC MATRIX.xlsx"), "ETag").get_json()
                 self.rec("document: a scan", upload("/api/documents", pdf_with(""), "scan.pdf"), "ETag")
                 self.rec("document: a file it does not take", upload("/api/documents", b"just some text", "notes.pdf"))
                 self.rec("document: a PDF with a password", upload("/api/documents", encrypted(opord, "secret"), "locked.pdf"))
@@ -1205,6 +1207,8 @@ class NetworkFixtureTests(NativeAuthCase):
                 self.rec("document: get", ask("get", here), "ETag")
                 self.rec("document: its PDF", ask("get", f"{here}/pdf"), *files_headers)
                 self.rec("document: its text", ask("get", f"{here}/text"), *files_headers)
+                self.rec("document: its original", ask("get", f"/api/documents/{excel['id']}/original"), *files_headers)
+                self.rec("document: a PDF has no original", ask("get", f"{here}/original"))
                 scans = [d for d in ask("get", "/api/documents").get_json() if not d["has_text"]]
                 self.rec("document: a scan's text", ask("get", f"/api/documents/{scans[0]['id']}/text"))
                 self.rec("document: rename", ask("put", here, if_match='"1"', json={"name": "OPORD 24-03 (DK)"}), "ETag")
@@ -1221,6 +1225,7 @@ class NetworkFixtureTests(NativeAuthCase):
                     {"type": "item.create", "item": "doc-2", "kind": "document", "name": "MINE", "data": created, "client_op_id": "op-1"}]}))
                 self.rec("pack document: its PDF", ask("get", f"{packs}/items/doc-1/pdf"), *files_headers)
                 self.rec("pack document: its text", ask("get", f"{packs}/items/doc-1/text"), *files_headers)
+                self.rec("pack document: a PDF has no original", ask("get", f"{packs}/items/doc-1/original"))
                 self.rec("pack document: a new version", upload(f"{packs}/items/doc-1/version", change, "change1.pdf"))
                 self.rec("pack document: copied in from the Library",
                          ask("post", f"{packs}/items", json={"item": "doc-3", "source": {"kind": "document", "id": created["id"]}}))

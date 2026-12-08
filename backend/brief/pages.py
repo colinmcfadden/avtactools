@@ -6,6 +6,7 @@ the only markup not escaped is the figures' SVG, which figures.py writes and esc
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -206,4 +207,76 @@ def build(model, now=None):
     )
     header = _env.get_template('header.html').render(mission_name=name, format_title=_text(template.get('shortTitle')))
     footer = _env.get_template('footer.html').render()
+    return html, header, footer, files, (width, height)
+
+
+# -- Strip charts on their own (the Export menu's, docs/STRIP_CHARTS.md) --------------------------------------------
+
+# How many strips a page, the size each is printed and the most printed at once, by paper: stripExport.js's STRIP_LAYOUTS, which
+# cuts them to the size (held together by contracts/fixtures/brief/strip-layouts.json). Three is the brief's strip, to cut out; one
+# fills a portrait page; two are kneeboard cards side by side on a landscape page, each with its own heading and markings, to cut
+# in half. A larger strip is more tiles to fetch, so fewer are printed at once: the PDF is made while the request waits.
+STRIP_LAYOUTS = {
+    'letter': {1: (18.5, 22.0, False, 20), 2: (12.0, 16.0, True, 40), 3: (5.5, 21.5, False, 60)},
+    'a4': {1: (18.0, 24.0, False, 20), 2: (13.0, 15.0, True, 40), 3: (5.5, 21.5, False, 60)},
+}
+# Strips drawn at once, each fetching its tiles 8 at a time (figures.base_image): most of a strip's time is waiting on the tiles.
+STRIP_DRAWERS = 3
+STRIP_MARGIN_IN = 0.5                 # gotenberg.BRIEF_MARGINS' left and right
+
+
+def _per_page(value):
+    return value if value in (1, 2, 3) and not isinstance(value, bool) else 3
+
+
+def build_strips(body, layers=()):
+    """Strip charts printed on their own, as (index.html, header.html, footer.html, {file name: bytes}, paper): the strips the
+    client cut (compile.js's ``stripChartsOfRoutes``, each with its grid and, where the person has them on, the doghouses and tick
+    marks) to the size of ``perPage`` on the paper (STRIP_LAYOUTS; three, the brief's, unless it says one or two), that many to a
+    page, a route's strips together, on the base map asked for with the person's own map layers over it (``layers``, those the
+    route found they may see). A strip this server cannot draw, or not of the size asked, is left out; none drawn is BadModel."""
+    if not isinstance(body, dict) or not isinstance(body.get('strips'), list) or not body['strips']:
+        raise BadModel('Send the strips to print.')
+    source = body.get('map') if isinstance(body.get('map'), str) and body.get('map') in figures.SOURCES else 'topo'
+    paper = body.get('paper') if body.get('paper') in PAPERS else 'letter'
+    width, height, size = PAPERS[paper]
+    per_page = _per_page(body.get('perPage'))
+    strip_w, strip_l, landscape, most = STRIP_LAYOUTS[paper][per_page]
+    if len(body['strips']) > most:
+        raise BadModel(f'At most {most} strips can be printed at once.')
+    sizes = ((strip_w, strip_l),)
+    drawable = [strip for strip in body['strips'] if figures.valid_strip(strip, sizes)]
+    with ThreadPoolExecutor(max_workers=STRIP_DRAWERS) as pool:
+        drawn = list(pool.map(lambda strip: figures.draw_strip(strip, source, layers, sizes), drawable))
+    files = {}
+    groups = []
+    for strip, made in zip(drawable, drawn):
+        if made is None:
+            continue
+        name = f'strip-{len(files) + 1}.jpg'
+        files[name] = made['jpeg']
+        grid = strip.get('grid') if isinstance(strip.get('grid'), dict) else {}
+        shown = {'figure': {'file': name, 'svg': Markup(made['svg'])}, 'name': _text(strip.get('name'), 100),
+                 'part': strip.get('part'), 'parts': strip.get('parts'), 'course': _text(strip.get('courseText'), 8),
+                 'scale': _scale_words(strip.get('scale')), 'squares': ' → '.join(_text(q, 12) for q in (grid.get('squares') or [])[:6]),
+                 'others': ', '.join(_text(q, 12) for q in (grid.get('others') or [])[:6]), 'gridded': bool(grid.get('lines'))}
+        route = strip.get('ref') if isinstance(strip.get('ref'), str) else shown['name']
+        # A route's strips together, so many to a page; the next route starts a page of its own.
+        if groups and groups[-1]['route'] == route and len(groups[-1]['strips']) < per_page:
+            groups[-1]['strips'].append(shown)
+        else:
+            groups.append({'route': route, 'strips': [shown]})
+    if not groups:
+        raise BadModel('None of the strips could be drawn.')
+    if landscape:
+        width, height, size = height, width, f'{size} landscape'
+    # Two cards to a page are each a page of their own once cut: the header and footer are drawn over each, its edges the card's.
+    halves = 2 if per_page == 2 else 1
+    inner = float(width) / 2 - STRIP_MARGIN_IN - strip_w / 2.54 if halves == 2 else STRIP_MARGIN_IN
+    name = _text(body.get('name'), 100).strip()
+    html = _env.get_template('strips.html').render(title=f'{name or "Untitled"} · strip charts', pages=groups, page_size=size,
+                                                   strip_w=strip_w, strip_l=strip_l, per_page=per_page)
+    bar = {'halves': halves, 'outer': STRIP_MARGIN_IN, 'inner': round(max(0.1, inner), 3)}
+    header = _env.get_template('strips_header.html').render(mission_name=name, **bar)
+    footer = _env.get_template('strips_footer.html').render(**bar)
     return html, header, footer, files, (width, height)

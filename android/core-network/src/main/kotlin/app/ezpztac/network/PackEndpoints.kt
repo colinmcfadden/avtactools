@@ -258,6 +258,11 @@ public suspend fun ApiClient.packDocumentPdf(uuid: String, item: String, asUser:
     ApiClient.Call("GET", "${PackPaths.item(uuid, item)}/pdf", binary = true, maxBytes = DOCUMENT_PDF_MAX_BYTES, asUser = asUser),
 ).bytes
 
+/** The file a pack's document was made from, to any member in any state of the pack; [ApiException] `no_original` where only its PDF is kept. */
+public suspend fun ApiClient.packDocumentOriginal(uuid: String, item: String, asUser: Int? = null): ByteArray = execute(
+    ApiClient.Call("GET", "${PackPaths.item(uuid, item)}/original", binary = true, maxBytes = DOCUMENT_ORIGINAL_MAX_BYTES, asUser = asUser),
+).bytes
+
 /** A pack's document's page text, for search. A scan has none: [ApiException] with `no_text` (404). */
 public suspend fun ApiClient.packDocumentText(uuid: String, item: String, asUser: Int? = null): DocumentText =
     documentTextAt("${PackPaths.item(uuid, item)}/text", asUser)

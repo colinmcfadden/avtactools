@@ -7,7 +7,7 @@ EZ-PZ is a map-based planning tool for helicopter landing zone / pickup zone (LZ
 The interface has four parts:
 
 - **Left panel** — MGRS search, LZ/PZ analysis data, placement tools, export, and route tools.
-- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, **Export** (a mission overlay, or every open threat as one file), the **Library** button, and your account (sign out is in its menu).
+- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, **Export** (a mission overlay, strip charts of the routes, or every open threat as one file), the **Library** button, and your account (sign out is in its menu).
 - **Map** — the working area, with the zoom buttons at its top-left.
 - **Dock** (right) — one panel at a time, picked from the icons on its right edge: **LZ/PZ**, **Routes**, **Threats** and **Imports**. Click the open panel's icon again to fold it away. A small amber dot on an icon means something there has unsaved changes. On a narrow window the dock is a sheet along the bottom: drag its handle up or down, or tap a tab.
 
@@ -190,7 +190,7 @@ Routes are listed in the dock's **Routes** panel, one card per *route set*: the 
 
 Every leg of a route, between two of its route points (a checkpoint, the SP or RP, the target), has a doghouse, as on a strip map. Its roof names the point the leg flies to; under it are the leg's **true course**, its **time** (minutes+seconds), its **length in km** and the planned **airspeed**, all from the route's plan, so they change as you change the plan. Shaping points only bend the line: a leg runs through them, and its doghouse stands beside the longest straight part of it, on the right of the way it is flown.
 
-Each doghouse is turned to its leg, so it reads upright when the map is turned that way (ForeFlight's track-up view while flying the leg). As you zoom out it never disappears: where its leg is too short on the screen to hold it, it is drawn smaller, down to a small mark. It goes into a mission overlay at its full size where the leg has room, and never smaller than three-quarters of it, so it can be read when you zoom in on the route in ForeFlight. Turn them all off and on with **Route doghouses** in **Layers**; your browser remembers the choice.
+Each doghouse is turned to its leg, so it reads upright when the map is turned that way (ForeFlight's track-up view while flying the leg). Every doghouse is drawn the same size, however long its leg. As you zoom out they all get smaller together (half their size two zoom levels out), down to a small mark that is not meant to be read; they never disappear. One goes into a mission overlay at the size it has at the overlay's detail, and never smaller than three-quarters of its full size, so it can be read when you zoom in on the route in ForeFlight. Turn them all off and on with **Route doghouses** in **Layers**; your browser remembers the choice.
 
 **A route flown into an LZ/PZ takes the place of its doghouse.** When a route shown on the map has a point within 500 m of an LZ/PZ's target, the leg arriving there stands in for the LZ/PZ's landing doghouse, and a leg leaving it for its takeoff doghouse: the LZ/PZ's own is not drawn, so the map shows one heading for one approach. The slope is then judged on that leg's true course, and the slope tile says which route and leg it came from (`From ROUTE 2, RP to TGT`); the slope profile, the LZ card's LAND and T/O and the brief use it too. Nothing in the LZ/PZ is changed: hide the route, move it off, or close it, and the LZ/PZ's own doghouses and headings come back as they were. The Android app does the same, and draws the leg doghouses too.
 
@@ -204,7 +204,7 @@ Along every route on the map there is a tick mark at each interval of flight, ev
 - **Without a clock**, each tick says the time since the first point (`+05:30`), as a stopwatch started at the SP would.
 - Ticks count from the first point without a break, and stop at a leg the plan cannot time (a wind its airspeed cannot fly into).
 
-A tick is a short black bar across the line, with its time on the left of the way flown (the doghouses are on the right), turned to the line so it reads upright when the map is turned track-up. As you zoom out the labels thin first, then the ticks, to round steps (every minute, five minutes, ten…), so they never run together. Turn them off and on, and choose the interval (15 s, 30 s, 1 min, 2 min or 5 min), with **Route ticks** in **Layers**; your browser remembers both, and they are not saved with the route. They go into a mission overlay as they are drawn. The Android app does not draw them yet.
+A tick is a short black bar across the line, with its time on the left of the way flown (the doghouses are on the right), turned to the line so it reads upright when the map is turned track-up. Zoomed out they are not drawn at all: a route's ticks show, every one with its time, only when you are zoomed in far enough that each has room for its label, so a longer interval shows them from further out. Turn them off and on, and choose the interval (15 s, 30 s, 1 min, 2 min or 5 min), with **Route ticks** in **Layers**; your browser remembers both, and they are not saved with the route. They go into a mission overlay as they are drawn, and onto [strip charts](#strip-charts) while they are on. The Android app does not draw them yet.
 
 ![Route ticks, and their switch and interval in Layers](images/43-route-ticks.jpg)
 
@@ -285,11 +285,11 @@ The **Imports** panel lists what you have brought in, with where it lives; missi
 
 ### Documents
 
-Keep the OPORD, its annexes and the other papers of a mission beside the plan, to read while you plan. A document is a PDF, or a Word, Excel or PowerPoint file, up to 25 MB; EZ-PZ turns an Office file into a PDF when you upload it and keeps only the PDF, so what you read is the PDF, never the original. Documents are for reading: nothing in one is changed here.
+Keep the OPORD, its annexes and the other papers of a mission beside the plan, to read while you plan. A document can be a PDF; a Word, Excel or PowerPoint file (`.docx`, `.xlsx`, `.pptx`, the older `.doc`, `.xls`, `.ppt` and the macro-enabled ones); an OpenDocument file (`.odt`, `.ods`, `.odp`); rich text (`.rtf`); plain text or CSV (`.txt`, `.csv`, up to 5 MB); or a JPEG or PNG picture; up to 25 MB. EZ-PZ turns each into a PDF when you upload it, and that PDF is what you read and search; a spreadsheet is one page a sheet. It also keeps the file you uploaded, to download and open in your own Office or viewer: that file carries everything in it, comments, tracked changes, hidden sheets and speaker notes included, where the PDF shows what prints. Some are kept as a PDF only, because their file could run something on the computer that opens it: a file with macros (`.docm`, `.xlsm`, `.pptm`), one with an embedded object or control, or that fetches something from elsewhere when it opens, and any older Office file (`.doc`, `.xls`, `.ppt`). A picture is kept turned the right way up and without its metadata, so a phone's GPS position is not kept with it. Documents are for reading: nothing in one is changed here.
 
-- **Upload** from **Import › Document**, the **Upload document** button in the Library's **Documents** tab, or by dropping the file on the map. The review asks where it goes: your Library, or the open Mission Pack, where everyone in the pack can read it. Converting a large Office file can take a minute; the review waits and says so. If the upload fails (no connection, the converter busy), the review stays open with the reason, and **Import** tries the same upload again.
+- **Upload** from **Import › Document**, the **Upload document** button in the Library's **Documents** tab, or by dropping the file on the map. The review asks where it goes: your Library, or the open Mission Pack, where everyone in the pack can read it. Converting a large file can take a minute; the review waits and says so. A server without its converter takes PDFs and pictures only, and the review says so of anything else. If the upload fails (no connection, the converter busy), the review stays open with the reason, and **Import** tries the same upload again.
 - **Read** with **Open** (Library) or a click on its row (Pack panel). The document opens in a window over the map, which you can move and resize; on a phone it is the whole screen. Zoom with **−** and **+**, and **Find** searches the document's text, listing every page it is on: a click goes to it. A scanned paper has no text to search, and the window says so.
-- **⋯** on a document renames it, uploads a **New version…** (it replaces the old one under the same name, for you or for the whole pack), **Download PDF**, adds a Library document to a Mission Pack or saves a pack's to your Library, and deletes or removes it.
+- **⋯** on a document renames it, uploads a **New version…** (it replaces the old one under the same name, for you or for the whole pack), **Download PDF**, **Download original** (the file it was made from, where one is kept; the reading window's download button offers both too), adds a Library document to a Mission Pack or saves a pack's to your Library, and deletes or removes it.
 - **Classification**: documents are unclassified only, like everything in EZ-PZ. Do not upload anything marked CUI or higher.
 
 ![The Library's Documents tab](images/40-library-documents.jpg)
@@ -310,7 +310,7 @@ Lay a map of your own over any base map: a sectional or a topo cut for the opera
 
 **Layers** lists every map layer of yours and of the open pack under **Imported layers**. Each has a switch and, while it is on, an **Opacity** slider. They are drawn over the base map and under everything you plan. What you switch on and how see-through you make it are kept in this browser only. They are never saved with a plan or shared.
 
-In the Library's **Map layers** tab, **Show** switches a layer on and goes to it. **⋯** renames it, switches it off, downloads it as an MBTiles file, adds it to a Mission Pack, or deletes it. In a pack's panel, a layer's row goes to it; its **⋯** switches it off, saves a copy to your Library or downloads it. Map layers are not in the mission overlay export.
+In the Library's **Map layers** tab, **Show** switches a layer on and goes to it. **⋯** renames it, switches it off, downloads it as an MBTiles file, adds it to a Mission Pack, or deletes it. In a pack's panel, a layer's row goes to it; its **⋯** switches it off, saves a copy to your Library or downloads it. Map layers are not in the mission overlay export. Those switched on are printed on [strip charts](#strip-charts), over the base map.
 
 ![Two imported map layers in Layers, each with its opacity](images/44-map-layers.jpg)
 
@@ -356,6 +356,35 @@ The threats' positions go to the server once, to make the file, and nothing is k
 - **Layer name**: what ForeFlight lists it as, and the file's name.
 
 The map is drawn in pieces, so a phone draws as much detail as a computer, and only the pieces with something planned in them are drawn and sent. The file is then made on the server while the dialog shows how far it has got; keep the page open until it downloads (closing the dialog or the tab stops it). The download link works for 30 minutes. What is left out besides the LZ/PZ: the base map on your screen, the MGRS grid, popups, the LZ card's frame and other people's pointers in a Mission Pack. **Hide anything that should not go in first.** It is a picture: nothing in it can be selected or changed in ForeFlight, and its labels grow and shrink as ForeFlight zooms. What is drawn goes to the server once, to be made into the file (with the USGS map fetched there, if you chose it); the server deletes the file 30 minutes after making it, and everything else as soon as it has.
+
+### Strip charts
+
+**Export → Strip charts** in the top bar prints the routes on the map as **kneeboard strips**, without making a brief: each route cut into strips, the direction of flight up the strip, a route's strips together and the next route on a page of its own, each with the MGRS grid. **The route runs on across each strip until it leaves it**, at its top or a side, through any turn, and the next strip picks up where it left; a strip is moved sideways where that carries the route further, while keeping the route's turns off its edges. The bottom 5% of each strip shows the route coming from the one before, so neighbouring strips overlap a little. Whatever is left that fits on one strip goes on one, set in its middle, so the last strip finishes the route rather than repeating the one before; a route that fits on one strip is set in its middle.
+
+- **Routes**: every route shown on the map with two named points or more, all ticked. A hidden route is not offered; one with fewer than two named points is listed but cannot be ticked.
+- **Strips a page**: how many go on a page, each sized to fill its share of it, so the fewer a page, the more you see round the route.
+
+  | | Letter | A4 | |
+  |---|---|---|---|
+  | **One a page** | 18.5 × 22 cm | 18 × 24 cm | A portrait page |
+  | **Two a page** (the default) | 12 × 16 cm | 13 × 15 cm | Kneeboard cards side by side on a landscape page. Each card has the operation's name at its top and its own footer, so you can cut the page in half |
+  | **Three a page** | 5.5 × 21.5 cm | 5.5 × 21.5 cm | The brief's narrow strips, to cut out |
+
+  The larger the strips, the fewer are printed at once: at most 20 at one a page, 40 at two and 60 at three. Past that the dialog says where the strips stop: choose fewer routes, more strips a page, or a smaller scale.
+- **Paper**: Letter or A4.
+- **Scale**: *1:25,000* or *1:50,000* (to go with a sheet at that scale), *1:100,000* (the default) or *1:250,000*. Each says how much ground a strip covers at the size chosen: two a page on Letter at 1:50,000, for example, is 8 km along the route by 6 km across.
+- **Base map**: *Topo* (USGS's topographic map), *Imagery* (USDA's NAIP; the topographic map outside the lower 48) or *Sectional* (the FAA's charts). Mapbox's maps are never printed: their terms do not allow it.
+- **Map layers over it**: the map layers you imported ([Map layers of your own](#map-layers-of-your-own)) that are **switched on in Layers** are listed and ticked, each at the opacity it has on the map, so a 1:50,000 sheet you have on the screen is on the strips too, over the base map. Untick one to leave it off. A layer that does not reach the strips is listed but cannot be ticked; to print one that is switched off, switch it on in Layers first. Each strip names the layers drawn on it in its corner.
+- **On the strips**: *Doghouses* and *Tick marks* start as **Route doghouses** and **Route ticks** are in Layers, and can be changed here for this print alone. A doghouse is the one the map draws (the point flown to, true course, time, km, airspeed), beside its leg on the right of the way flown, turned to the leg, and never over the route or a tick mark (it moves along its leg, further off it or to its left to keep clear); a leg that runs over two strips has it on both. With doghouses on, the brief's short note on each leg (course, distance, time and altitude) is left off, since the doghouse says it. Tick marks are at the interval chosen in Layers, with their times on the left. A strip shows only its own piece of the route: where a later leg crosses its ground, that leg's doghouse and ticks are on the strip that draws it.
+- **Name**: at the top left of each page (each card), and the file's name. Nothing else is printed over the strips but each strip's own line (its course, scale, part and route); the pages carry no classification marking.
+
+The strips are printed by the server when you press **Download PDF** and nothing is kept there. The PDF needs the server's PDF printer; where it has none, the dialog says so. Print at 100% (no "fit to page") so the scale holds, then cut the strips out along their borders, or cut a page of two cards in half.
+
+![The Strip charts dialog, with a 1:50,000 sheet switched on](images/strip-export/dialog.jpg)
+
+![Two kneeboard cards a page at 1:25,000: the route runs to the first card's edge and the second finishes it, the doghouses clear of the line and the tick marks](images/strip-export/page-cards.jpg)
+
+![Three strips a page at 1:25,000](images/strip-export/page-topo.jpg)
 
 ## 7. On a phone
 

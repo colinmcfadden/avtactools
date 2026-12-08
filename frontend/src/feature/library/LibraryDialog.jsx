@@ -232,7 +232,7 @@ const LibraryDialog = ({ initialTab = "lz", sources, onClose, onAddToPack, onOpe
                       : tab === "overlays"
                         ? "No saved overlays yet. Import a .kmz or .kml file and choose Library."
                         : tab === "documents"
-                          ? "No documents yet. Upload an OPORD or any other paper: a PDF, or a Word, Excel or PowerPoint file."
+                          ? "No documents yet. Upload an OPORD or any other paper: a PDF, a Word, Excel or PowerPoint file, or a picture."
                           : tab === "maplayers"
                             ? "No map layers yet. Import an MBTiles, a GeoTIFF or a georeferenced PDF and it is made into tiles here."
                           : "No saved point sets yet. Make some, or import an .LPS file, and save them from the Imports panel."}

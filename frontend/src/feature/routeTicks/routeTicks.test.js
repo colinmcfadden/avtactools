@@ -4,11 +4,11 @@ import {
   clockText,
   DEFAULT_TICK_INTERVAL,
   elapsedText,
-  onStep,
   routeTicks,
-  stepsFor,
+  TICK_GAP_PX,
+  TICK_MIN_ZOOM,
   tickInterval,
-  tickSteps,
+  ticksShown,
 } from "./routeTicks";
 
 const point = (id, lat, lon, extra = {}) => ({ id, lat, lon, kind: "amps", ptType: "turn", name: `.${id}`, ...extra });
@@ -161,34 +161,37 @@ describe("a route's ticks", () => {
   });
 });
 
-describe("thinning ticks on the screen", () => {
-  it("draws every tick and labels each where there is room", () => {
+describe("ticks zoomed out", () => {
+  it("draws a route's ticks where each has room for its time", () => {
     const ticks = routeTicks([ROUTE], 30);
-    // 0.83 nm apart is about 52 px at zoom 13 here.
-    expect(tickSteps(ticks, 13, 30).get("r1")).toEqual({ tick: 30, label: 30 });
+    // 0.83 nm apart is about 98 px at zoom 13 here.
+    expect(ticksShown(ticks, 13).get("r1")).toBe(true);
+    expect(ticksShown(ticks, undefined).get("r1")).toBe(true);
   });
 
-  it("labels fewer first, then draws fewer, each on round steps", () => {
+  it("draws none of them, never fewer, where two would be closer than a label's room", () => {
     const ticks = routeTicks([ROUTE], 30);
-    expect(tickSteps(ticks, 11, 30).get("r1")).toEqual({ tick: 30, label: 60 });
-    const far = tickSteps(ticks, 8, 30).get("r1");
-    expect(far.tick).toBeGreaterThan(30);
-    expect(far.label % far.tick).toBe(0);
+    // At 12, those either side of the corner at CP1 are closer than the rest, but still have room; at 11, they have not.
+    expect(ticksShown(ticks, 12).get("r1")).toBe(true);
+    expect(ticksShown(ticks, 11).get("r1")).toBe(false);
+    expect(TICK_GAP_PX).toBe(24);
   });
 
-  it("draws every tick at a zoom that is no number, and as few as a step allows zoomed right out", () => {
-    const ticks = routeTicks([ROUTE], 30);
-    expect(tickSteps(ticks, undefined, 30).get("r1")).toEqual({ tick: 30, label: 30 });
-    // A route of 7 minutes has one tick on the five-minute step.
-    expect(tickSteps(ticks, 0, 30).get("r1")).toEqual({ tick: 300, label: 300 });
+  it("draws none further out than its zoom, however far apart they are", () => {
+    const long = { ...ROUTE, id: "long", points: [point("A", 34, -84.5), point("B", 35, -84.5)] };
+    // Every five minutes at 100 kt is 15 km: over 120 px apart at zoom 10, but the route is looked at whole there.
+    const ticks = routeTicks([long], 300);
+    expect(ticksShown(ticks, TICK_MIN_ZOOM).get("long")).toBe(true);
+    expect(ticksShown(ticks, TICK_MIN_ZOOM - 0.5).get("long")).toBe(false);
+    expect(ticksShown(ticks, 0).get("long")).toBe(false);
   });
 
-  it("steps through round multiples of the interval only", () => {
-    expect(stepsFor(15)).toEqual([15, 30, 60, 300, 600, 1800, 3600]);
-    expect(stepsFor(120)).toEqual([120, 600, 1800, 3600]);
-    expect(stepsFor(300)).toEqual([300, 600, 1800, 3600]);
-    expect(onStep(-60, 30)).toBe(true);
-    expect(onStep(90, 60)).toBe(false);
+  it("decides each route on its own", () => {
+    const long = { ...ROUTE, id: "long", points: [point("A", 34, -84.5), point("B", 35, -84.5)] };
+    const shown = ticksShown([...routeTicks([ROUTE], 30), ...routeTicks([long], 30)], 12);
+    expect([...shown]).toEqual([["r1", true], ["long", true]]);
+    const slow = { ...long, id: "slow", plan: { ...PLAN, airspeed: { value: 40, type: "true" } } };
+    expect([...ticksShown(routeTicks([ROUTE, slow], 30), 12)]).toEqual([["r1", true], ["slow", false]]);
   });
 });
 

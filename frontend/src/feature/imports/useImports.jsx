@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from "react";
 import Icon from "../ui/Icon";
 import { useToast } from "../ui/Toast";
 import { randomId, uploadErrorMessage } from "../documents/documentsApi";
+import { needsConversion } from "../documents/documentWords";
 import { detectImport } from "./detectImport";
 import ImportReviewDialog, { defaultDestination } from "./ImportReviewDialog";
 
@@ -35,8 +36,8 @@ export const documentRules = (item, { documents, pack }) => {
   if (item.kind !== "document") return item;
   // An account without the feature is told what anyone is told of a file EZ/PZ does not take.
   if (!documents?.on) return { ...item, kind: null, error: "Not supported. Nothing will be imported from this file." };
-  if (item.docType !== "pdf" && !documents.conversion) {
-    return { ...item, kind: null, error: "This server cannot turn Office files into PDFs. Save it as a PDF and upload that." };
+  if (needsConversion(item.docType) && !documents.conversion) {
+    return { ...item, kind: null, error: "This server cannot turn this file into a PDF. Save it as a PDF and upload that." };
   }
   // Without cloud save a document can go only into the open pack, and only one this person may change.
   if (!documents.saved && (!pack || pack.finished || pack.role === "viewer")) {

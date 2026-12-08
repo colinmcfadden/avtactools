@@ -133,6 +133,11 @@ class DocumentCallsTest {
             assertEquals("OPORD 24-03 (OPERATION DARK KNIGHT)", rig.client.documentText(1).pages.first())
             rig.serve { Recorded.mock("document: a scan's text") }
             assertEquals("no_text", assertThrows<ApiException> { rig.client.documentText(3) }.code)
+            rig.serve { Recorded.mock("document: its original") }
+            assertTrue(String(rig.client.documentOriginal(2), Charsets.ISO_8859_1).startsWith("PK"))
+            assertEquals("/api/documents/2/original", rig.requests.last().requestUrl!!.encodedPath)
+            rig.serve { Recorded.mock("document: a PDF has no original") }
+            assertEquals("no_original", assertThrows<ApiException> { rig.client.documentOriginal(1) }.code)
         }
     }
 

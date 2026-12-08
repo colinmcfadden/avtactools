@@ -164,15 +164,21 @@ class PackWorkspace @Inject constructor(
      * blank. Its local id; null when no pack is open, or when the pack would not take it (and the person is told why).
      */
     override suspend fun createRouteSet(name: String?): String? = withContext(main) {
-        val state = engine.open.value ?: return@withContext null
+        newRouteSet(name)?.also { routes.open(it) }
+    }
+
+    /** A new, empty route set called [name], left closed (usePackRoutes' `createItem` before a route is moved into it). */
+    override suspend fun makeRouteSet(name: String): String? = withContext(main) { newRouteSet(name) }
+
+    // A new, empty route set in the open pack, named [name] or "ROUTES n": its local id, or null when no pack is open or it would not take it (and the person is told).
+    private suspend fun newRouteSet(name: String?): String? {
+        val state = engine.open.value ?: return null
         val uuid = PackSentences.packItemId("route", UUID.randomUUID().toString())
         val localId = PackRef.localId(state.uuid, uuid)
         val data = JsonObject(linkedMapOf("version" to JsonPrimitive(1), "routes" to JsonArray(emptyList())))
         val count = state.items.count { it.kind == "route" }
         val op = PackSentences.newItemOp("route", uuid, name, count, data, engine.me.value?.name)
-        if (!made(state.uuid, op)) return@withContext null
-        routes.open(localId)
-        localId
+        return localId.takeIf { made(state.uuid, op) }
     }
 
     /**

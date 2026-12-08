@@ -384,17 +384,21 @@ def cancel_upload(upload_id):
 @jwt_required()
 def links():
     """``{files: [sha256, …]}``: for each the caller may see, ``{tiles, file}``, paths under the API's base that need no token of
-    their own until ``expires``. A file the caller may not see, or that is not here, is left out."""
+    their own until ``expires``. A file the caller may not see is left out; one they may see that is not on this server is listed
+    in ``missing``."""
     me = _me()
     body = request.get_json(silent=True)
     wanted = body.get('files') if isinstance(body, dict) else None
     if not isinstance(wanted, list) or len(wanted) > MAX_LINKS or not all(core.is_sha256(d) for d in wanted):
         return _error(f'Send files: a list of at most {MAX_LINKS} file hashes.', 400, 'invalid_files')
     secret = current_app.config['JWT_SECRET_KEY']
-    answer, ends = {}, serve.ends_for()
+    answer, missing, ends = {}, [], serve.ends_for()
     try:
         for digest in sorted(access.files_seen_by(me, wanted)):
             if not files.has(digest):
+                # Named by a record the caller may see, and not on this server (kept outside a mount and lost with a redeploy): said,
+                # so the map can say so rather than draw nothing.
+                missing.append(digest)
                 continue
             value, ends = serve.token(secret, digest, me.id)
             answer[digest] = {'tiles': f'/map-layer-tiles/{digest}/{value}/{{z}}/{{x}}/{{y}}',
@@ -407,7 +411,7 @@ def links():
     except storage.StorageError:
         return _storage_unavailable()
     expires = datetime.fromtimestamp(ends, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    return _private(jsonify({'links': answer, 'expires': expires}))
+    return _private(jsonify({'links': answer, 'missing': missing, 'expires': expires}))
 
 
 def _signed(digest, value):

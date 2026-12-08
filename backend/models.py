@@ -396,7 +396,7 @@ class SavedThreatSet(SyncMixin, db.Model):
 class SavedDocument(SyncMixin, db.Model):
     """A document in a person's Library: a PDF and its page text, kept by their hashes in the document store (docs/DOCUMENTS.md).
 
-    ``doc_data`` is the JSON a pack item of kind ``document`` holds too, ``{version, pdf, text, source, added_at}``; the bytes are
+    ``doc_data`` is the JSON a pack item of kind ``document`` holds too, ``{version, pdf, text, source, added_at, original?}``; the bytes are
     never in the database. The hashes, pages and size are columns as well, so the Library lists without reading JSON and
     ``documents.files`` finds what names a file. A tombstone blanks them all.
     """
@@ -410,6 +410,10 @@ class SavedDocument(SyncMixin, db.Model):
     page_count = db.Column(db.Integer, nullable=False, default=0)
     pdf_bytes = db.Column(db.Integer, nullable=False, default=0)
     source_type = db.Column(db.String(10), nullable=True)
+    # The original it was made from, kept beside the PDF for download (docs/DOCUMENTS.md §16.3): none for a PDF, for one kept as a
+    # PDF only, and for one uploaded before D5. Added to an existing table by ``schema_sync``.
+    original_sha256 = db.Column(db.String(64), nullable=True, index=True)
+    original_bytes = db.Column(db.Integer, nullable=False, default=0)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

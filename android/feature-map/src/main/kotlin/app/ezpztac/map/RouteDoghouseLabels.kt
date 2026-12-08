@@ -28,9 +28,9 @@ import kotlin.math.sin
 data class PlacedLegDoghouse(val doghouse: LegDoghouse, val middle: ScreenPoint, val rotationDeg: Double, val scale: Double)
 
 /**
- * Where each leg's doghouse goes for a camera ([RouteDoghouses]): turned to its leg's course less the map's own turn, drawn smaller where its leg is short on
- * the screen (MapLibre's zoom is Leaflet's less one, so the web's size at a zoom is had at that zoom plus one), and moved off the line in its own turned frame by
- * its offset, which shrinks with it, as the web's marker does. Plain arithmetic on [MapProjection], so it is tried without a map.
+ * Where each leg's doghouse goes for a camera ([RouteDoghouses]): turned to its leg's course less the map's own turn, every one drawn the same size, smaller as
+ * the map zooms out (MapLibre's zoom is Leaflet's less one, so the web's size at a zoom is had at that zoom plus one), and moved off the line in its own turned
+ * frame by its offset, which shrinks with it, as the web's marker does. Plain arithmetic on [MapProjection], so it is tried without a map.
  */
 object RouteDoghouseLabels {
     /** A box is about 64 by 117 dp and stands up to about 75 dp off its point: it is kept while any of it may be on the screen. */
@@ -38,11 +38,10 @@ object RouteDoghouseLabels {
 
     fun placed(doghouses: List<LegDoghouse>, view: MapProjection, camera: CameraState): List<PlacedLegDoghouse> {
         val margin = MARGIN_DP * view.density
-        val scale0 = camera.zoom + 1
+        val scale = RouteDoghouses.scaleAt(camera.zoom + 1)
         return doghouses.mapNotNull { doghouse ->
             val at = view.toScreen(LatLon(doghouse.lat, doghouse.lon))
             if (at.x < -margin || at.x > view.widthPx + margin || at.y < -margin || at.y > view.heightPx + margin) return@mapNotNull null
-            val scale = RouteDoghouses.scaleAt(doghouse.lengthPx0, scale0)
             val turn = doghouse.rotation - camera.bearingDegrees
             val rad = turn * PI / 180
             val x = doghouse.offset.x * scale * view.density
