@@ -49,7 +49,7 @@ for conversions.
 |---|---|---|
 | `maplayers/<sha>.pmtiles` | a layer's tiles as one PMTiles archive | the browser, by byte range, from a signed URL |
 | `maplayers/<sha>.mbtiles` | the same layer as MBTiles, for *Download MBTiles* (D3) | the browser, as a download, from a signed URL |
-| `documents/<sha>` | a document's PDF, or its page text (JSON) | the API, through its cache (D4: signed URLs for PDFs were recommended and are not built) |
+| `documents/<sha>` | a document's PDF, its page text (JSON), or the original it was made from (an Office file or a picture, kept beside its PDF since 2026-12-08: `docs/DOCUMENTS.md` §16.3) | the API, through its cache (D4: signed URLs were recommended and are not built) |
 | `surveys/<sha>` | a survey's photos, 3D captures and printed PDFs | the API, through its cache (D4) |
 | `uploads/<id>/source` | a map layer's upload while it comes in and waits to be converted | the API's conversion, once |
 | `trash/<yyyy-mm-dd>/<key>` | what was deleted, kept 30 days (D7) | nobody; restored by hand |
@@ -104,6 +104,7 @@ the bucket nothing of it stays on the VM's disk.
 
 - a document's PDF, for the old `/pdf` route;
 - a document's text, for Find;
+- a document's original, for its download;
 - survey photos, for the editor and for printing;
 - survey PDFs.
 
@@ -276,7 +277,10 @@ The per-person limits keep counting the layer's MBTiles size (`tiles.bytes`), as
   - That address is the bucket's origin, which holds no cookie or storage of ours. So `Content-Security-Policy: sandbox`, which
     keeps a PDF's scripts from running in our origin, has nothing left to protect, and R2 cannot add that header to a presigned
     answer anyway.
-  - The `/pdf` route stays for Android as installed today, served from the cache with today's headers.
+  - The same for a document's **original** (`/original` beside `/pdf`, the Library's and a pack item's): an `…/original-link` that
+    presigns a GET with the original's own `Content-Type` and `attachment` with its name, as `/original` answers today. The bucket
+    already holds each original under its media type (`core.MEDIA_TYPES`).
+  - The `/pdf` and `/original` routes stay for Android as installed today, served from the cache with today's headers.
   - Text is small JSON and stays a plain API route.
   - Survey photos stay behind each request's access check. They are small, few, and read by the server to print.
 - **Everything through the VM's cache.** The headers stay exactly as they are, but every document opened crosses the home uplink, up
