@@ -16,6 +16,7 @@ holds the short form.
 | M2 | Mission packs: the item kind `maplayer` (API 4.0.0), uploads into a pack, copies in and out, the pack's limits | built |
 | M3 | The web: the import review, the Layers control's *Imported layers*, the map, the Library's *Map layers* tab, the Pack panel | built |
 | M4 | Android: the layers listed and drawn from the same signed links (MapLibre raster sources) | later (the owner's answer 8) |
+| S | In a bucket: a PMTiles beside each MBTiles, read by range from a signed link, and uploads straight to the bucket (`docs/STORAGE.md`) | built, server and web; the bucket is the owner's to turn on |
 
 ## 1. What already existed
 
@@ -74,6 +75,9 @@ Every MBTiles the server keeps is one it wrote: a `tiles` table with a unique in
 source's own nodata and mask kept). **A PDF page is rendered** at 300 dpi, at most 12,000 px on its longer side and 100 megapixels.
 
 ## 5. Storage and limits
+
+*With `STORAGE_BACKEND=s3` the files are in a bucket and `MAP_LAYERS_DIR` is scratch, and each layer has a PMTiles beside its MBTiles:
+`docs/STORAGE.md`. What follows is how they are kept on this machine, which stays the default.*
 
 - `MAP_LAYERS_DIR`: a persistent mount, **one per deployment** (`/data/layers/prod`, `/data/layers/staging`), read-write. Unset: the
   system's temp directory (a bare local run, lost on reboot), and production logs a warning at startup.

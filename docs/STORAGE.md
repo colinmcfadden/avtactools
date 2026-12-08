@@ -1,24 +1,25 @@
 # User files in object storage
 
-The plan for moving the files people upload off the VM's disk and into a bucket. Written 2026-12-06. The owner's answers are in
-§0; what is built is in §7.
+The plan for moving the files people upload off the VM's disk and into a bucket. Written 2026-12-06. The owner's answers
+(2026-12-07) are in §0; what is built is in §7; what the owner does to turn it on is in §8.
 
 ## 0. Decisions
 
-Each decision is set out in §4 with its options. The recommendation is the first option.
+Each decision is set out in §4 with its options. The recommendation is the first option. Three were left unanswered (D3, D4, D6):
+for those, only what every option needs was built, and each says what was left out.
 
 | # | Decision | Recommendation | Owner's answer |
 |---|---|---|---|
-| D1 | Where the files live | Cloudflare R2 | *pending* |
-| D2 | New dependencies | `pmtiles` on the server (PyPI) and the web (npm); sign S3 requests ourselves, no boto3 | *pending* |
-| D3 | Keep each layer's MBTiles beside its PMTiles | Keep both (Download MBTiles stays) | *pending* |
-| D4 | How documents and survey photos are served | PDFs by signed URL; the old route and survey photos through the VM's cache | *pending* |
-| D5 | The VM's cache | 20 GB, least recently read goes first | *pending* |
-| D6 | Moving the files already on the VM | A command that copies; the old folders are read meanwhile; removed after a week | *pending* |
-| D7 | The bucket's settings | One private bucket per deployment, deletions kept 30 days in `trash/`, uploads aborted after a day | *pending* |
-| D8 | Credentials | One R2 token per deployment, scoped to its bucket, set as Coolify secrets | *pending* |
-| D9 | What the admin sees, and quotas | A Storage page, a Stored column on Users, today's per-person limits, and a cap for the whole deployment | *pending* |
-| D10 | When Android follows | With map layers on Android (M4); documents switch to signed URLs in a small change before that | *pending* |
+| D1 | Where the files live | Cloudflare R2 | **Cloudflare R2** |
+| D2 | New dependencies | `pmtiles` on the server (PyPI) and the web (npm); sign S3 requests ourselves, no boto3 | **Yes**: `pmtiles` 3.8.1 (PyPI) and 4.5.0 (npm), our own signer |
+| D3 | Keep each layer's MBTiles beside its PMTiles | Keep both (Download MBTiles stays) | *Not answered.* Built as today: both kept, so nothing is lost whichever is chosen |
+| D4 | How documents and survey photos are served | PDFs by signed URL; the old route and survey photos through the VM's cache | *Not answered.* Built: everything through the VM's cache (common to both options); `pdf-link` not built |
+| D5 | The VM's cache | 20 GB, least recently read goes first | **As recommended** |
+| D6 | Moving the files already on the VM | A command that copies; the old folders are read meanwhile; removed after a week | *Not answered.* The command and the fallback to the old folders are built; nothing moves until the owner runs it |
+| D7 | The bucket's settings | One private bucket per deployment, deletions kept 30 days in `trash/`, uploads aborted after a day | **As recommended** |
+| D8 | Credentials | One R2 token per deployment, scoped to its bucket, set as Coolify secrets | **As recommended** |
+| D9 | What the admin sees, and quotas | A Storage page, a Stored column on Users, today's per-person limits, and a cap for the whole deployment | **As recommended**, `STORAGE_MAX_GB=500` on prod |
+| D10 | When Android follows | With map layers on Android (M4); documents switch to signed URLs in a small change before that | **As recommended** (the documents' change waits on D4) |
 
 ## 1. What is on the VM today, and why it fills
 
@@ -48,7 +49,7 @@ for conversions.
 |---|---|---|
 | `maplayers/<sha>.pmtiles` | a layer's tiles as one PMTiles archive | the browser, by byte range, from a signed URL |
 | `maplayers/<sha>.mbtiles` | the same layer as MBTiles, for *Download MBTiles* (D3) | the browser, as a download, from a signed URL |
-| `documents/<sha>` | a document's PDF, or its page text (JSON) | the browser by signed URL (PDFs, D4); the API through its cache (text, the old `/pdf` route) |
+| `documents/<sha>` | a document's PDF, or its page text (JSON) | the API, through its cache (D4: signed URLs for PDFs were recommended and are not built) |
 | `surveys/<sha>` | a survey's photos, 3D captures and printed PDFs | the API, through its cache (D4) |
 | `uploads/<id>/source` | a map layer's upload while it comes in and waits to be converted | the API's conversion, once |
 | `trash/<yyyy-mm-dd>/<key>` | what was deleted, kept 30 days (D7) | nobody; restored by hand |
@@ -298,8 +299,9 @@ The per-person limits keep counting the layer's MBTiles size (`tiles.bytes`), as
      - survey files;
      - each map layer's MBTiles, and a PMTiles made from it.
 
-     Each copy carries `Content-MD5`, so the bucket refuses a damaged one. Each is then checked by its size. Progress is written to
-     the old folder, so the command can be stopped and run again and goes on from where it was. `--dry-run` says what it would copy.
+     Each copy carries `Content-MD5`, so the bucket refuses a damaged one. Each is then checked by its size. A file the bucket holds
+     at its size is passed over, so the command can be stopped and run again and goes on from where it was. `--dry-run` says what
+     it would copy.
   3. A week later, `python -m storage migrate --remove-local` deletes each local file the bucket holds at its size. Then the old
      mounts can go.
 - Copy in the background inside the API. Nothing for the owner to run, but a 2 GB layer made into a PMTiles then runs inside the API's
@@ -432,8 +434,144 @@ draws no imported map layer yet (M4 of `docs/MAP_LAYERS.md`), so:
 
 ## 7. What is built
 
-*To be filled in once the owner has answered §0.*
+Built on 2026-12-07 and 08, server and web; Android is untouched (D10).
+
+**The server** (`backend/storage/`, stdlib and `requests` only, so the conversion's process and the command use it without the app):
+
+- `sigv4.py`: AWS Signature Version 4, in a header and presigned. Held to AWS's two published examples and to five signatures
+  botocore 1.44 made for requests of our own shapes (a presigned part with its length signed, a presigned download with a name and a
+  key that needs encoding, a PUT, a listing, a range): `tests/test_storage.py`.
+- `s3.py`: the client. Every call path-style (R2's own address takes it), `Content-MD5` on every body, a 10 s connect and 120 s read
+  timeout, tried again three times (0.5, 2, 5 s) on no answer or a 5xx, never on a refusal. Files over 64 MB go up in 64 MB parts.
+  `StorageUnavailable` for a bucket that does not answer, `StorageError` for a refusal.
+- `stores.py`: one kind's files, on this machine (`LocalBlobs`) or in the bucket (`BucketBlobs`). In the bucket, what exists is
+  remembered (a name missing for ten minutes), a delete is a copy to `trash/<day>/` and a delete, documents and survey files are read
+  through the cache, and a file still in its old folder is read from there (D6). A long link (a map layer's) is dated from the start of
+  its 6-hour window and lasts 12 hours, so it is the same for everyone in the window; a local "link" is
+  `/api/storage-files/<kind>/<name>/<token>`, an HMAC under `JWT_SECRET_KEY`, answered with ranges (`routes/storage_routes.py`).
+- `cache.py`: the cache (§2.4), `sweep.py`: the daily sweep and its hold-back, `usage.py`: what users' files take, from the database
+  (the Storage page, the Users column, the cap), `housekeeping.py`: the cache's hourly eviction.
+- `migrate.py` (`python -m storage`): `check` and `migrate`, §8.
+
+**Map layers** (`maplayers/`): the conversion writes a PMTiles beside the MBTiles (`pmtiles_file.from_mbtiles`, tiles in Hilbert order,
+each tile's bytes once, the directories gzipped), and the job stores both before the record is committed, outside the lock (§2.5),
+trying again after 1, 5, 15 and 60 minutes while the bucket is away, then failing in words (`storage_unavailable`). An upload with a
+bucket is direct (§2.3): `POST …/uploads/<id>/parts` answers each piece's address, the old `…/chunks/<n>` passes a piece on to the
+bucket, `GET …/uploads/<id>` reads what the bucket holds, the finish lists the parts and refuses one missing or of the wrong size
+(`incomplete`), or an upload the bucket has let go of (410 `upload_gone`). The job fetches the source into scratch, converts it, and
+deletes it. `POST /api/map-layers/links` adds `pmtiles` for a layer that has one; *Download MBTiles* redirects to a presigned GET that
+names the file; the old tile route reads the PMTiles by range, its header and directories kept in memory, and an MBTiles kept before
+PMTiles as before. The uploads' sweep aborts what an unfinished direct upload left in the bucket after a day, and anything under
+`uploads/` nothing here accounts for after two.
+
+**Documents and survey files** go to the bucket through the same `AssetStore` (`survey/assets.BlobAssetStore`), each with its type (a
+PDF also as an attachment), and are read through the cache. The routes are unchanged, as D4 was not answered: nothing is served by a
+signed URL yet.
+
+**Refusals**: a route of documents, packs, surveys or map layers that meets the bucket away answers 503 `storage_unavailable`
+(`routes/storage_routes.answer_storage_errors`), and an upload past the deployment's cap 507 `storage_full`.
+
+**The admin**: `/admin/storage` (each kind from the database and from the last sweep's listing, what the sweep moved or why it held
+back, the cache, scratch, uploads under way, the 25 people storing most), and a *Stored* column on Users.
+
+**The web** (`feature/mapLayers/`): `pmtilesLayer.js`, a Leaflet `GridLayer` over the `pmtiles` reader, draws a layer whose link names
+its PMTiles (a tile the archive lacks is empty, a read that fails a `tileerror` so new links are asked for, new links taken without a
+new layer); one without is a tile layer as before. `sendLayer.js` sends a direct upload's pieces straight to the bucket, asking for
+eight addresses at a time and a new one when the bucket refuses a piece.
+
+**Tested**: `tests/test_storage.py` (the signer, the client, the cache, the stores, the sweep, the command, the local route), every
+map layer, document and survey photo test run on disk and again against `tests/fake_s3.py` (a bucket in a thread that checks every
+signature as R2 does, with multipart, ranges, copies, presigned lengths and CORS), and the web's tests. In a browser, against the fake
+bucket run as a server: an MBTiles dropped on the map went up in a PUT straight to the bucket after its CORS preflight, was made, and
+was drawn from three ranged reads of its PMTiles, with no tile asked of the API.
+
+**Not verifiable here, for the owner's first run** (`python -m storage check` tries each on the real bucket): that R2 refuses a part of
+another length than its address signed (the finish refuses it anyway); that R2 honours `response-content-disposition` on a presigned
+GET (without it a download is named by its hash); that the CORS rules below let Safari read by range.
+
+**Not built**, each waiting on its decision: `pdf-link` and the documents' signed URLs (D4); dropping the MBTiles (D3); the migration
+is a command nobody has run (D6).
 
 ## 8. The owner's steps
 
-*To be filled in with the build: the bucket, its rules, the tokens, Coolify, the move, and checks.*
+Staging first, then production a week later. Nothing here needs a deploy of its own beyond the release that carries this change.
+
+**1. The buckets** (Cloudflare dashboard → R2 → *Create bucket*), once each for `ezpz-staging` and `ezpz-prod`:
+
+- Location: *Automatic*, with the hint *Eastern North America (ENAM)*. Storage class *Standard*.
+- In the bucket's *Settings*: leave *Public Development URL* (r2.dev) disabled, connect no custom domain, add no bucket lock.
+
+**2. Lifecycle rules** (the bucket → *Settings* → *Object lifecycle rules*):
+
+- Edit *Default Multipart Abort Rule*: abort incomplete multipart uploads after **1 day**.
+- *Add rule* `trash`: prefix `trash/`, delete objects **30 days** after upload.
+- *Add rule* `uploads`: prefix `uploads/`, delete objects **3 days** after upload.
+
+**3. CORS** (the bucket → *Settings* → *CORS Policy* → *Add CORS policy*, JSON). For `ezpz-prod`:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://ezpztac.app"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["range", "content-type"],
+    "ExposeHeaders": ["ETag", "Content-Range", "Content-Length", "Accept-Ranges"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+For `ezpz-staging`, the same with `"AllowedOrigins": ["http://localhost:3000", "https://<project>-*.vercel.app"]`, where
+`<project>-*` matches this project's preview addresses and nobody else's (the pattern `CORS_ORIGINS` uses on staging's API). Never
+`https://*.vercel.app`.
+
+**4. Tokens** (R2 → *Manage R2 API Tokens* → *Create API token*), one for each bucket:
+
+- Permissions *Object Read & Write*, *Apply to specific buckets only*: that deployment's bucket. TTL *Forever*. No IP filter (the
+  VM's address may change).
+- Keep the *Access Key ID* and *Secret Access Key* the page shows once, and the *S3 endpoint*
+  (`https://<account id>.r2.cloudflarestorage.com`, without the bucket's name).
+
+**5. Coolify**, on the API app of that deployment (*Environment variables*), each marked **secret** and not *Build variable*:
+
+| Variable | Staging | Production |
+|---|---|---|
+| `STORAGE_BACKEND` | `s3` | `s3` |
+| `S3_ENDPOINT` | the S3 endpoint | the S3 endpoint |
+| `S3_BUCKET` | `ezpz-staging` | `ezpz-prod` |
+| `S3_REGION` | `auto` | `auto` |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | staging's token | production's token |
+| `STORAGE_CACHE_DIR` | `/data/cache/storage/staging` | `/data/cache/storage/prod` |
+| `STORAGE_CACHE_GB` | `5` | `20` |
+| `STORAGE_MAX_GB` | (unset) | `500` |
+
+Keep `MAP_LAYERS_DIR`, `DOCUMENTS_DIR` and `SURVEY_ASSETS_DIR` as they are: the first is the conversions' scratch, and all three are read
+for files not moved yet. `STORAGE_CACHE_DIR` must be on a persistent mount (`/data/cache` is mounted already). Redeploy the API
+(its image now has `pmtiles`), and set nothing on Vercel: the web finds the bucket through the links the API makes.
+
+**6. Check** (Coolify → the API app → *Terminal*):
+
+```bash
+python -m storage check --origin https://ezpztac.app
+```
+
+On staging, `--origin` a preview's address and `http://localhost:3000` instead. Every line should say `ok`; a `note` is something
+R2 may not do (§7), and is not a fault. Then upload a map layer and a document in the app, and see them in `/admin/storage`.
+
+**7. Move the files already on the VM** (D6, once it is answered):
+
+```bash
+python -m storage migrate --dry-run
+```
+
+```bash
+python -m storage migrate
+```
+
+It can be stopped and run again. A week later, once nothing is missing:
+
+```bash
+python -m storage migrate --remove-local
+```
+
+**8. If a key leaks**: make a new token as in step 4, set it in Coolify, redeploy, and delete the old token.
