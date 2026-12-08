@@ -11,6 +11,7 @@ import { railStage } from "./feature/phoneFrame/phoneFrame";
 import usePhoneFrame from "./feature/phoneFrame/usePhoneFrame";
 import useElementHeight from "./feature/phoneFrame/useElementHeight";
 import MapZoom from "./feature/mapZoom/MapZoom";
+import { useBrowserMenuGuard } from "./feature/mapMenu/browserMenu";
 import TopBarSearch from "./feature/shell/TopBarSearch";
 import { searchPlaces } from "./feature/places/usePlaceSearch";
 import { searchablePoints } from "./feature/localPoints/localPointSearch";
@@ -902,6 +903,9 @@ function App() {
   // the map come in the order the app is used, and a tap on the map puts everything but the search away. -------------
   // The Leaflet map once it is made: the zoom buttons work it, and Set Target reads its middle, where the crosshair is.
   const [map, setMap] = useState(null);
+  // The browser's own right-click menu never opens over the map or the app's menu (feature/mapMenu/browserMenu.js).
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+  useBrowserMenuGuard(map?.getContainer?.() ?? null, closeContextMenu);
   const shellMapRef = useRef(null);
   const mapHeight = useElementHeight(shellMapRef, isMobile);
   const drawingOnMap = isDrawingLZ || isSketching || backstopTools.isDrawing || drawingLine;

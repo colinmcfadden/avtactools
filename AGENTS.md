@@ -1205,6 +1205,13 @@ simplifying can fold them, so rings are split and re-checked).
   headings its doghouses give went round for ever, the headings followed and put back in turn ("Maximum update depth exceeded"). `useDoghouses` follows the doghouses' content
   and the diagram on the map now (`diagramId`); `usePackLz.test.js` hears a turn an event at a time. And a pack logs operations while people read changes: one change of several operations (a doghouse
   turned is two) showed as that many identical lines of the history until the history read a run of them as one (`PackHistory`, §17, *The Pack panel*).
+- **Leaflet keeps the browser's right-click menu away only from a click its map listener hears.** It calls `preventDefault` on a
+  `contextmenu` that reaches the map, but `L.DomEvent.disableClickPropagation` stops `contextmenu` too, so a right-click on a doghouse
+  (or anything else that keeps its events from the map) opened the browser's menu; so did a second right-click on the app's own menu,
+  which opens with its corner under the pointer, and a right-click off the map left the app's menu standing under the browser's (the
+  owner, 2026-12-07). One `contextmenu` listener on the document, in the capture phase so nothing stops it first, blocks the browser's
+  menu on the map and the app's menu (fields, links and popups keep it) and closes the app's menu elsewhere (`feature/mapMenu/browserMenu.js`);
+  on an iPad the long press is Leaflet's `TapHold`, and iOS's own callout for a tile is kept off by `-webkit-touch-callout: none` (`App.css`).
 
 ---
 
