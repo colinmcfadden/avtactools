@@ -118,7 +118,9 @@ describe("telling route files and map overlays apart", () => {
   });
 
   it("says plainly that a picture with a world file is no layer yet", async () => {
-    expect((await detectImport(textFile("x", "chart.png"))).error).toMatch(/world file is not supported yet/);
+    expect((await detectImport(textFile("x", "chart.pgw"))).error).toMatch(/world file is not supported yet/);
+    // A file only named as a picture is nothing: a JPEG or a PNG is read by its content, as a document.
+    expect((await detectImport(textFile("x", "chart.png"))).error).toMatch(/Not supported/);
   });
 
   it("saves an overlay to the Library where it can be, else keeps it for the session", () => {

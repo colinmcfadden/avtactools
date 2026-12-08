@@ -201,6 +201,21 @@ describe("DocumentViewer", () => {
     }
   });
 
+  it("offers the original beside the PDF where the document keeps it", async () => {
+    fakePdf(1);
+    const download = vi.fn();
+    show({ original: { title: "Download original (Word)", download } });
+    await screen.findByText("Page 1 of 1");
+    // One button opens the two downloads; neither is a button of its own.
+    expect(screen.queryByRole("button", { name: "Download PDF" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    const menu = screen.getByRole("menu", { name: "Download" });
+    expect(menu).toHaveTextContent("Download PDF");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Download original \(Word\)/ }));
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it("lets go of pdf.js when it closes", async () => {
     const { destroy } = fakePdf(1);
     const { unmount } = render(<DocumentViewer title="X" loadPdf={async () => BYTES} loadText={async () => TEXT} onClose={() => {}} />);

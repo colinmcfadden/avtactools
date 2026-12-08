@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: EZ/PZ API (the parts the native apps call)
-  version: 4.0.0
+  version: 5.0.0
   description: |
     The contract between the Flask API and the web and native clients. It holds
     the routes the apps call, one at a time as each arrives; a route missing from
@@ -1530,6 +1530,40 @@ paths:
         "404":
           $ref: "#/components/responses/SimpleError"
 
+  /api/documents/{id}/original:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      operationId: getDocumentOriginal
+      summary: The file the document was made from
+      description: |
+        The Word, Excel, PowerPoint, OpenDocument, RTF, text or CSV file as it was uploaded, or a picture as kept with its
+        metadata gone (docs/DOCUMENTS.md §16.3). Always an `attachment` named for the document under its own extension,
+        never shown inline, its `Content-Type` the format's own (an `.xlsx` is `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`), with the PDF's caching and headers (`ETag`, `nosniff`, `sandbox`). 404 `no_original` when
+        only its PDF is kept (`has_original: false`), `file_missing` when the server has lost the file.
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The original.
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "206":
+          description: The part asked for.
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "304":
+          description: The copy the client holds is the one.
+        "403":
+          $ref: "#/components/responses/SimpleError"
+        "404":
+          $ref: "#/components/responses/SimpleError"
+
   /api/documents/{id}/text:
     parameters:
       - name: id
@@ -2957,6 +2991,35 @@ paths:
         "404":
           $ref: "#/components/responses/PackError"
 
+  /api/packs/{uuid}/items/{item}/original:
+    parameters:
+      - $ref: "#/components/parameters/PackUuid"
+      - $ref: "#/components/parameters/PackItemUuid"
+    get:
+      operationId: getPackDocumentOriginal
+      summary: The file a pack's document was made from
+      description: |
+        To any member, viewers included, in every state of the pack; needs `mission_packs` only. Served as
+        `GET /api/documents/{id}/original` is: always an attachment. 404 `item_not_found` for an item that is not a live
+        document, `no_original` when only its PDF is kept.
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The original.
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "206":
+          description: The part asked for.
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "304":
+          description: The copy the client holds is the one.
+        "404":
+          $ref: "#/components/responses/PackError"
+
   /api/packs/{uuid}/items/{item}/text:
     parameters:
       - $ref: "#/components/parameters/PackUuid"
@@ -4322,14 +4385,20 @@ components:
     DocumentSummary:
       type: object
       additionalProperties: false
-      required: [id, name, pages, bytes, source_type, has_text, created_at, updated_at, client_uuid, revision]
+      required: [id, name, pages, bytes, source_type, has_text, has_original, created_at, updated_at, client_uuid, revision]
       properties:
         id: { type: integer }
         name: { type: string }
         pages: { type: integer, minimum: 1 }
         bytes: { type: integer, minimum: 1, description: The PDF's size. }
-        source_type: { type: string, enum: [pdf, docx, xlsx, pptx, doc, xls, ppt], description: What was uploaded. }
+        source_type: { type: string, enum: [pdf, docx, xlsx, pptx, docm, xlsm, pptm, doc, xls, ppt, odt, ods, odp, rtf, txt, csv, jpeg, png], description: What was uploaded. }
         has_text: { type: boolean, description: "False for a PDF with no text (a scan): there is nothing to search." }
+        has_original:
+          type: boolean
+          description: |
+            Whether the file it was made from is kept beside the PDF, for `GET /api/documents/{id}/original`
+            (docs/DOCUMENTS.md §16.3). False for a PDF (its own original), one kept as a PDF only, and one uploaded before
+            originals were kept.
         created_at: { type: string }
         updated_at: { type: string }
         client_uuid: { type: string, description: "The record's identity: the device's own if it sent one." }
@@ -4338,14 +4407,15 @@ components:
     DocumentFull:
       type: object
       additionalProperties: false
-      required: [id, name, pages, bytes, source_type, has_text, created_at, updated_at, client_uuid, revision, data]
+      required: [id, name, pages, bytes, source_type, has_text, has_original, created_at, updated_at, client_uuid, revision, data]
       properties:
         id: { type: integer }
         name: { type: string }
         pages: { type: integer, minimum: 1 }
         bytes: { type: integer, minimum: 1 }
-        source_type: { type: string, enum: [pdf, docx, xlsx, pptx, doc, xls, ppt] }
+        source_type: { type: string, enum: [pdf, docx, xlsx, pptx, docm, xlsm, pptm, doc, xls, ppt, odt, ods, odp, rtf, txt, csv, jpeg, png] }
         has_text: { type: boolean }
+        has_original: { type: boolean }
         created_at: { type: string }
         updated_at: { type: string }
         client_uuid: { type: string }
@@ -4379,10 +4449,29 @@ components:
           type: object
           required: [type, name, bytes]
           properties:
-            type: { type: string, enum: [pdf, docx, xlsx, pptx, doc, xls, ppt] }
+            type: { type: string, enum: [pdf, docx, xlsx, pptx, docm, xlsm, pptm, doc, xls, ppt, odt, ods, odp, rtf, txt, csv, jpeg, png] }
             name: { type: string, nullable: true, description: The uploaded file's name. }
             bytes: { type: integer, minimum: 1 }
+            pdf_only:
+              type: string
+              enum: [macros, objects, legacy]
+              description: |
+                Present only when the original was not kept for what it holds: `macros` (a macro-enabled file, or one with
+                a macro project), `objects` (an RTF or Office file with an embedded object or ActiveX control, or one that
+                fetches a template, object, frame or subdocument from elsewhere), `legacy` (a `.doc`, `.xls` or `.ppt`, whose
+                macros and objects cannot be ruled out without reading its streams). Opening such an original could run it;
+                its PDF runs nothing.
         added_at: { type: string, description: "When this version was uploaded, in UTC." }
+        original:
+          type: object
+          required: [sha256, bytes]
+          description: |
+            The file it was made from, kept beside the PDF for download (docs/DOCUMENTS.md §16.3); absent for a PDF (its own
+            original), for one kept as a PDF only (`source.pdf_only` says why) and for one uploaded before originals were
+            kept. A picture's original is the picture as kept, with its metadata gone, not the bytes sent.
+          properties:
+            sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+            bytes: { type: integer, minimum: 1 }
 
     DocumentText:
       type: object

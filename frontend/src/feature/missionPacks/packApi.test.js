@@ -63,6 +63,7 @@ const CASES = [
   [() => packApi.newDocumentVersion("p-1", "doc 1", FILE), "post", "/packs/p-1/items/doc%201/version", expect.any(FormData)],
   [() => packApi.getDocumentPdf("p-1", "doc-1"), "get", "/packs/p-1/items/doc-1/pdf", { responseType: "arraybuffer" }],
   [() => packApi.getDocumentText("p-1", "doc-1"), "get", "/packs/p-1/items/doc-1/text"],
+  [() => packApi.getDocumentOriginal("p-1", "doc-1"), "get", "/packs/p-1/items/doc-1/original", { responseType: "arraybuffer" }],
 ];
 
 describe("packApi", () => {

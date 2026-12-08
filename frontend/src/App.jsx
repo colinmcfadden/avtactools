@@ -97,8 +97,8 @@ import useApiCompat from "./feature/apiCompat/useApiCompat";
 import useFilePicker from "./feature/imports/useFilePicker";
 import useImports, { movePointsToPack } from "./feature/imports/useImports";
 import useDocuments from "./feature/documents/useDocuments";
-import { acceptFor } from "./feature/documents/documentWords";
-import { getDocumentPdf } from "./feature/documents/documentsApi";
+import { acceptFor, hasOriginal, originalTitle, typeOf } from "./feature/documents/documentWords";
+import { getDocumentOriginal, getDocumentPdf } from "./feature/documents/documentsApi";
 import ImportsPanel from "./feature/imports/ImportsPanel";
 import { useMapLayerLibrary, useMapLayers } from "./feature/mapLayers/useMapLayers";
 import { libraryLayerKey, packLayerKey } from "./feature/mapLayers/mapLayers";
@@ -1831,6 +1831,12 @@ function App() {
             menu: (entry) => [
               { icon: "upload", title: "New version…", onSelect: () => documents.newLibraryVersion(entry) },
               { icon: "download", title: "Download PDF", onSelect: () => documents.download(() => getDocumentPdf(entry.id), entry.name) },
+              {
+                icon: "download",
+                title: originalTitle(typeOf(entry)),
+                hidden: !hasOriginal(entry),
+                onSelect: () => documents.downloadOriginal(() => getDocumentOriginal(entry.id), entry.name, typeOf(entry)),
+              },
             ],
             duplicable: false,
           },

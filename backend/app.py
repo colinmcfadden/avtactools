@@ -21,7 +21,7 @@ from models import (
 from affiliation_gate import enforce_affiliation_gate
 from token_revocation import is_revoked
 from aircraft_seed import seed_aircraft_profiles
-from schema_sync import ensure_unique_index, sync_table_columns
+from schema_sync import ensure_index, ensure_unique_index, sync_table_columns
 from security_config import (
     is_production,
     resolve_jwt_secret,
@@ -290,6 +290,10 @@ with app.app_context():
             db, _model, ('user_id', 'client_uuid'), f'ux_{_model.__tablename__}_user_client_uuid'
         ):
             app.logger.warning("sync: could not add the client_uuid index on %s", _model.__tablename__)
+    # saved_document gained the original a document was made from (docs/DOCUMENTS.md §16.3): its hash is looked up wherever a
+    # file is released, as the PDF's and the text's are.
+    if not ensure_index(db, SavedDocument, ('original_sha256',), 'ix_saved_document_original_sha256'):
+        app.logger.warning("documents: could not add the original_sha256 index on saved_document")
 
     # Master aircraft profiles. Fills in missing slugs only — admin edits and
     # user-created profiles are never touched.

@@ -16,6 +16,12 @@ public const val DOCUMENT_UPLOAD_MAX_BYTES: Long = 25L * 1024 * 1024
 /** The most a document's PDF may hold (the server's own limit); a longer answer is refused as it arrives, never read whole. */
 public const val DOCUMENT_PDF_MAX_BYTES: Long = 50L * 1024 * 1024
 
+/**
+ * The most a document's original is read to (docs/DOCUMENTS.md §16.3): an upload is at most 25 MB, and a picture kept re-encoded may
+ * come out a little larger than it was sent, so the PDF's bound.
+ */
+public const val DOCUMENT_ORIGINAL_MAX_BYTES: Long = DOCUMENT_PDF_MAX_BYTES
+
 /** The most a document's page text may hold: 2,000,000 characters, at most four bytes each, with the JSON round them. */
 public const val DOCUMENT_TEXT_MAX_BYTES: Long = 9L * 1024 * 1024
 
@@ -131,6 +137,14 @@ public suspend fun ApiClient.documentPdf(id: Int, asUser: Int? = null): ByteArra
 
 /** A document's page text, for search. A scan has none: [ApiException] with `no_text` (404). */
 public suspend fun ApiClient.documentText(id: Int, asUser: Int? = null): DocumentText = documentTextAt("/api/documents/$id/text", asUser)
+
+/**
+ * The file a document was made from (docs/DOCUMENTS.md §16.3), always served as an attachment. One that keeps only its PDF
+ * (`has_original` false) is [ApiException] `no_original` (404).
+ */
+public suspend fun ApiClient.documentOriginal(id: Int, asUser: Int? = null): ByteArray = execute(
+    ApiClient.Call("GET", "/api/documents/$id/original", binary = true, maxBytes = DOCUMENT_ORIGINAL_MAX_BYTES, asUser = asUser),
+).bytes
 
 /** The page text file of a document as the server keeps it, so a device can check it against the hash its record names before keeping it. */
 public suspend fun ApiClient.documentTextFile(id: Int, asUser: Int? = null): ByteArray = documentTextFileAt("/api/documents/$id/text", asUser)

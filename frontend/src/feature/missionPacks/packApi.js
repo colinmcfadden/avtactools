@@ -75,7 +75,7 @@ const documentForm = (file, fields) => {
   return form;
 };
 
-/** Uploads a file (a PDF, or a Word, Excel or PowerPoint file) into the pack. Pass `item` so a retry is the same item. */
+/** Uploads a file (a PDF, a picture, or a file the server converts: docs/DOCUMENTS.md §16.2) into the pack. Pass `item` so a retry is the same item. */
 export const uploadDocument = (uuid, file, { item: itemUuid, name, summary } = {}) =>
   api.post(`${pack(uuid)}/documents`, documentForm(file, { item: itemUuid, name, summary })).then(body);
 
@@ -89,6 +89,10 @@ export const getDocumentPdf = (uuid, itemUuid) =>
 
 /** `{version, pages, truncated}`: each page's text, for search. A scan has none (404 `no_text`). */
 export const getDocumentText = (uuid, itemUuid) => api.get(`${item(uuid, itemUuid)}/text`).then(body);
+
+/** The bytes of the file a pack's document was made from (docs/DOCUMENTS.md §16.3); 404 `no_original` where only its PDF is kept. */
+export const getDocumentOriginal = (uuid, itemUuid) =>
+  api.get(`${item(uuid, itemUuid)}/original`, { responseType: "arraybuffer" }).then(body);
 
 // -- Members and invitations to a pack ---------------------------------------------------
 

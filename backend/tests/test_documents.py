@@ -21,7 +21,7 @@ for folder in (BACKEND_DIR, TESTS_DIR):
 
 from app_config import build_config  # noqa: E402
 from auth_harness import PASSWORD, NativeAuthCase  # noqa: E402
-from document_samples import FakeResponse, encrypted, ole, ooxml, pdf_with  # noqa: E402
+from document_samples import FakeResponse, encrypted, odf, ole, ooxml, pdf_with, picture  # noqa: E402
 from brief import gotenberg  # noqa: E402
 from documents import core, files  # noqa: E402
 from models import MissionPackItem, SavedDocument, User, db  # noqa: E402
@@ -95,8 +95,117 @@ class KindTests(unittest.TestCase):
             with self.subTest(kind=kind, name=name):
                 self.assertEqual(core.kind_of(data, name), kind)
 
+    def test_the_formats_of_d5_are_read_by_their_content(self):
+        for data, name, kind in (
+            (ooxml('docx', macros=True), 'OPORD.docx', 'docm'),            # a macro project makes it one, whatever its name
+            (ooxml('xlsx', macros=True), None, 'xlsm'),
+            (ooxml('pptx', macros=True), 'brief.pptx', 'pptm'),
+            (odf('odt'), 'opord.pdf', 'odt'),
+            (odf('ods'), None, 'ods'),
+            (odf('odp'), None, 'odp'),
+            (b'{\\rtf1\\ansi Annex C}', 'annex.txt', 'rtf'),
+            (picture('JPEG'), 'photo.png', 'jpeg'),
+            (picture('PNG'), None, 'png'),
+            ('Annex C\nLZ HAWK'.encode('utf-8'), 'notes.TXT', 'txt'),
+            ('GRID,NAME\n16S GC 31204 58811,LZ HAWK\n'.encode('utf-8'), 'points.csv', 'csv'),
+        ):
+            with self.subTest(kind=kind, name=name):
+                self.assertEqual(core.kind_of(data, name), kind)
+
+    def test_a_text_file_is_taken_by_its_name_once_it_reads_as_text(self):
+        for data, name, code, status in (
+            (b'Annex C', 'notes.md', 'unsupported_type', 415),           # text, but not a name EZ/PZ takes
+            (b'Annex C', None, 'unsupported_type', 415),
+            (b'\x00\x01\x02binary', 'points.csv', 'unreadable', 422),
+            (b'x' * (core.TEXT_MAX_BYTES + 1), 'big.txt', 'file_too_large', 413),
+        ):
+            with self.subTest(name=name, code=code), self.assertRaises(core.DocumentError) as raised:
+                core.kind_of(data, name)
+            self.assertEqual((raised.exception.code, raised.exception.status), (code, status))
+
+    def test_what_reads_as_text(self):
+        for data, text in (
+            ('LZ HAWK 270°'.encode('utf-8'), 'LZ HAWK 270°'),
+            ('\ufeffLZ HAWK'.encode('utf-8'), 'LZ HAWK'),                 # its mark taken off
+            ('LZ HAWK 270°'.encode('utf-16'), 'LZ HAWK 270°'),
+            ('LZ HAWK 270°'.encode('cp1252'), 'LZ HAWK 270°'),             # what Excel writes a CSV in
+            (b'a\tb\r\nc\x0cd\x1a', 'a\tb\r\nc\x0cd\x1a'),
+        ):
+            with self.subTest(data=data):
+                self.assertEqual(core.text_of(data), text)
+        for data in (b'a\x00b', b'a\x07b', 'a\x85b'.encode('utf-8'), b'\x81\x8d'):
+            with self.subTest(data=data):
+                self.assertIsNone(core.text_of(data))
+
+    def test_an_original_that_could_run_something_is_not_kept(self):
+        for data, kind, reason in (
+            (OPORD, 'pdf', None),
+            (ooxml('docx'), 'docx', None),
+            (ooxml('docx', macros=True), 'docm', 'macros'),
+            (ole('Root Entry', 'WordDocument', 'Macros', 'VBA'), 'doc', 'macros'),
+            (ole('Root Entry', 'Workbook', '_VBA_PROJECT_CUR'), 'xls', 'macros'),
+            (ole('Root Entry', 'Workbook', '_vba_project_cur', 'vba'), 'xls', 'macros'),    # a compound file's names have no case
+            # A legacy file's macros or objects need not be storages of their own (an .xls's Excel 4.0 sheets, a .ppt's project in
+            # its presentation's stream, a .ppt with a stream named as Word's): none keeps its original.
+            (ole('Root Entry', 'WordDocument'), 'doc', 'legacy'),
+            (ole('Root Entry', 'Workbook'), 'xls', 'legacy'),
+            (ole('Root Entry', 'PowerPoint Document'), 'ppt', 'legacy'),
+            (ole('Root Entry', 'WordDocument', 'PowerPoint Document'), 'doc', 'legacy'),
+            (odf('odt'), 'odt', None),
+            (odf('ods', macros=True), 'ods', 'macros'),
+            (b'{\\rtf1 text}', 'rtf', None),
+            (b'{\\rtf1 {\\object\\objemb {\\*\\objdata 0105}}}', 'rtf', 'objects'),
+            (picture('JPEG'), 'jpeg', None),
+            (b'a,b', 'csv', None),
+        ):
+            with self.subTest(kind=kind, reason=reason):
+                self.assertEqual(core.pdf_only_reason(data, kind), reason)
+
+    def test_an_office_file_that_would_run_or_fetch_something_keeps_its_pdf_only(self):
+        rels = lambda *relationships: (  # noqa: E731
+            '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            + ''.join(relationships) + '</Relationships>')
+        office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+        for parts, reason in (
+            # A macro project is found by its relationship, whatever its part is called, and so the type stays .docx.
+            ({'word/_rels/document.xml.rels': rels(
+                '<Relationship Id="r1" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="m.bin"/>'),
+              'word/m.bin': 'a project'}, 'macros'),
+            ({'word/VBAPROJECT.BIN': 'a project'}, 'macros'),
+            # A template, object, frame or subdocument fetched from elsewhere when it is opened.
+            ({'word/_rels/settings.xml.rels': rels(
+                f'<Relationship Id="r1" Type="{office}/attachedTemplate" Target="https://example.com/t.dotm" TargetMode="External"/>')},
+             'objects'),
+            ({'word/_rels/document.xml.rels': rels(
+                f"<Relationship TargetMode='External' Target='mhtml:https://example.com/x!x' Type='{office}/oleObject' Id='r9'/>")},
+             'objects'),
+            # An OLE object or an ActiveX control inside it.
+            ({'word/embeddings/oleObject1.bin': 'an OLE package'}, 'objects'),
+            ({'ppt/embeddings/Microsoft_Excel_Macro-Enabled_Worksheet1.xlsm': 'a workbook with macros'}, 'objects'),
+            ({'word/activeX/activeX1.xml': '<ax:ocx/>'}, 'objects'),
+            # What is common and runs nothing: links to the web, a chart's workbook, a template of its own.
+            ({'word/_rels/document.xml.rels': rels(
+                f'<Relationship Id="r2" Type="{office}/hyperlink" Target="https://example.com" TargetMode="External"/>',
+                f'<Relationship Id="r3" Type="{office}/attachedTemplate" Target="Normal.dotm"/>')}, None),
+            ({'ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx': 'a chart workbook', 'ppt/media/image1.png': 'a picture'}, None),
+        ):
+            with self.subTest(parts=list(parts)):
+                data = ooxml('docx', parts=parts)
+                self.assertEqual(core.pdf_only_reason(data, core.kind_of(data, 'x.docx')), reason)
+
+    def test_relationships_past_their_limit_cost_the_original(self):
+        data = ooxml('docx', parts={'word/_rels/document.xml.rels': ' ' * 2048})
+        with patch.object(core, '_RELATIONSHIPS_MAX_BYTES', 1024):
+            self.assertEqual(core.pdf_only_reason(data, 'docx'), 'objects')
+
+    def test_a_zip_with_an_opendocument_mimetype_it_does_not_take_is_refused(self):
+        with self.assertRaises(core.DocumentError) as raised:
+            core.kind_of(odf('odt', mimetype='graphics'), 'drawing.odg')
+        self.assertEqual(raised.exception.code, 'unsupported_type')
+
     def test_anything_else_is_refused(self):
-        for data, name in ((b'just text', 'notes.pdf'), (ole('Root Entry'), 'mail.msg'), (b'\x89PNG\r\n\x1a\n', 'map.png')):
+        for data, name in ((b'just text', 'notes.pdf'), (ole('Root Entry'), 'mail.msg'), (b'GIF89a\x01\x00', 'map.gif'),
+                           (b'II*\x00 a tiff', 'overlay.tif')):
             with self.subTest(name=name), self.assertRaises(core.DocumentError) as raised:
                 core.kind_of(data, name)
             self.assertEqual((raised.exception.code, raised.exception.status), ('unsupported_type', 415))
@@ -186,8 +295,106 @@ class PrepareTests(DocumentStore, unittest.TestCase):
         self.assertNotIn('singlePageSheets', call['data'])
 
     def test_a_spreadsheet_is_one_page_a_sheet(self):
-        core.prepare(ooxml('xlsx'), 'SYNC MATRIX.xlsx')
-        self.assertEqual(self.gotenberg[0]['data']['singlePageSheets'], 'true')
+        for data, name in ((ooxml('xlsx'), 'SYNC MATRIX.xlsx'), (odf('ods'), 'matrix.ods'), (b'a,b\n1,2\n', 'grid.csv')):
+            with self.subTest(name=name):
+                self.gotenberg.clear()
+                core.prepare(data, name)
+                self.assertEqual(self.gotenberg[0]['data']['singlePageSheets'], 'true')
+
+    def test_an_office_file_keeps_its_original(self):
+        prepared = core.prepare(ooxml('pptx'), 'brief.pptx')
+        self.assertEqual((prepared.original, prepared.pdf_only), (ooxml('pptx'), None))
+        data = core.describe(prepared, 'brief.pptx', len(ooxml('pptx')))
+        self.assertEqual(data['original'], {'sha256': sha(ooxml('pptx')), 'bytes': len(ooxml('pptx'))})
+        self.assertNotIn('pdf_only', data['source'])
+        self.assertIn(sha(ooxml('pptx')), core.hashes_of(data))
+        self.assertEqual(core.kept_bytes_of(data), len(DOCX_AS_PDF) + len(ooxml('pptx')))
+        self.assertEqual(core.original_of(data), (sha(ooxml('pptx')), 'pptx'))
+
+    def test_a_file_with_macros_keeps_its_pdf_only(self):
+        macro = ooxml('docx', macros=True)
+        prepared = core.prepare(macro, 'OPORD.docx')
+        self.assertEqual((prepared.kind, prepared.original, prepared.pdf_only), ('docm', None, 'macros'))
+        self.assertEqual(self.gotenberg[0]['files'][0][1][0], 'document.docm')    # converted all the same: LibreOffice runs none
+        data = core.describe(prepared, 'OPORD.docx', len(macro))
+        self.assertNotIn('original', data)
+        self.assertEqual(data['source']['pdf_only'], 'macros')
+        self.assertIsNone(core.original_of(data))
+
+    def test_a_pdf_is_its_own_original(self):
+        prepared = core.prepare(OPORD, 'x.pdf')
+        self.assertEqual((prepared.original, prepared.pdf_only), (None, None))
+        self.assertNotIn('original', core.describe(prepared, 'x.pdf', len(OPORD)))
+
+    def test_text_goes_to_libreoffice_as_utf8_and_is_kept_as_sent(self):
+        csv = 'GRID,NAME\n16S GC 31204 58811,LZ HAWK 270°\n'.encode('cp1252')
+        prepared = core.prepare(csv, 'points.csv')
+        self.assertEqual(self.gotenberg[0]['files'][0][1][1], '\ufeffGRID,NAME\n16S GC 31204 58811,LZ HAWK 270°\n'.encode('utf-8'))
+        self.assertEqual((prepared.kind, prepared.original), ('csv', csv))
+
+    def test_a_picture_is_laid_on_a_page_here_with_its_metadata_gone(self):
+        from PIL import Image
+        from pypdf import PdfReader
+        with patch.dict(os.environ, {'GOTENBERG_URL': ''}):                 # no converter needed
+            for fmt, mode, kind in (('JPEG', 'RGB', 'jpeg'), ('PNG', 'RGBA', 'png'), ('PNG', 'P', 'png')):
+                with self.subTest(fmt=fmt, mode=mode):
+                    sent = picture(fmt, size=(80, 40), mode=mode, gps=fmt == 'JPEG')
+                    prepared = core.prepare(sent, f'annex.{kind}')
+                    self.assertEqual((prepared.kind, prepared.pages, prepared.text, prepared.pdf_only), (kind, 1, None, None))
+                    page = PdfReader(io.BytesIO(prepared.pdf)).pages[0]
+                    self.assertEqual((float(page.mediabox.width), float(page.mediabox.height)), (792.0, 396.0))
+                    image = page.images[0].image
+                    self.assertEqual(image.size, (80, 40))
+                    with Image.open(io.BytesIO(prepared.original)) as kept:
+                        self.assertEqual((kept.format, dict(kept.getexif())), (fmt, {}))
+                    self.assertNotEqual(prepared.original, sent) if fmt == 'JPEG' else None
+        self.assertEqual(self.gotenberg, [])
+
+    def test_a_picture_is_turned_upright_and_kept_to_its_limit(self):
+        with patch.object(core, 'IMAGE_MAX_EDGE_PX', 50):
+            prepared = core.prepare(picture('PNG', size=(200, 100), gps=False), 'wide.png')
+        from PIL import Image
+        with Image.open(io.BytesIO(prepared.original)) as kept:
+            self.assertEqual(kept.size, (50, 25))
+        # A phone's photo held sideways: made small first, then turned as its orientation says (EXIF 6, a quarter turn).
+        photo = Image.new('RGB', (2400, 1200), (200, 30, 30))
+        exif = photo.getexif()
+        exif[0x0112] = 6
+        out = io.BytesIO()
+        photo.save(out, 'JPEG', exif=exif.tobytes())
+        with patch.object(core, 'IMAGE_MAX_EDGE_PX', 600):
+            prepared = core.prepare(out.getvalue(), 'IMG_0413.jpg')
+        with Image.open(io.BytesIO(prepared.original)) as kept:
+            self.assertEqual((kept.size, kept.getexif().get(0x0112)), ((300, 600), None))
+
+    def test_a_photo_holding_more_than_one_picture_is_its_first(self):
+        # A phone may write a photo with its depth or gain map after it, as an MPO: still a JPEG, read for its first picture.
+        from PIL import Image
+        out = io.BytesIO()
+        Image.new('RGB', (64, 48), (200, 30, 30)).save(out, 'MPO', save_all=True, append_images=[Image.new('RGB', (32, 24))])
+        self.assertEqual(Image.open(io.BytesIO(out.getvalue())).format, 'MPO')
+        prepared = core.prepare(out.getvalue(), 'IMG_0414.jpg')
+        self.assertEqual(prepared.kind, 'jpeg')
+        with Image.open(io.BytesIO(prepared.original)) as kept:
+            self.assertEqual((kept.format, kept.size), ('JPEG', (64, 48)))
+
+    def test_a_sixteen_bit_grey_picture_keeps_its_greys(self):
+        from PIL import Image
+        grey = Image.new('I;16', (40, 30), 40000)           # 40000 of 65535: a mid grey, never white
+        out = io.BytesIO()
+        grey.save(out, 'PNG')
+        prepared = core.prepare(out.getvalue(), 'scan.png')
+        with Image.open(io.BytesIO(prepared.original)) as kept:
+            self.assertEqual(kept.convert('L').getpixel((5, 5)), 40000 // 256)
+
+    def test_a_picture_that_cannot_be_read(self):
+        for data, code, status in ((b'\xff\xd8\xff not really a jpeg', 'unreadable', 422),):
+            with self.subTest(code=code), self.assertRaises(core.DocumentError) as raised:
+                core.prepare(data, 'x.jpg')
+            self.assertEqual((raised.exception.code, raised.exception.status), (code, status))
+        with patch.object(core, 'IMAGE_MAX_PIXELS', 100), self.assertRaises(core.DocumentError) as raised:
+            core.prepare(picture('PNG', size=(20, 20), gps=False), 'x.png')
+        self.assertEqual((raised.exception.code, raised.exception.status), ('image_too_large', 413))
 
     def test_what_gotenberg_answers(self):
         for status, content, code, http in (
@@ -414,7 +621,8 @@ class LibraryTests(LibraryCase):
         self.turn()
         for method, url in (('get', '/api/documents'), ('post', '/api/documents'), ('get', self.here(saved)),
                             ('put', self.here(saved)), ('delete', self.here(saved)), ('get', self.here(saved, '/pdf')),
-                            ('get', self.here(saved, '/text')), ('post', self.here(saved, '/version'))):
+                            ('get', self.here(saved, '/text')), ('post', self.here(saved, '/version')),
+                            ('get', self.here(saved, '/original'))):
             response = getattr(self.client, method)(url, headers=self.head)
             self.assertEqual(response.status_code, 403, f'{method} {url}')
             self.assertEqual(response.get_json()['code'], 'feature_disabled')
@@ -456,11 +664,43 @@ class LibraryTests(LibraryCase):
         again = self.client.get(self.here(saved, '/pdf'), headers={**self.head, 'If-None-Match': first.headers['ETag']})
         self.assertEqual(again.status_code, 304)
 
-    def test_an_office_file_is_kept_as_its_pdf_only(self):
+    def test_an_office_file_is_kept_as_its_pdf_and_its_original(self):
         saved = self.upload(ooxml('docx'), 'OPORD 24-03.docx')
-        self.assertEqual(saved['source_type'], 'docx')
+        self.assertEqual((saved['source_type'], saved['has_original']), ('docx', True))
         self.assertEqual(self.client.get(self.here(saved, '/pdf'), headers=self.head).data, DOCX_AS_PDF)
-        self.assertNotIn(sha(ooxml('docx')), self.stored())     # the original is not kept
+        self.assertIn(sha(ooxml('docx')), self.stored())
+        original = self.client.get(self.here(saved, '/original'), headers=self.head)
+        self.assertEqual((original.status_code, original.data, original.mimetype),
+                         (200, ooxml('docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'))
+        self.assertEqual(original.headers['Content-Disposition'], 'attachment; filename="OPORD 24-03.docx"')
+        self.assertEqual((original.headers['X-Content-Type-Options'], original.headers['Content-Security-Policy']),
+                         ('nosniff', 'sandbox'))
+        self.assertIn('private', original.headers['Cache-Control'])
+        again = self.client.get(self.here(saved, '/original'), headers={**self.head, 'If-None-Match': original.headers['ETag']})
+        self.assertEqual(again.status_code, 304)
+        full = self.conforms(self.client.get(self.here(saved), headers=self.head), 'GET', '/api/documents/{id}').get_json()
+        self.assertEqual(full['data']['original']['sha256'], sha(ooxml('docx')))
+
+    def test_only_a_pdf_has_no_original_to_download(self):
+        for data, name, reason in ((OPORD, 'x.pdf', None), (ooxml('xlsx', macros=True), 'm.xlsx', 'macros')):
+            with self.subTest(name=name):
+                saved = self.upload(data, name)
+                self.assertFalse(saved['has_original'])
+                response = self.client.get(self.here(saved, '/original'), headers=self.head)
+                self.assertEqual((response.status_code, response.get_json()['code']), (404, 'no_original'))
+                full = self.client.get(self.here(saved), headers=self.head).get_json()
+                self.assertEqual(full['data']['source'].get('pdf_only'), reason)
+
+    def test_a_picture_is_a_document_with_a_clean_original(self):
+        from PIL import Image
+        saved = self.upload(picture('JPEG', size=(120, 90)), 'IMG_0412.JPG')
+        self.assertEqual((saved['source_type'], saved['pages'], saved['has_text'], saved['has_original']), ('jpeg', 1, False, True))
+        original = self.client.get(self.here(saved, '/original'), headers=self.head)
+        self.assertEqual((original.mimetype, original.headers['Content-Disposition']),
+                         ('image/jpeg', 'attachment; filename=IMG_0412.jpg'))
+        with Image.open(io.BytesIO(original.data)) as kept:
+            self.assertEqual(dict(kept.getexif()), {})
+        self.assertEqual(self.gotenberg, [])
 
     def test_a_scan_has_no_text(self):
         saved = self.upload(SCAN, 'scan.pdf')
@@ -491,6 +731,29 @@ class LibraryTests(LibraryCase):
             self.assertEqual(self.upload(CHANGE_1, status=413)['code'], 'library_full')
         with patch.object(core, 'LIBRARY_MAX_BYTES', len(OPORD) + 10):
             self.assertEqual(self.upload(CHANGE_1, status=413)['code'], 'library_full')
+
+    def test_the_librarys_room_counts_each_original(self):
+        docx = ooxml('docx')
+        self.upload(docx, 'a.docx')                                     # its PDF and its original
+        with patch.object(core, 'LIBRARY_MAX_BYTES', len(DOCX_AS_PDF) + len(docx) + len(OPORD) - 1):
+            self.assertEqual(self.upload(OPORD, status=413)['code'], 'library_full')
+        with patch.object(core, 'LIBRARY_MAX_BYTES', len(DOCX_AS_PDF) + len(docx) + len(OPORD)):
+            self.upload(OPORD)
+
+    def test_a_new_version_and_a_deletion_let_the_original_go(self):
+        saved = self.upload(ooxml('docx'), 'a.docx')
+        self.assertIn(sha(ooxml('docx')), self.stored())
+        response = self.client.post(self.here(saved, '/version'), headers={**self.head, 'If-Match': f'"{saved["revision"]}"'},
+                                    content_type='multipart/form-data', data={'file': (io.BytesIO(OPORD), 'b.pdf')})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertFalse(response.get_json()['has_original'])
+        self.assertNotIn(sha(ooxml('docx')), self.stored())
+        saved = self.upload(ooxml('pptx'), 'c.pptx')
+        self.client.delete(self.here(saved), headers=self.head)
+        self.assertNotIn(sha(ooxml('pptx')), self.stored())
+        with self.app.app_context():
+            row = db.session.get(SavedDocument, saved['id'])
+            self.assertEqual((row.original_sha256, row.original_bytes), (None, 0))
 
     def test_an_upload_asked_again_is_the_first(self):
         client_uuid = str(uuid.uuid4())
@@ -713,6 +976,58 @@ class PackDocumentTests(PackDocumentCase):
         self.assertEqual(len(self.stored()), 2)                         # Sam's Library still names them
         self.ok(self.call(self.sam, 'delete', f'/api/documents/{saved["id"]}'))
         self.assertEqual(self.stored(), [])
+
+    def test_a_packs_document_keeps_its_original_for_every_member(self):
+        docx = ooxml('docx')
+        body = self.ok(self.upload_to_pack(item='doc-1', data=docx, filename='OPORD.docx'), 201)
+        self.assertEqual(body['item']['data']['original'], {'sha256': sha(docx), 'bytes': len(docx)})
+        self.ok(self.call(self.colin, 'post', f'/api/packs/{self.uuid}/finish'))
+        for who in (self.colin, self.sam, self.alex):
+            original = self.call(who, 'get', f'/api/packs/{self.uuid}/items/doc-1/original')
+            self.assertEqual((original.status_code, original.data), (200, docx))
+            self.assertTrue(original.headers['Content-Disposition'].startswith('attachment'))
+        # Saved to a Library, the copy keeps it too, and names the same file.
+        saved = self.ok(self.call(self.sam, 'post', f'/api/packs/{self.uuid}/items/doc-1/library', json={}), 201)
+        listed = self.ok(self.call(self.sam, 'get', '/api/documents'))
+        self.assertEqual([d['has_original'] for d in listed if d['id'] == saved['id']], [True])
+        self.assertEqual(self.call(self.sam, 'get', f'/api/documents/{saved["id"]}/original').data, docx)
+        self.ok(self.upload_to_pack(item='doc-2'), 423)                     # finished: nothing added
+        self.ok(self.call(self.colin, 'post', f'/api/packs/{self.uuid}/reopen'))
+        self.ok(self.upload_to_pack(item='doc-2'), 201)
+        none = self.call(self.alex, 'get', f'/api/packs/{self.uuid}/items/doc-2/original')
+        self.assertEqual((none.status_code, none.get_json()['code']), (404, 'no_original'))
+
+    def test_a_new_office_version_asked_again_is_the_same(self):
+        self.ok(self.upload_to_pack(item='doc-1'), 201)
+        url = f'/api/packs/{self.uuid}/items/doc-1/version'
+        send = lambda: self.call(self.sam, 'post', url, content_type='multipart/form-data',
+                                 data={'file': (io.BytesIO(ooxml('xlsx')), 'matrix.xlsx')})
+        first = self.ok(send())
+        self.gotenberg_answer = FakeResponse(200, pdf_with('Converted again, with another timestamp'))
+        again = self.ok(send())
+        self.assertIsNone(again['event'])                   # LibreOffice's PDF differs each time; the original sent does not
+        self.assertEqual(again['item']['data'], first['item']['data'])
+
+    def test_its_own_pdf_as_a_new_version_lets_the_original_go(self):
+        # Someone sees what the .docx carries (comments, tracked changes) and puts its PDF in its place: not a retry.
+        docx = ooxml('docx')
+        self.ok(self.upload_to_pack(item='doc-1', data=docx, filename='OPORD.docx'), 201)
+        pdf = self.call(self.sam, 'get', f'/api/packs/{self.uuid}/items/doc-1/pdf').get_data()
+        replaced = self.ok(self.call(self.sam, 'post', f'/api/packs/{self.uuid}/items/doc-1/version',
+                                     content_type='multipart/form-data', data={'file': (io.BytesIO(pdf), 'OPORD.pdf')}))
+        self.assertEqual(replaced['event']['type'], 'item.replace')
+        self.assertNotIn('original', replaced['item']['data'])
+        self.assertEqual(self.call(self.sam, 'get', f'/api/packs/{self.uuid}/items/doc-1/original').status_code, 404)
+        self.assertNotIn(sha(docx), self.stored())
+        again = self.ok(self.call(self.sam, 'post', f'/api/packs/{self.uuid}/items/doc-1/version',
+                                  content_type='multipart/form-data', data={'file': (io.BytesIO(pdf), 'OPORD.pdf')}))
+        self.assertIsNone(again['event'])                   # that PDF again: now the version it is
+
+    def test_the_packs_room_counts_each_original(self):
+        docx = ooxml('docx')
+        self.ok(self.upload_to_pack(item='doc-1', data=docx, filename='a.docx'), 201)
+        with patch.object(core, 'PACK_MAX_BYTES', len(DOCX_AS_PDF) + len(docx) + len(OPORD) - 1):
+            self.assertEqual(self.ok(self.upload_to_pack(item='doc-2'), 413)['code'], 'pack_full')
 
     def test_an_update_from_the_original_takes_its_new_version(self):
         mine = self.ok(self.call(self.colin, 'post', '/api/documents', content_type='multipart/form-data',

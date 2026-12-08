@@ -7,7 +7,7 @@ import MoreMenu from "../../ui/MoreMenu";
 import { clockTime, shortDate, timeAgo } from "../../ui/time";
 import * as packApi from "../packApi";
 import { historyLines } from "../packHistory";
-import { documentDetail } from "../../documents/documentWords";
+import { documentDetail, hasOriginal, originalTitle, typeOf } from "../../documents/documentWords";
 import { layerDetail } from "../../mapLayers/mapLayers";
 import { changedSince } from "../usePackSeen";
 import { CLOSING_EMPTY, holdsNothing } from "../packRoutes";
@@ -121,6 +121,13 @@ const ItemRow = ({ item, isOpen, isNew, editing, readOnly, canEdit, onOpen, acti
           { icon: "pencil", title: "Rename", onSelect: () => actions.rename(item), hidden: readOnly || !canEdit },
           { icon: "upload", title: "New version…", onSelect: () => actions.newVersion?.(item), hidden: !document || readOnly || !canEdit || !actions.newVersion, disabled: item.pendingCreate },
           { icon: "download", title: "Download PDF", onSelect: () => actions.download?.(item), hidden: !document || !actions.download, disabled: item.pendingCreate },
+          {
+            icon: "download",
+            title: originalTitle(typeOf(item.data)),
+            onSelect: () => actions.downloadOriginal?.(item),
+            hidden: !document || !hasOriginal(item.data) || !actions.downloadOriginal,
+            disabled: item.pendingCreate,
+          },
           { icon: "download", title: "Download MBTiles", onSelect: () => actions.downloadLayer?.(item), hidden: !layer || !actions.downloadLayer },
           { icon: "copy", title: "Save a copy to Library…", onSelect: () => actions.saveCopy(item), disabled: item.pendingCreate },
           { icon: "refresh", title: "Update from original…", onSelect: () => actions.updateFromOriginal(item), hidden: original !== "changed" || readOnly || !canEdit },
@@ -431,7 +438,7 @@ const PackPanel = ({ pack, members = [], audience, items = [], openIds, people =
               className="ui-btn ui-btn--38 ui-btn--square"
               onClick={actions.uploadDocument}
               aria-label="Upload a document"
-              title="Upload a document: a PDF, or a Word, Excel or PowerPoint file"
+              title="Upload a document: a PDF, a picture, or a Word, Excel, PowerPoint or other office file"
             >
               <Icon name="upload" size={15} />
             </button>

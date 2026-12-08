@@ -3,6 +3,7 @@ import DocumentViewer from "./DocumentViewer";
 import DocumentVersionDialog from "./DocumentVersionDialog";
 import {
   deleteDocument,
+  getDocumentOriginal,
   getDocumentPdf,
   getDocumentText,
   listDocuments,
@@ -11,8 +12,8 @@ import {
   randomId,
   uploadErrorMessage,
 } from "./documentsApi";
-import { documentDetail } from "./documentWords";
-import { savePdf } from "./savePdf";
+import { documentDetail, hasOriginal, originalExtension, originalTitle, typeOf } from "./documentWords";
+import { saveFile } from "./savePdf";
 
 /*
  * Documents on the web (docs/DOCUMENTS.md §9.1): the Library's list and its calls, the one document being read (DocumentViewer, a
@@ -29,7 +30,6 @@ import { savePdf } from "./savePdf";
 const NARROW = "(max-width: 850px)";
 
 export { randomId };
-
 
 export const libraryKey = (id) => `library:${id}`;
 
@@ -105,6 +105,47 @@ export const useDocuments = ({ enabled, signedIn = enabled, conversion = true, t
     [],
   );
 
+  /** Downloads a document's PDF: `load()` gives its bytes. */
+  const download = useCallback(
+    async (load, title) => {
+      try {
+        saveFile(await load(), title);
+      } catch {
+        toast?.({ tone: "error", message: `“${title}” could not be downloaded. Check the connection and try again.` });
+      }
+    },
+    [toast],
+  );
+
+  /** Downloads the file a document was made from (docs/DOCUMENTS.md §16.3), saved under its own extension: `load()` gives its bytes. */
+  const downloadOriginal = useCallback(
+    async (load, title, type) => {
+      try {
+        saveFile(await load(), title, originalExtension(type), "application/octet-stream");
+      } catch {
+        toast?.({ tone: "error", message: `The original of “${title}” could not be downloaded. Check the connection and try again.` });
+      }
+    },
+    [toast],
+  );
+
+  /** What the viewer offers of a document's original: `{ title, download }`, or null where it keeps only its PDF. */
+  const originalFor = useCallback(
+    (document, title, load) =>
+      hasOriginal(document) ? { title: originalTitle(typeOf(document)), download: () => downloadOriginal(load, title, typeOf(document)) } : null,
+    [downloadOriginal],
+  );
+
+  // What the viewer offers of a Library document's original, with a stamp of what it was made from: a new version can bring one,
+  // take it away or change its type, and the viewer follows (below).
+  const libraryOriginal = useCallback(
+    (entry) => {
+      const stamp = hasOriginal(entry) ? `${typeOf(entry)}|${entry.name}` : null;
+      return { originalStamp: stamp, original: stamp && originalFor(entry, entry.name, () => getDocumentOriginal(entry.id)) };
+    },
+    [originalFor],
+  );
+
   const openLibrary = useCallback(
     (entry) =>
       open({
@@ -113,8 +154,9 @@ export const useDocuments = ({ enabled, signedIn = enabled, conversion = true, t
         detail: documentDetail(entry),
         loadPdf: () => getDocumentPdf(entry.id),
         loadText: () => getDocumentText(entry.id),
+        ...libraryOriginal(entry),
       }),
-    [open],
+    [open, libraryOriginal],
   );
 
   /** Uploads a file to the Library. `clientUuid` is the upload's own, kept through every try of it, so a retry is the same document. */
@@ -134,18 +176,6 @@ export const useDocuments = ({ enabled, signedIn = enabled, conversion = true, t
       await refresh();
     },
     [refresh],
-  );
-
-  /** Downloads a document's PDF: `load()` gives its bytes. */
-  const download = useCallback(
-    async (load, title) => {
-      try {
-        savePdf(await load(), title);
-      } catch {
-        toast?.({ tone: "error", message: `“${title}” could not be downloaded. Check the connection and try again.` });
-      }
-    },
-    [toast],
   );
 
   /**
@@ -174,8 +204,11 @@ export const useDocuments = ({ enabled, signedIn = enabled, conversion = true, t
   useEffect(() => {
     if (!viewing?.key?.startsWith("library:")) return;
     const entry = entries.find((e) => libraryKey(e.id) === viewing.key);
-    if (entry) retitle(viewing.key, { title: entry.name, detail: documentDetail(entry) });
-  }, [entries, viewing?.key, retitle]);
+    if (!entry) return;
+    retitle(viewing.key, { title: entry.name, detail: documentDetail(entry) });
+    const next = libraryOriginal(entry);
+    setViewing((now) => (now?.key === viewing.key && now.originalStamp !== next.originalStamp ? { ...now, ...next } : now));
+  }, [entries, viewing?.key, retitle, libraryOriginal]);
 
   const openIds = useMemo(() => {
     const ids = new Set();
@@ -192,6 +225,7 @@ export const useDocuments = ({ enabled, signedIn = enabled, conversion = true, t
           detail={viewing.detail}
           loadPdf={viewing.loadPdf}
           loadText={viewing.loadText}
+          original={viewing.original}
           onClose={close}
         />
       )}
@@ -230,6 +264,8 @@ export const useDocuments = ({ enabled, signedIn = enabled, conversion = true, t
     viewing,
     openIds,
     download,
+    downloadOriginal,
+    originalFor,
     askNewVersion,
     newLibraryVersion,
     dialogs,
