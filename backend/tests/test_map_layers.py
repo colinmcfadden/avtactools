@@ -924,6 +924,30 @@ class AccountDeletionTests(LibraryCase):
 class BucketLibraryTests(LibraryTests):
     in_the_bucket = True
 
+    def test_a_file_lost_with_a_redeploy_is_said_to_be_missing(self):
+        # In a bucket nothing is lost with a container; an object gone from it (deleted by hand) is said the same way.
+        layer = self.upload_layer()
+        digest = layer['data']['tiles']['sha256']
+        self.assertEqual(self.links(self.head, digest, whole=True)['missing'], [])
+        for key in [key for key in self.bucket.objects if key.startswith(f'maplayers/{digest}')]:
+            del self.bucket.objects[key]
+        storage.reset()
+        serve.reset()
+        answer = self.links(self.head, digest, 'c' * 64, whole=True)
+        self.assertEqual((answer['links'], answer['missing']), ({}, [digest]))
+
+    def test_no_layer_is_made_where_it_would_not_last(self):
+        # With a bucket the layers last there: MAP_LAYERS_DIR is only the conversions' scratch, and no mount over it is asked for.
+        production = {'TRUSTED_PROXY': 'cloudflare', 'MAP_LAYERS_DIR': self.store_dir}
+        with patch.dict(os.environ, production), patch('data_admin.volumes.on_container_disk', return_value=True):
+            self.assertIsNone(files.store_problem())
+            made = self.client.post('/api/map-layers/uploads', headers=self.head,
+                                    json={'file_name': 'x.tif', 'size': 10, 'client_uuid': str(uuid.uuid4())})
+            self.assertEqual(made.status_code, 201, made.get_data(as_text=True))
+        with patch.dict(os.environ, {**production, 'STORAGE_BACKEND': 'local'}), \
+                patch('data_admin.volumes.on_container_disk', return_value=True):
+            self.assertIsNotNone(files.store_problem())
+
     def test_an_upload_waits_for_the_bucket_to_hold_every_piece_at_its_size(self):
         data = self.sample('map.tif', samples.geotiff)
         upload = self.client.post('/api/map-layers/uploads', headers=self.head,

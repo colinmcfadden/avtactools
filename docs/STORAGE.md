@@ -466,7 +466,8 @@ bucket, `GET …/uploads/<id>` reads what the bucket holds, the finish lists the
 deletes it. `POST /api/map-layers/links` adds `pmtiles` for a layer that has one; *Download MBTiles* redirects to a presigned GET that
 names the file; the old tile route reads the PMTiles by range, its header and directories kept in memory, and an MBTiles kept before
 PMTiles as before. The uploads' sweep aborts what an unfinished direct upload left in the bucket after a day, and anything under
-`uploads/` nothing here accounts for after two.
+`uploads/` nothing here accounts for after two. With a bucket, the refusal to make a layer where `MAP_LAYERS_DIR` is not a mount (`files.store_problem`,
+503 `no_store`) does not apply: the layers last in the bucket, and that folder is only scratch.
 
 **Documents and survey files** go to the bucket through the same `AssetStore` (`survey/assets.BlobAssetStore`), each with its type (a
 PDF also as an attachment), and are read through the cache. The routes are unchanged, as D4 was not answered: nothing is served by a
