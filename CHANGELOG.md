@@ -1,3 +1,51 @@
+## [1.12.0](https://github.com/colinmcfadden/avtactools/compare/v1.11.2...v1.12.0) (2026-12-08)
+
+### Features
+
+* add a slope key beside the survey plan's tag ([15f4c38](https://github.com/colinmcfadden/avtactools/commit/15f4c386298fd909ef2a3de41e6c1cb239c8b2fe))
+* **android:** ask where a library route set goes in a pack, and remove an empty set on close ([9f3e3b9](https://github.com/colinmcfadden/avtactools/commit/9f3e3b9f7274e0c3f722c157772214d85712c002))
+* **android:** control measures card, routes foot buttons, tests and docs ([c129bc8](https://github.com/colinmcfadden/avtactools/commit/c129bc818e309605e17c916fff208871e61558f1))
+* **android:** draw route leg doghouses and let legs stand in for LZ/PZ doghouses ([9f0528d](https://github.com/colinmcfadden/avtactools/commit/9f0528d247a057ae9fec2122e8b2097be41bbd47))
+* **android:** draw, hold, drag and create backstops, FLOTs and phase lines ([030ece7](https://github.com/colinmcfadden/avtactools/commit/030ece77c1d60b499f67c522b711fe542d251266))
+* **android:** move a route to another set, and take a pack's set it empties out of the pack ([857a712](https://github.com/colinmcfadden/avtactools/commit/857a7129163249512d684b0268c4e3cd6e5141ee))
+* **android:** port backstops, FLOTs and phase lines to core-planning ([26709a8](https://github.com/colinmcfadden/avtactools/commit/26709a8ff47ce8910f5f2452590c962998172474))
+* **android:** raise an msl altitude set below the ground, as the web does ([8fed059](https://github.com/colinmcfadden/avtactools/commit/8fed059d8b96e6a0ea2c9e611917a8c6c3e1fd64))
+* **android:** read documents in the library and mission packs ([cbf8bfe](https://github.com/colinmcfadden/avtactools/commit/cbf8bfe2843d7df3dc8bcaf357e8b001608d2085))
+* **android:** the EZ/PZ launcher icon in place of the placeholder ([01d1792](https://github.com/colinmcfadden/avtactools/commit/01d1792ebf5d950e4278759c84a0a4cb24eab092))
+* **android:** the USGS topographic base map, as on the web ([bc58335](https://github.com/colinmcfadden/avtactools/commit/bc583351039a52d28ec07be785129784b422510a))
+* **android:** threat rings and masks by default, glass panels, pages in cards ([c2ddd80](https://github.com/colinmcfadden/avtactools/commit/c2ddd804bcb74f8159f3ac711e6b079957391d9c))
+* **backend,android:** keep documents in the library and mission packs ([6616656](https://github.com/colinmcfadden/avtactools/commit/6616656f30ec2d9303be6c2a9d4d652c30a091ff))
+* **contracts:** fixtures for FLOTs, phase lines and the pack's control measures ([d085767](https://github.com/colinmcfadden/avtactools/commit/d085767cb32383e63400865fbb8a1c4d3ed91dc3))
+* draw timed tick marks along routes ([a09f3cd](https://github.com/colinmcfadden/avtactools/commit/a09f3cdbe8dd6beb7cdfc2d0643092c70a4b2ebf))
+* fill each strip chart with the route, the next carrying on with a little overlap ([70418ac](https://github.com/colinmcfadden/avtactools/commit/70418ac4d428e9dd2dccf58845c8bce1e4eb7f17))
+* hide route ticks zoomed out and draw every leg doghouse the same size ([4b43090](https://github.com/colinmcfadden/avtactools/commit/4b43090b29470b763e5bb75664f8e8c0d02f1b27))
+* import mbtiles, geotiff and georeferenced pdf map layers ([e6c8182](https://github.com/colinmcfadden/avtactools/commit/e6c8182fad9bb3a71c0497b4715a4d041cb9d288))
+* **ios:** lay the foundations of the ios app (i0) ([bcfa99d](https://github.com/colinmcfadden/avtactools/commit/bcfa99d6606d8b89611bddb2403b0f5ca322414b))
+* let a library route set join a route set the pack has ([4e85fc7](https://github.com/colinmcfadden/avtactools/commit/4e85fc7462a41c48124adb296734a2310a06dc04))
+* let a route's legs into and out of an LZ/PZ stand in for its doghouses ([3523cc5](https://github.com/colinmcfadden/avtactools/commit/3523cc54e6c8fc5ee5f16b859509eb00df388389))
+* mark an lz unauthorized for landing and tidy the survey plate ([b174a01](https://github.com/colinmcfadden/avtactools/commit/b174a015ea3dc10e012d7220f377224e58662e76))
+* offer map layers from the import menu and the user guide ([45608fd](https://github.com/colinmcfadden/avtactools/commit/45608fd132a91eb2cbe767cfa6b2a99d5bcdd243))
+* plan survey approaches at the shallowest clear angle and tidy the plate ([9562c10](https://github.com/colinmcfadden/avtactools/commit/9562c10375b18f0afa21ec5f44baad904b575ea8))
+* print strip charts from the export menu with map layers, doghouses and ticks ([7b7cf64](https://github.com/colinmcfadden/avtactools/commit/7b7cf6407f25b8e1cd968f1da752589bb49a9309))
+* print strip charts one, two or three a page, sized to fit, and at 1:25,000 ([96b0ab4](https://github.com/colinmcfadden/avtactools/commit/96b0ab445c0d92e0876fe99ffe2004c0e2bd9f08))
+* print the brief, LZ card and survey pages on USGS and USDA maps, never Mapbox's ([407d75a](https://github.com/colinmcfadden/avtactools/commit/407d75ac72001929f2397f85657ff829ff6d79cb))
+* raise an msl altitude set below the ground to 100 ft above it ([a59c22e](https://github.com/colinmcfadden/avtactools/commit/a59c22eeab3ef73fac049e8b75fd8f857a990aa2))
+* take more document formats and keep the original beside each pdf ([fdd6831](https://github.com/colinmcfadden/avtactools/commit/fdd68310f700d51d15e922d5d045c0f8fff85f9e))
+* upload and read documents on the web ([4beb5b0](https://github.com/colinmcfadden/avtactools/commit/4beb5b09d8cd7f346fc7b56c5248ee58ab33485e))
+
+### Bug Fixes
+
+* **backend:** give the geoid grid download a timeout and retries, ahead of requirements.txt ([709838a](https://github.com/colinmcfadden/avtactools/commit/709838a47d1ef13093d3eb19ea419341a38bc731))
+* **backend:** weather fetches again from aviationweather.gov ([0ba9562](https://github.com/colinmcfadden/avtactools/commit/0ba9562dc9d6794da1c710a9664911a380dd34a0))
+* count a short last leg into an LZ/PZ as its arrival only ([34d446b](https://github.com/colinmcfadden/avtactools/commit/34d446bbe3415fdde4cce4880edf364e2598803b))
+* give the lidar clearance room and descend 50 ft over the tree line ([63c570c](https://github.com/colinmcfadden/avtactools/commit/63c570c314c37ac900728f6af4d7d8334495cb0a))
+* keep a pack's route sets apart and take emptied ones out ([88ec454](https://github.com/colinmcfadden/avtactools/commit/88ec454baee3419a26455fba0c60b20c977e675e))
+* keep map layers only where they last, and say when one's file is gone ([6874421](https://github.com/colinmcfadden/avtactools/commit/687442127ccdf15c1be3f102a7ed1c2c048158f6))
+* plan survey approaches 25 ft over what stands in the lane ([1ebb7da](https://github.com/colinmcfadden/avtactools/commit/1ebb7dafcbee75203df892e30a8d0db804b382c3))
+* run each strip's route to its edge and keep doghouses off the line ([1e3ebd2](https://github.com/colinmcfadden/avtactools/commit/1e3ebd260a480cc9faebac39a0b7c979777bbc99))
+* send a route set to foreflight as a gpx file for each route ([7766401](https://github.com/colinmcfadden/avtactools/commit/776640123ece02c3538f672c48ee7ab48436a7ea))
+* stand the survey's slope key upright on the plan's right edge ([5b7b5a2](https://github.com/colinmcfadden/avtactools/commit/5b7b5a29191e39a1dadf729cd2319608cb99bde0))
+
 ## [1.11.2](https://github.com/colinmcfadden/avtactools/compare/v1.11.1...v1.11.2) (2026-12-05)
 
 ### Bug Fixes

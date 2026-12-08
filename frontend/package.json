@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "1.11.2",
+  "version": "1.12.0",
   "private": true,
   "dependencies": {
     "@react-oauth/google": "^0.13.5",
