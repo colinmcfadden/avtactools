@@ -176,6 +176,21 @@ export const piecesWithContent = (map, plan) => {
   return found;
 };
 
+/**
+ * Whether html-to-image should copy `node` into a piece whose map element lies at `box` (a DOMRect): anything that is not
+ * something a pane holds, and what a pane holds that lies within a marker's reach of the piece. Every piece is drawn from
+ * the whole map, and copying a node costs time whether or not it shows (a mission with a few thousand points, symbols
+ * and labels took seconds a piece), so what lies well off the piece is left out. MARKER_REACH is what piecesWithContent
+ * already takes a marker's drawing to reach past its place.
+ */
+export const nearPiece = (node, box) => {
+  const pane = node?.parentElement;
+  if (!pane?.classList?.contains("leaflet-pane") || node.classList?.contains("leaflet-pane")) return true;
+  const reach = MARKER_REACH / PIXEL_RATIO;
+  const at = node.getBoundingClientRect();
+  return at.right >= box.left - reach && at.left <= box.right + reach && at.bottom >= box.top - reach && at.top <= box.bottom + reach;
+};
+
 const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Paths marked `screenOnly` (drawn on the map's one canvas, so no class can leave them out) hidden until put back. */
@@ -272,13 +287,14 @@ export const captureOverlay = async (
       ) {
         throw new Error("The map could not be set to a piece of the overlay.");
       }
+      const box = container.getBoundingClientRect();
       const canvas = await htmlToImage.toCanvas(container, {
         pixelRatio: PIXEL_RATIO,
         width: PIECE_CSS,
         height: PIECE_CSS,
         skipAutoScale: true,
         skipFonts: true,
-        filter: keepInOverlay,
+        filter: (node) => keepInOverlay(node) && nearPiece(node, box),
       });
       if (canvas.width !== PIECE || canvas.height !== PIECE) throw new Error("A piece of the overlay was drawn at the wrong size.");
       const piece = { column, row, blob: await pngOf(canvas) };
