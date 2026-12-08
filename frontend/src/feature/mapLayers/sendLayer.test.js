@@ -105,4 +105,72 @@ describe("sending a map layer", () => {
     const { api } = fakeApi({ uploadStatus: async () => ({ id: "u-1", state: "failed", code: "not_georeferenced", error: "This PDF is not georeferenced." }) });
     await expect(sendLayer({ file: fileOf(25), fields: {}, api, sleep: noWait })).resolves.toMatchObject({ state: "failed", code: "not_georeferenced" });
   });
+
+  describe("straight to a bucket", () => {
+    const directApi = (overrides = {}) => {
+      const made = fakeApi();
+      const asked = [];
+      const put = [];
+      made.api.startUpload = async (fields) => {
+        made.calls.started.push(fields);
+        return { id: "u-1", size: fields.size, chunk_bytes: 10, chunks: 3, received: [], state: "receiving", direct: true };
+      };
+      let polled = 0;
+      const status = made.api.uploadStatus;
+      made.api.uploadStatus = async (id) => {
+        polled += 1;
+        if (polled === 1) return { id, size: 25, chunk_bytes: 10, chunks: 3, received: [1], state: "receiving", direct: true };
+        return status(id);
+      };
+      made.api.partLinks = async (id, parts) => {
+        asked.push(parts);
+        return { id, parts: Object.fromEntries(parts.map((index) => [String(index), `https://bucket.example/part-${index}?try=${asked.length}`])) };
+      };
+      made.api.sendPieceDirect = async (url, blob) => {
+        put.push({ url, start: blob.start, end: blob.end });
+      };
+      made.api.sendPiece = async () => {
+        throw new Error("a direct upload's pieces never go through the server");
+      };
+      Object.assign(made.api, overrides);
+      return { ...made, asked, put };
+    };
+
+    it("asks the server where each missing piece goes and sends it there", async () => {
+      const { api, calls, asked, put } = directApi();
+      const final = await sendLayer({ file: fileOf(25), fields: {}, api, sleep: noWait });
+      expect(final.state).toBe("done");
+      expect(asked).toEqual([[0, 2]]);                                  // what the bucket held was read first: piece 1 is not sent
+      expect(put).toEqual([
+        { url: "https://bucket.example/part-0?try=1", start: 0, end: 10 },
+        { url: "https://bucket.example/part-2?try=1", start: 20, end: 25 },
+      ]);
+      expect(calls.finished).toBe(1);
+    });
+
+    it("a piece the bucket refused goes again at a new address", async () => {
+      let tries = 0;
+      const { api, asked, put } = directApi({});
+      const send = api.sendPieceDirect;
+      api.sendPieceDirect = async (url, blob) => {
+        tries += 1;
+        if (tries === 1) throw Object.assign(new Error("expired"), { response: { status: 403 }, direct: true });
+        return send(url, blob);
+      };
+      await expect(sendLayer({ file: fileOf(25), fields: {}, api, sleep: noWait })).resolves.toMatchObject({ state: "done" });
+      expect(asked).toEqual([[0, 2], [0, 2]]);
+      expect(put.map((p) => p.url)).toEqual(["https://bucket.example/part-0?try=2", "https://bucket.example/part-2?try=2"]);
+    });
+
+    it("gives up after trying again, and on the server refusing its addresses", async () => {
+      const { api } = directApi({
+        sendPieceDirect: async () => { throw Object.assign(new Error("cors"), { direct: true }); },
+      });
+      await expect(sendLayer({ file: fileOf(25), fields: {}, api, sleep: noWait })).rejects.toThrow("cors");
+      const refused = directApi({
+        partLinks: async () => { throw Object.assign(new Error("not now"), { response: { status: 409 } }); },
+      });
+      await expect(sendLayer({ file: fileOf(25), fields: {}, api: refused.api, sleep: noWait })).rejects.toThrow("not now");
+    });
+  });
 });
