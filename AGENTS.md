@@ -1117,7 +1117,10 @@ simplifying can fold them, so rings are split and re-checked).
 - **A Leaflet marker given a new icon during its own drag stops being dragged, and nobody is told.** `setIcon` runs `_initInteraction`, which takes the drag handler's listeners
   off and then disables it, so the drag ends with no `dragend`. A backstop's arrow is a few pixels longer further north, so its grip, an icon sized to the arrow, was made again part way
   through a move: the arrow stopped there and nothing was saved, while every test of the arithmetic passed. An icon that depends on what is being dragged is held until the drag ends
-  (`Backstop.jsx`, `live.grip`; `Backstop.test.jsx` drives the drag). Only a real drag on the map showed it.
+  (`Backstop.jsx`, `live.grip`; `Backstop.test.jsx` drives the drag). Only a real drag on the map showed it. The LZ card's capture area had the same fault more widely:
+  its handles' icons, positions and handlers were made on every render, so anything that drew the map again while a handle was held (a new icon is a new `setIcon`) lost
+  the move and the box went back where it was (the owner, 2026-12-05). `ExportBox.jsx` makes its icons once and keeps the rest the same objects while the area is the same,
+  and `ExportBox.test.jsx` drags it with the map drawn again part way. react-leaflet passes a prop on whenever it is another object, so what a held marker is given must be.
 - **A request made whenever its answer changes, whose answer is a new object every time, never stops.** The map layers' links were
   asked for again whenever the links in hand did not name every layer listed; a layer whose file had gone (kept outside a mount on
   staging, lost with a redeploy) was never named, so each answer set a new state that asked again, as fast as the server answered,
