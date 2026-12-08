@@ -1,3 +1,9 @@
+## [1.12.1](https://github.com/colinmcfadden/avtactools/compare/v1.12.0...v1.12.1) (2026-12-08)
+
+### Bug Fixes
+
+* keep mission overlay exports alive while drawing, and make them faster ([8e2185b](https://github.com/colinmcfadden/avtactools/commit/8e2185b1af3609c281dd5a65cd38f6b9ac2c74ae))
+
 ## [1.12.0](https://github.com/colinmcfadden/avtactools/compare/v1.11.2...v1.12.0) (2026-12-08)
 
 ### Features
