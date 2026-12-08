@@ -58,6 +58,8 @@ import useVfrCharts from "./feature/vfrCharts/useVfrCharts";
 import { VFR_STYLE_ID } from "./feature/vfrCharts/vfrCharts";
 import useMgrsGrid from "./feature/mgrsGrid/useMgrsGrid";
 import useRouteDoghouses from "./feature/routeDoghouses/useRouteDoghouses";
+import useRouteTicks from "./feature/routeTicks/useRouteTicks";
+import { doghousesBesideLegs, flightDataWithLegs, lzLegs } from "./feature/routeDoghouses/lzLegs";
 import useSlopeOpacity from "./feature/terrain/slopeOpacity";
 import { useLocalPoints } from "./feature/localPoints/useLocalPoints";
 import { useThreats } from "./feature/threats/useThreats";
@@ -66,6 +68,8 @@ import { setNameFromFile } from "./feature/threats/threatSets";
 import ThreatDialog from "./feature/threats/ThreatDialog";
 import ThreatExportModal from "./feature/threats/ThreatExportModal";
 import MissionOverlayDialog from "./feature/missionOverlay/MissionOverlayDialog";
+import StripChartsDialog from "./feature/stripExport/StripChartsDialog";
+import { routeReady } from "./feature/stripExport/stripExport";
 import UnitBuilder from "./feature/unit/UnitBuilder";
 import { useLzWorkspace } from "./feature/lzWorkspace/useLzWorkspace";
 import { withLzMeasure } from "./feature/lzMeasure/lzMeasure";
@@ -92,7 +96,13 @@ import { whyPointStays } from "./feature/msnxImport/sketchOps";
 import useApiCompat from "./feature/apiCompat/useApiCompat";
 import useFilePicker from "./feature/imports/useFilePicker";
 import useImports, { movePointsToPack } from "./feature/imports/useImports";
+import useDocuments from "./feature/documents/useDocuments";
+import { acceptFor, hasOriginal, originalTitle, typeOf } from "./feature/documents/documentWords";
+import { getDocumentOriginal, getDocumentPdf } from "./feature/documents/documentsApi";
 import ImportsPanel from "./feature/imports/ImportsPanel";
+import { useMapLayerLibrary, useMapLayers } from "./feature/mapLayers/useMapLayers";
+import { libraryLayerKey, packLayerKey } from "./feature/mapLayers/mapLayers";
+import MapLayerUploads from "./feature/mapLayers/MapLayerUploads";
 import { setSummary } from "./feature/saveDialog/useRouteSaves";
 import { ConfirmDialog } from "./feature/ui/Dialog";
 import { useMenu } from "./feature/ui/Menu";
@@ -160,6 +170,8 @@ function App() {
   const { showMgrsGrid, setShowMgrsGrid } = useMgrsGrid();
   // A doghouse on each leg of the routes shown: this browser's preference too, on until turned off.
   const { showRouteDoghouses, setShowRouteDoghouses } = useRouteDoghouses();
+  // Tick marks along the routes shown every interval of flight, and the interval: this browser's preference too.
+  const { showRouteTicks, setShowRouteTicks, routeTickInterval, setRouteTickInterval } = useRouteTicks();
   // How opaque the slope map is drawn: this browser's too.
   const { slopeOpacity, setSlopeOpacity } = useSlopeOpacity();
 
@@ -202,7 +214,8 @@ function App() {
   } = lzWorkspace;
   const workspaceRef = useRef(lzWorkspace.workspace);
   const { show: toast } = useToast();
-  useApiCompat();
+  // Which of the server's optional services are up (/api/config): Office files are offered only where it converts them.
+  const { services } = useApiCompat();
   const dock = useDock("lz");
 
   useEffect(() => {
@@ -531,12 +544,29 @@ function App() {
     lz_surveys: Boolean(uf && uf.lz_surveys === true),
     // Airports, heliports, navaids and fixes in the map's search (docs/PLACE_SEARCH.md).
     place_search: Boolean(uf && uf.place_search === true),
+    // Documents (docs/DOCUMENTS.md): the papers of a mission, read as PDFs in the Library and in packs.
+    documents: Boolean(uf && uf.documents === true),
+    // Imported map layers (docs/MAP_LAYERS.md): MBTiles, GeoTIFFs and georeferenced PDFs, made into tiles by the server.
+    map_layers: Boolean(uf && uf.map_layers === true),
   };
   const { history, isLoadingHistory, historyError, fetchHistory, saveMap, loadMap, updateMap, deleteMap } =
     useSavedMaps();
   // The Library dialog: null when closed, else the tab it opens on.
   const [libraryTab, setLibraryTab] = useState(null);
   const openLibrary = useCallback((tab = "lz") => setLibraryTab(tab), []);
+  // The Library's documents, and the viewer and new-version dialog a pack's documents share (feature/documents). Office files are
+  // offered until the server is known not to convert them; it says so in words if it does not.
+  const documents = useDocuments({
+    enabled: feat.documents && user != null,
+    // A pack's documents are read by every member, the feature or not (docs/DOCUMENTS.md §9.3).
+    signedIn: user != null,
+    conversion: services ? Boolean(services.documentConversion) : true,
+    toast,
+  });
+  const documentsInLibrary = feat.documents && feat.cloud_save;
+  // The Library's imported map layers (feature/mapLayers); what the map draws of them, and their uploads, follow the packs below.
+  const mapLayerLibrary = useMapLayerLibrary({ enabled: feat.map_layers && user != null });
+  const mapLayersInLibrary = feat.map_layers && feat.cloud_save;
   // The top bar's workspace switcher, held here so the Library's footer can open it.
   const workspaceSwitcher = useMenu();
   const openWorkspaceSwitcher = () => {
@@ -583,8 +613,9 @@ function App() {
     setPointClock: setImportedPointClock,
     updatePointName: updateImportedPointName,
     refreshRouteElevations: refreshImportedElevations,
+    settlePointAltitude: settleImportedPointAltitude,
     applyForecastWinds: applyImportedForecastWinds,
-  } = useMsnxImport();
+  } = useMsnxImport({ notify: toast });
 
   const importMission = async (file) => {
     const result = await importMsnxFile(file);
@@ -634,8 +665,9 @@ function App() {
     setSketchPointClock,
     updateSketchPointName,
     refreshRouteElevations,
+    settlePointAltitude,
     applyForecastWinds,
-  } = useRouteSketch({ aircraftProfile: activeProfile });
+  } = useRouteSketch({ aircraftProfile: activeProfile, notify: toast });
   const flotTools = useFlots();
   const phaseLineTools = usePhaseLines();
   // A FLOT or a phase line being drawn: a line of clicks on the map, as a route, a boundary and a backstop are.
@@ -668,6 +700,8 @@ function App() {
   const [showThreatExport, setShowThreatExport] = useState(null);
   // The mission overlay dialog (feature/missionOverlay).
   const [showOverlay, setShowOverlay] = useState(false);
+  // The strip charts dialog (feature/stripExport).
+  const [showStrips, setShowStrips] = useState(false);
   // The top bar's Export menu: the whole mission as one image, and every open threat in one file.
   const exportKinds = [
     feat.exports && {
@@ -776,6 +810,7 @@ function App() {
       loadSketchRoutes,
       replaceRouteSet,
       removeRouteSet,
+      moveSketchRoute,
     },
     points: { pointSets: localPoints.pointSets, setPointSets: localPoints.setPointSets },
     threats: {
@@ -787,19 +822,38 @@ function App() {
     library: {
       history,
       savedRoutes,
+      // A route set's whole record, for its routes to join a set the pack has (the Add dialogs' "goes into").
+      loadRoute: loadSavedRoute,
       savedPointSets: localPoints.savedPointSets,
       // No tab for an account that cannot keep threats in a Library, or copy them into a pack.
       savedThreatSets: threatSets.canSave ? threatSets.savedSets : undefined,
+      savedDocuments: documentsInLibrary ? documents.entries : undefined,
+      savedMapLayers: mapLayersInLibrary ? mapLayerLibrary.entries : undefined,
       refreshAll: () => {
         fetchHistory();
         fetchSavedRoutes();
         localPoints.fetchSavedPointSets();
         if (threatSets.canSave) threatSets.fetchSavedSets();
+        if (documentsInLibrary) documents.refresh();
+        if (mapLayersInLibrary) mapLayerLibrary.refresh();
       },
     },
+    documents,
     onOpenLibrary: () => openLibrary("lz"),
   });
   const inPack = Boolean(packs.open);
+  // The imported map layers the map draws: the Library's and the open pack's, each switched on, and at its opacity, in this browser
+  // (docs/MAP_LAYERS.md §7). A pack's are every member's to draw, the feature or not, as its documents are every member's to read.
+  const drawsMapLayers = user != null && (feat.map_layers || inPack);
+  const mapLayers = useMapLayers({
+    enabled: drawsMapLayers,
+    library: mapLayerLibrary,
+    pack: packs.open,
+    packItems: packs.items,
+    refreshPack: packs.refresh,
+    toast,
+  });
+  const packLayerOf = (item) => mapLayers.layerOf(packLayerKey(packs.open, item.uuid));
   const packItemsByUuid = new Map(packs.items.map((item) => [item.uuid, item]));
 
   // --- The LZ survey book (docs/LZ_SURVEYS.md): admins only, a window of its own over the planning frame -------------
@@ -876,6 +930,7 @@ function App() {
     isExportModalOpen,
     setIsExportModalOpen,
     exportSuccess,
+    cardMap,
     enableExportMode,
     updateExportBox,
     deleteExportBox,
@@ -1053,8 +1108,13 @@ function App() {
       toSetId = setIdOfRouteSet(to);
       toName = routePanelState(to.key).name;
     }
-    moveSketchRoute(routeId, toSetId, setIdOfRouteSet(from));
-    toast({ message: `Moved ${route.name} to ${toName}.` });
+    // In a pack, a set its last route leaves goes from the pack (usePackRoutes.moveRoute).
+    const moved = from.pack
+      ? packs.packRoutes.moveRoute(routeId, from.key, packLocalRef(toSetId)?.item)
+      : (moveSketchRoute(routeId, toSetId, setIdOfRouteSet(from)), { emptied: false });
+    if (!moved) return;
+    const left = moved.emptied ? ` ${routePanelState(from.key).name} had nothing else in it, so it left the pack.` : "";
+    toast({ message: `Moved ${route.name} to ${toName}.${left}` });
   };
 
   const combineRoutesOfSet = (set, firstId, secondId) => {
@@ -1573,6 +1633,8 @@ function App() {
     pack: packs.packForPanels,
     threatsSaved: threatSets.canSave,
     overlaysSaved: Boolean(feat.cloud_save),
+    documents: { on: feat.documents, saved: Boolean(feat.cloud_save), conversion: documents.conversion },
+    mapLayers: { on: feat.map_layers, saved: Boolean(feat.cloud_save) },
     importers: {
       msnx: importMission,
       lps: (file, options) => localPoints.importLpsFile(file, options),
@@ -1583,6 +1645,8 @@ function App() {
       },
       routefile: openRouteFile,
       overlay: (file, options) => overlayTools.importFile(file, options),
+      document: (file, options) => documents.upload(file, options),
+      maplayer: (file, { name, clientUuid }) => mapLayers.upload(file, { name, clientUuid }),
     },
     destinations: {
       library: {
@@ -1607,9 +1671,26 @@ function App() {
           if (!packs.packThreats.createItem(name || setNameFromFile(file.name), parsed)) throw new Error("The pack did not take them.");
           return parsed.length;
         },
+        document: (file, options) => packs.uploadDocument(file, options),
+        maplayer: (file, { name, item }) => mapLayers.upload(file, { name, pack: packs.open, item, packName: packs.meta?.name }),
       },
     },
-    onDone: (kinds, imported = []) => {
+    onDone: (allKinds, allImported = []) => {
+      // A document is read, not put on the map: one that went into the pack shows the Pack panel, and one kept in the Library says
+      // where it is (docs/DOCUMENTS.md §9.1). The rest go as they always have.
+      const docs = allImported.filter((item) => item.kind === "document");
+      if (docs.some((item) => item.destination === "library")) {
+        toast({ message: "Kept in your Library under Documents.", action: { label: "Open Library", onClick: () => openLibrary("documents") } });
+      }
+      // A map layer is still being made: the Imports panel shows how it goes (feature/mapLayers).
+      const madeLayers = allImported.some((item) => item.kind === "maplayer");
+      const kinds = allKinds.filter((kind) => kind !== "document" && kind !== "maplayer");
+      const imported = allImported.filter((item) => item.kind !== "document" && item.kind !== "maplayer");
+      if (imported.length === 0) {
+        if (madeLayers) dock.show("imports");
+        else if (docs.some((item) => item.destination === "pack")) dock.show("pack");
+        return;
+      }
       // In a pack only the pack's own things are shown (docs/MISSION_PACKS.md §5a): say where a file that
       // went to the Library or stayed in this session is, and do not open an Imports panel that hides it.
       const elsewhere = inPack ? imported.filter((item) => item.kind === "msnx" || (["lps", "ths", "routefile"].includes(item.kind) && item.destination !== "pack")) : [];
@@ -1636,7 +1717,15 @@ function App() {
     ths: useFilePicker({ accept: ".ths,.THS", multiple: true, onFiles: imports.begin }),
     routefile: useFilePicker({ accept: ".fpl,.FPL,.gpx,.GPX", multiple: true, onFiles: imports.begin }),
     overlay: useFilePicker({ accept: ".kmz,.KMZ,.kml,.KML", multiple: true, onFiles: imports.begin }),
-    any: useFilePicker({ accept: ".msnx,.lps,.LPS,.ths,.THS,.fpl,.FPL,.gpx,.GPX,.kmz,.KMZ,.kml,.KML", multiple: true, onFiles: imports.begin }),
+    document: useFilePicker({ accept: acceptFor(documents.conversion), multiple: true, onFiles: imports.begin }),
+    maplayer: useFilePicker({ accept: ".mbtiles,.MBTILES,.tif,.TIF,.tiff,.TIFF,.pdf,.PDF", multiple: true, onFiles: imports.begin }),
+    // The Library's own Upload: to the Library unless the person chooses the pack in the review.
+    documentToLibrary: useFilePicker({ accept: acceptFor(documents.conversion), multiple: true, onFiles: (files) => imports.begin(files, { prefer: "library" }) }),
+    any: useFilePicker({
+      accept: `.msnx,.lps,.LPS,.ths,.THS,.fpl,.FPL,.gpx,.GPX,.kmz,.KMZ,.kml,.KML${feat.documents ? `,${acceptFor(documents.conversion)}` : ""}${feat.map_layers ? ",.mbtiles,.MBTILES,.tif,.TIF,.tiff,.TIFF,.pdf,.PDF" : ""}`,
+      multiple: true,
+      onFiles: imports.begin,
+    }),
   };
 
   // The Library's lists, loaded once signed in: the LZ/PZ panel offers the recent LZ/PZs, and the
@@ -1726,6 +1815,59 @@ function App() {
           },
         }
       : {}),
+    ...(documentsInLibrary
+      ? {
+          documents: {
+            entries: documents.entries,
+            loading: documents.loading,
+            error: documents.error,
+            openIds: documents.openIds,
+            refresh: documents.refresh,
+            onOpen: async (entry) => documents.openLibrary(entry),
+            onDelete: (entry) => documents.remove(entry),
+            onRenamed: () => documents.refresh(),
+            // Upload goes through the import review, as every file does (where it goes, its name).
+            action: { icon: "upload", label: "Upload document", onClick: () => pickers.documentToLibrary.open() },
+            menu: (entry) => [
+              { icon: "upload", title: "New version…", onSelect: () => documents.newLibraryVersion(entry) },
+              { icon: "download", title: "Download PDF", onSelect: () => documents.download(() => getDocumentPdf(entry.id), entry.name) },
+              {
+                icon: "download",
+                title: originalTitle(typeOf(entry)),
+                hidden: !hasOriginal(entry),
+                onSelect: () => documents.downloadOriginal(() => getDocumentOriginal(entry.id), entry.name, typeOf(entry)),
+              },
+            ],
+            duplicable: false,
+          },
+        }
+      : {}),
+    ...(mapLayersInLibrary
+      ? {
+          maplayers: {
+            entries: mapLayerLibrary.entries,
+            loading: mapLayerLibrary.loading,
+            error: mapLayerLibrary.error,
+            openIds: mapLayers.openIds,
+            openWords: "On the map",
+            openLabel: "Show",
+            openingLabel: "Showing",
+            // Show stays offered while a layer is on: it goes to the layer, wherever the map is.
+            reopens: true,
+            refresh: mapLayerLibrary.refresh,
+            // Open switches it on and goes to it: a layer is drawn, not opened into the session.
+            onOpen: async (entry) => mapLayers.show(mapLayers.layerOf(libraryLayerKey(entry.id))),
+            onDelete: (entry) => mapLayerLibrary.remove(entry),
+            onRenamed: () => mapLayerLibrary.refresh(),
+            action: { icon: "upload", label: "Import map layer", onClick: () => pickers.maplayer.open() },
+            menu: (entry) => [
+              { icon: "eyeOff", title: "Switch off", onSelect: () => mapLayers.setOn(entry.data?.tiles?.sha256, false), hidden: !mapLayers.openIds.has(entry.id) },
+              { icon: "download", title: "Download MBTiles", onSelect: () => mapLayers.download(mapLayers.layerOf(libraryLayerKey(entry.id)) ?? { name: entry.name, tiles: entry.data?.tiles }) },
+            ],
+            duplicable: false,
+          },
+        }
+      : {}),
     ...(threatSets.canSave
       ? {
           threats: {
@@ -1746,13 +1888,26 @@ function App() {
   };
   const recentLz = history.filter((entry) => !sessionLzIds.has(entry.id)).slice(0, 3);
   // In a pack, opening something from the Library adds a copy of it to the pack.
-  const PACK_KIND = { lz: "lz", routes: "route", points: "pointset", threats: "threatset" };
+  const PACK_KIND = { lz: "lz", routes: "route", points: "pointset", threats: "threatset", documents: "document", maplayers: "maplayer" };
   const libraryView = inPack
     ? Object.fromEntries(
         Object.entries(librarySources).map(([tab, source]) => [
           tab,
-          // An overlay never goes in a pack: it is this person's own, opened as it is anywhere else.
-          PACK_KIND[tab] ? { ...source, openIds: new Set(), onOpen: (entry) => packs.copyIn(PACK_KIND[tab], entry) } : { ...source, openLabel: "Open", openingLabel: "Opening" },
+          // An overlay never goes in a pack: it is this person's own, opened as it is anywhere else. A document is read wherever it is,
+          // and a map layer drawn wherever it is: each is offered to the pack from its menu.
+          tab === "documents" || tab === "maplayers"
+            ? {
+                ...source,
+                openLabel: tab === "maplayers" ? "Show" : "Open",
+                openingLabel: tab === "maplayers" ? "Showing" : "Opening",
+                menu: (entry) => [
+                  ...source.menu(entry),
+                  { icon: "layers", title: `Add to ${packs.meta?.name ?? "the pack"}`, onSelect: () => packs.copyIn(PACK_KIND[tab], entry).catch((err) => toast({ tone: "error", message: err.message })), hidden: packs.readOnly },
+                ],
+              }
+            : PACK_KIND[tab]
+              ? { ...source, openIds: new Set(), onOpen: (entry) => packs.copyIn(PACK_KIND[tab], entry) }
+              : { ...source, openLabel: "Open", openingLabel: "Opening" },
         ]),
       )
     : librarySources;
@@ -1765,6 +1920,15 @@ function App() {
     : phaseLineTools.phaseLines.filter((line) => !line.setId || !packLocalRef(line.setId));
   const shownSketches = inPack ? sketchedRoutes.filter((r) => ofOpenPack(r.setId)) : sketchedRoutes.filter((r) => !r.setId || !packLocalRef(r.setId));
   const shownImported = inPack ? [] : importedRoutes;
+  // The legs of the routes shown that fly into and out of the LZ/PZ stand in for its own doghouses (lzLegs.js, the owner's of
+  // 2026-11-26): those are not drawn while they do, and the slope tile, the LZ card and the brief go by the legs' courses.
+  // Worked out from what is on the map each time, never written into the LZ/PZ.
+  const lzLegsNow = useMemo(
+    () => lzLegs(activeDiagram?.target, [...shownImported, ...shownSketches]),
+    [activeDiagram?.target, shownImported, shownSketches],
+  );
+  const judgedFlightData = useMemo(() => flightDataWithLegs(flightData, lzLegsNow), [flightData, lzLegsNow]);
+  const doghousesShown = useMemo(() => doghousesBesideLegs(doghouses, lzLegsNow), [doghouses, lzLegsNow]);
 
   // Undo and redo (feature/undo): the LZ/PZ showing and the route sets on the map, in this workspace.
   const undoControls = useUndo({
@@ -1810,6 +1974,16 @@ function App() {
     const ref = packLocalRef(localId);
     return ref && ref.pack === packs.open ? packItemsByUuid.get(ref.item) ?? null : null;
   };
+  // The Export menu's strip charts: the routes on the map, the LZ/PZs and threats on them, and the map layers switched on.
+  const stripRoutes = [...shownImported, ...shownSketches].filter((route) => route.visible !== false);
+  const stripsKind = feat.exports && feat.routes && {
+    kind: "strips",
+    icon: "route",
+    title: "Strip charts",
+    text: stripRoutes.some(routeReady) ? "The routes on the map as kneeboard strips · .pdf to print" : "No route with two named points is shown",
+    disabled: !stripRoutes.some(routeReady),
+  };
+  const menuExportKinds = stripsKind ? [...exportKinds.filter((k) => k.kind === "overlay"), stripsKind, ...exportKinds.filter((k) => k.kind !== "overlay")] : exportKinds;
   const selectCard = (id) => {
     if (lzWorkspace.workspace.diagramsById[id]) handleSelectDiagram(id);
     else if (packItemOf(id)) packs.packLz.openItem(packLocalRef(id).item);
@@ -1892,6 +2066,7 @@ function App() {
     setPointClock: setSketchPointClock,
     updatePointName: updateSketchPointName,
     refreshRouteElevations,
+    settlePointAltitude,
     applyForecastWinds,
     addPoint: addRoutePoint,
     removePoint: removeSketchPoint,
@@ -1902,6 +2077,7 @@ function App() {
     setPointClock: setImportedPointClock,
     updatePointName: updateImportedPointName,
     refreshRouteElevations: refreshImportedElevations,
+    settlePointAltitude: settleImportedPointAltitude,
     applyForecastWinds: applyImportedForecastWinds,
     // A mission's point splits the leg nearest it, in its file; AMPS's legs leave no way to take one out here.
     addPoint: (routeId, _after, { lat, lon, ...named }) => insertPoint(routeId, lat, lon, named),
@@ -1987,9 +2163,18 @@ function App() {
           <BriefMenu packName={inPack ? packs.meta?.name ?? "the pack" : null} summary={brief.summary} onGenerate={() => setBriefOpen(true)} onPresent={presentBrief} />
         ) : null}
         onImport={(kind) => pickers[kind]?.open()}
-        canImport={{ msnx: feat.msnx_import && !inPack, ths: feat.threats, routefile: feat.routes }}
-        exportKinds={exportKinds}
-        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : setShowThreatExport({ setId: null }))}
+        canImport={{
+          msnx: feat.msnx_import && !inPack,
+          ths: feat.threats,
+          routefile: feat.routes,
+          // Into the Library, or the open pack for an editor (documentRules says the same of a file dropped on the map); not offered
+          // at all to an account without documents.
+          document: feat.documents ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
+          // The same places as a document: the Library (with cloud save) or the open pack for an editor (mapLayerRules).
+          maplayer: feat.map_layers ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
+        }}
+        exportKinds={menuExportKinds}
+        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : kind === "strips" ? setShowStrips(true) : setShowThreatExport({ setId: null }))}
         pack={packs.topPack}
         packStatus={packs.topStatus ?? "live"}
         people={packPeople}
@@ -2100,7 +2285,8 @@ function App() {
           setActiveNotams={setActiveNotams}
           winds={winds}
           loadingWeather={loadingWeather}
-          landingHdg={flightData.landing_hdg}
+          landingHdg={judgedFlightData.landing_hdg}
+          landingLeg={lzLegsNow.landing}
           canAnalyze={canAnalyze && editable}
           canDrawBoundary={hasActiveTarget && editable}
           canUseDiagramTools={canEditGraphics && editable}
@@ -2153,9 +2339,14 @@ function App() {
           setShowMgrsGrid={setShowMgrsGrid}
           showRouteDoghouses={showRouteDoghouses}
           setShowRouteDoghouses={feat.routes ? setShowRouteDoghouses : undefined}
+          showRouteTicks={showRouteTicks}
+          setShowRouteTicks={feat.routes ? setShowRouteTicks : undefined}
+          routeTickInterval={routeTickInterval}
+          setRouteTickInterval={feat.routes ? setRouteTickInterval : undefined}
           vfrCharts={vfrCharts}
           overlays={overlayTools.overlays}
           onToggleOverlay={overlayTools.toggle}
+          mapLayers={drawsMapLayers ? mapLayers : undefined}
         />
         {isMobile && (
           <MobileQuickAccess
@@ -2266,7 +2457,7 @@ function App() {
           showHeatmap={showHeatmap}
           slopeOpacity={slopeOpacity}
           terrainData={terrainData}
-          doghouses={doghouses}
+          doghouses={doghousesShown}
           updateDoghouse={mapEdit(updateDoghouse)}
           goArounds={goAround}
           updateGoAround={mapEdit(updateGoAround)}
@@ -2303,8 +2494,11 @@ function App() {
           vfrCharts={vfrCharts}
           showMgrsGrid={showMgrsGrid}
           showRouteDoghouses={showRouteDoghouses}
+          showRouteTicks={showRouteTicks}
+          routeTickInterval={routeTickInterval}
           mapOverlays={overlayTools.overlays}
           overlayFit={overlayTools.fit}
+          importedLayers={drawsMapLayers ? mapLayers : null}
           localPointSets={shownPointSets}
           onAddLocalPointToRoute={mapEdit(handleAddLocalPointToRoute)}
           threats={threats}
@@ -2337,12 +2531,21 @@ function App() {
               members={packs.session?.members ?? []}
               audience={packs.packForPanels?.memberCount}
               items={feat.threats ? packs.items : packs.items.filter((item) => item.kind !== "threatset")}
-              openIds={packs.openIds}
+              // A map layer is "open" while this browser draws it.
+              openIds={new Set([...packs.openIds, ...packs.items.filter((item) => item.kind === "maplayer" && mapLayers.shownKeys.has(packLayerKey(packs.open, item.uuid))).map((item) => item.uuid)])}
               people={packs.others}
               me={user?.id}
               newSince={packs.seen.newSince}
               readOnly={packs.readOnly}
-              actions={packs.actions}
+              // Every member reads a pack's documents; uploading one, or a new version, needs the feature (§9.3).
+              actions={{
+                ...packs.actions,
+                ...(feat.documents ? { uploadDocument: pickers.document.open } : { newVersion: undefined }),
+                // A map layer is drawn, not opened: Open switches it on and goes to it, Close switches it off in this browser.
+                open: (item) => (item.kind === "maplayer" ? mapLayers.show(packLayerOf(item)) : packs.actions.open(item)),
+                close: (item) => (item.kind === "maplayer" ? item.data?.tiles?.sha256 && mapLayers.setOn(item.data.tiles.sha256, false) : packs.actions.close(item)),
+                downloadLayer: (item) => mapLayers.download(packLayerOf(item) ?? { name: item.name, tiles: item.data?.tiles }),
+              }}
               tab={packs.panelTab}
               setTab={packs.setPanelTab}
               dropped={packs.dropped}
@@ -2421,7 +2624,7 @@ function App() {
                       newSet: askNewRouteSet,
                       moveRoute: moveRouteToSet,
                       combineRoutes: combineRoutesOfSet,
-                      recolor: (set, id, color) => (set.kind === "mission" ? setRouteColor(id, color) : setSketchRouteColor(id, color)),
+                      recolor: (set, id, color) => (set.kind === "mission" ? setRouteColor(id, color) : setSketchRouteColor(id, color, setIdOfRouteSet(set))),
                     }
                   : {}),
                 addToPack:
@@ -2430,8 +2633,9 @@ function App() {
                 share: (route) => setForeFlightShare({ route }),
                 // Every route of the set, hidden on the map or not; its FLOTs are in no export.
                 shareSet: (set, name) => setForeFlightShare({ set: { name, routes: set.routes } }),
-                toggleVisibility: (set, id) => (set.kind === "mission" ? toggleRouteVisibility(id) : toggleSketchVisibility(id)),
-                removeRoute: (set, id) => (set.kind === "mission" ? removeRoute(id) : removeSketchRoute(id)),
+                // A route is the set's: another set may hold a route of the same id (a pack with a record copied in twice).
+                toggleVisibility: (set, id) => (set.kind === "mission" ? toggleRouteVisibility(id) : toggleSketchVisibility(id, setIdOfRouteSet(set))),
+                removeRoute: (set, id) => (set.kind === "mission" ? removeRoute(id) : removeSketchRoute(id, setIdOfRouteSet(set))),
                 flipFlot: flotTools.flipFlot,
                 removeFlot: flotTools.deleteFlot,
                 renamePhaseLine: askPhaseLineName,
@@ -2502,6 +2706,11 @@ function App() {
               onRemovePoint={(set, point) => setPointRemoval({ set, point })}
               onExportPoints={exportPoints}
               onRenamePoints={localPoints.renamePointSet}
+              layerUploads={
+                mapLayers.uploads.length > 0 ? (
+                  <MapLayerUploads uploads={mapLayers.uploads} onRetry={mapLayers.retryUpload} onDismiss={mapLayers.dismissUpload} />
+                ) : null
+              }
               overlays={overlayTools.overlays}
               onToggleOverlay={overlayTools.toggle}
               onSaveOverlay={feat.cloud_save ? saveOverlay : undefined}
@@ -2800,9 +3009,10 @@ function App() {
           elevation: gridElevation,
           latLong: latLong,
         }}
-        flightData={flightData}
+        flightData={judgedFlightData}
         proximityAlerts={proximityAlerts}
         activeNotams={activeNotams}
+        cardMap={cardMap}
       />
 
       <ForeFlightModal
@@ -2836,6 +3046,21 @@ function App() {
           mapStyle={mapStyle}
           notify={toast}
           onClose={() => setShowOverlay(false)}
+        />
+      )}
+
+      {showStrips && (
+        <StripChartsDialog
+          routes={stripRoutes}
+          stops={lzCards.filter((d) => d?.target).map((d) => ({ name: d.name, target: d.target }))}
+          threats={feat.threats ? threats.filter((t) => t.visible !== false) : []}
+          layers={mapLayers.drawn}
+          showDoghouses={showRouteDoghouses}
+          showTicks={showRouteTicks}
+          tickInterval={routeTickInterval}
+          defaultName={inPack ? packs.meta?.name || "ROUTES" : "ROUTES"}
+          notify={toast}
+          onClose={() => setShowStrips(false)}
         />
       )}
 
@@ -2952,6 +3177,9 @@ function App() {
       {pickers.ths.element}
       {pickers.routefile.element}
       {pickers.overlay.element}
+      {pickers.document.element}
+      {pickers.documentToLibrary.element}
+      {documents.dialogs}
       {pickers.any.element}
 
       {exportSuccess && (

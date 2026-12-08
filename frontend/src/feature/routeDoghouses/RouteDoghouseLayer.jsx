@@ -6,7 +6,7 @@ import { OVERLAY_CAPTURE_CLASS } from "../missionOverlay/overlayPlan";
 import { MIN_EXPORT_SCALE, MIN_SCALE, routeDoghouses, scaleAt } from "./routeDoghouses";
 import "./routeDoghouses.css";
 
-// Turned to the leg and drawn at its size, about the marker's point: a uniform scale and a turn about one point give the
+// Turned to the leg and drawn at the zoom's size, about the marker's point: a uniform scale and a turn about one point give the
 // same either way round, and the offset off the line, inside, shrinks with the box. In `transform`, not the newer `scale`
 // property, which html-to-image may not copy into an overlay.
 const turnOf = (doghouse, scale = 1) => `rotate(${doghouse.rotation}deg)${scale === 1 ? "" : ` scale(${scale})`}`;
@@ -42,9 +42,10 @@ const RouteDoghouseLayer = ({ routes, shown = true }) => {
     const group = L.layerGroup(placed.map(({ marker }) => marker)).addTo(map);
     const fit = (zoom) => {
       const min = map.getContainer().classList.contains(OVERLAY_CAPTURE_CLASS) ? MIN_EXPORT_SCALE : MIN_SCALE;
+      const scale = scaleAt(zoom, min);
       for (const { doghouse, marker } of placed) {
         const turn = marker.getElement()?.querySelector(".route-doghouse__turn");
-        if (turn) turn.style.transform = turnOf(doghouse, scaleAt(doghouse, zoom, min));
+        if (turn) turn.style.transform = turnOf(doghouse, scale);
       }
     };
     const now = () => fit(map.getZoom());

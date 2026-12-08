@@ -20,8 +20,15 @@ MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", 
 DASH = "—"
 FEET_PER_METRE = 3.28084
 STATUS_MARKS = {"draft": "DRAFT", "in_review": "IN REVIEW"}
-# The slope map's bands, as terrain_provider._render_slope_png draws them.
-SLOPE_LEGEND = "green under 3°, blue 3–6°, amber 6–10°, orange 10–15°, red 15° and over"
+# The slope map's bands and their colours, as terrain_provider._render_slope_png draws them: the key on the plan's right edge (the
+# owner, 2026-12-02: a key, low profile, in place of the colours in words in the notes).
+SLOPE_KEY = (
+    {"colour": "#5ec522", "words": "<3"},
+    {"colour": "#3b63eb", "words": "3–6"},
+    {"colour": "#f8bd38", "words": "6–10"},
+    {"colour": "#ff7716", "words": "10–15"},
+    {"colour": "#ef4444", "words": "15+°"},
+)
 # A phone number in a PPR line: "706-864-3327 x5233", "(706) 864-3327", "DSN 312-367-1234".
 _PHONE = re.compile(r"(?:DSN\s*)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?", re.IGNORECASE)
 _NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
@@ -197,13 +204,9 @@ def _slope_fact(rows, field, snapshot):
 KIND_WORDS = {"vegetation": "TREE", "building": "BUILDING", "tower": "TOWER", "wire": "WIRE", "bridge": "BRIDGE",
               "unclassified": "OBSTACLE", "other": "OBSTACLE", "terrain": "GROUND"}
 TREE_MIN_FT = round(obstacles.TREE_MIN_M * FEET_PER_METRE, 1)
-LIDAR_CAVEAT = ("From the touchdown point, no margin, over 10 m each side of the track: what stands 5 m or more (2 m built) and the "
-                "ground. Not every obstacle: trees grow and fall, wires and poles seldom show, treetops read up to a metre low.")
 # Why a way has no angle (survey/obstacles.py's ``missing``); "earlier", a snapshot from before the lane (version 4 and older).
 MISSING_WORDS = {"no_returns": "NO LIDAR RETURNS", "no_target_ground": "NO GROUND AT THE TOUCHDOWN POINT",
                  "earlier": "MEASURED BY AN EARLIER EZ/PZ"}
-# An approach the trees will not let be flown at 30° (survey/flightpath.py), as its first line says it.
-STEEP_WORDS = f"STEEPER THAN {flightpath.PLAN_DEG:g}°"
 
 
 def _kind_words(kind, height_ft):
@@ -275,7 +278,7 @@ def _notes(field, snapshot):
     interval = _get(snapshot, "terrain", "contours", "intervalFt")
     if snapshot.get("terrain"):
         contours = f"{interval:g}′ contours; " if _finite(interval) else ""
-        notes.append(f"Plan: slope {SLOPE_LEGEND}; {contours}LZ boundary dashed.")
+        notes.append(f"Plan: {contours}LZ boundary dashed.")
     return notes
 
 
@@ -324,7 +327,7 @@ def _view3d(assets):
         return None
     capture = max(captures, key=lambda a: a["id"])
     heading = heading_words(capture.get("heading_deg")) if _finite(capture.get("heading_deg")) else None
-    caption = f"3D · LOOKING {heading}T" if heading else "3D"
+    caption = f"3D · HEADING {heading}T" if heading else "3D"
     # The survey by its year, which says how old its trees are, in a tag that stays short over the picture; its name only where its
     # year is not known, and then whole words of it.
     survey = _get(capture, "pose", "survey")
@@ -337,15 +340,15 @@ def _view3d(assets):
     return {"assetId": capture["id"], "caption": caption}
 
 
-def _rise_words(line):
+def _slope_words(line, rises, falls):
+    """A profile's slope through the LZ as its title says it: "UP 2.3°", "RIGHT LOW 9.5°", "LEVEL"."""
     if line["lz"] is None:
         return "MISSES THE LZ"
     if line["changeFt"] is None:
         return "NO HEIGHT AT AN EDGE OF THE LZ"
-    feet = profile.js_round(abs(line["changeFt"]))
-    if feet < profile.LEVEL_FT:
-        return "LEVEL THROUGH LZ"
-    return f"{'RISES' if line['changeFt'] > 0 else 'FALLS'} {feet}′ THROUGH LZ · {profile.to_fixed(line['averageDeg'], 1)}° AVG"
+    if profile.js_round(abs(line["changeFt"])) < profile.LEVEL_FT:
+        return "LEVEL"
+    return f"{rises if line['changeFt'] > 0 else falls} {profile.to_fixed(line['averageDeg'], 1)}°"
 
 
 def measured_heading(snapshot):
@@ -363,9 +366,10 @@ def _profiles(snapshot, heading):
         return None
     along, across = found["along"], found["across"]
     return {
-        "along": {**along, "title": f"PROFILE ALONG {heading_words(along['heading'])} · {_rise_words(along)}",
+        "along": {**along, "title": f"PROFILE {heading_words(along['heading'])} · {_slope_words(along, 'UP', 'DOWN')}",
                   "start": "APCH END", "end": "DEP END"},
-        "across": {**across, "title": f"ACROSS · {_rise_words(across)}",
+        # Across the approach as the crew sees it coming in: left to right, the ground rising to the right is the left side low.
+        "across": {**across, "title": f"INBOUND · {_slope_words(across, 'LEFT LOW', 'RIGHT LOW')}",
                    "start": heading_words((across["heading"] + 180) % 360), "end": heading_words(across["heading"])},
     }
 
@@ -375,7 +379,7 @@ def _terrain_table(snapshot, profiles):
     if not slope or not isinstance(slope.get("overall"), dict):
         return None
     heading = heading_words(slope.get("headingDeg"))
-    columns = [("noseUp", "Nose up"), ("noseDown", "Nose down"), ("cross", "Cross"), ("overall", "Any way")]
+    columns = [("noseUp", "Nose up"), ("noseDown", "Nose down"), ("cross", "Cross"), ("overall", "Max")]   # the steepest any way: a slope's maximum
 
     def cell(key, stat):
         value = _get(slope, key, stat)
@@ -397,7 +401,7 @@ def _terrain_table(snapshot, profiles):
     rise = None
     if profiles:
         parts = []
-        for key, name in (("along", "along"), ("across", "across")):
+        for key, name in (("along", "profile"), ("across", "inbound")):
             line = profiles[key]
             if line["changeFt"] is not None and line["lz"] is not None:
                 parts.append(f"{name} {'+' if line['changeFt'] > 0 else '−' if line['changeFt'] < 0 else ''}"
@@ -426,11 +430,11 @@ def _survey_profile(field):
 
 def _lane(lane, planned=None):
     """The approach as the clearance box draws it, from the touchdown point: the track's ground and the highest thing in the way every
-    10 m out; the angle it is ``planned`` at (survey/flightpath.py: 30°, steeper where the LiDAR's shallowest clear angle is, or the
-    editor's), its ``path`` from the touchdown point to where its descent begins and the ``level`` it is flown at past that: along the
-    ground's line, the survey's height above the tallest thing in the lane (flightpath's ``aboveGroundFt``), never up and down over each
-    tree (the owner, 2026-10-27); and the LiDAR's shallowest clear angle and what sets it; or why there is none. ``partial`` says how
-    much of the lane the survey has returns in, where it is not all of it: an angle over a part is not the lane's."""
+    10 m out; the angle it is ``planned`` at (survey/flightpath.py: the shallowest that passes 25 ft over what stands, or the editor's), its ``path``
+    from the touchdown point to where its descent begins and the ``level`` it is flown at past that: a smooth line about 50 ft over the
+    treetops (flightpath's ``contourFt``), loosely following them, never up and down over each rise or tree; and what sets the LiDAR's
+    angle; or why there is none. ``partial`` says how much of the lane the survey has returns in, where it is not all of it: an angle
+    over a part is not the lane's."""
     if not isinstance(lane, dict):
         return None
     bins = [b if isinstance(b, dict) else {} for b in lane.get("bins") or []]
@@ -456,7 +460,7 @@ def _lane(lane, planned=None):
         "angleDeg": None,
         "minimumDeg": None,
         "typed": False,
-        "steep": False,
+        "raised": False,
         "heightFt": None,
         "aboveGroundFt": None,
         "obstacle": None,
@@ -472,39 +476,49 @@ def _lane(lane, planned=None):
     if not isinstance(planned, dict):
         return out
     angle, least, height = planned["angleDeg"], planned["minimumDeg"], planned["heightFt"]
-    out.update({"angleDeg": angle, "minimumDeg": least, "typed": planned["typed"], "steep": planned["steep"], "heightFt": height,
-                "angle": " · ".join(t for t in (f"{label} {heading}", f"{profile.to_fixed(angle, 1)}°",
-                                               STEEP_WORDS if planned["steep"] else None) if t)})
-    above = f"{profile.js_round(height):,}′ AHO"
+    out.update({"angleDeg": angle, "minimumDeg": least, "typed": planned["typed"], "raised": planned["raised"], "heightFt": height,
+                "angle": f"{label} {heading} · {profile.to_fixed(angle, 1)}°"})
+    above = f"{profile.js_round(height):,}′ OVER TREES"
     descent = planned["descent"]
     if isinstance(descent, dict) and not _finite(descent.get("fromTargetM")):
         past = descent["pastM"]
-        out["climb"] = f"DESCEND FROM {above} PAST {profile.js_round(past):,} M"
+        out["climb"] = f"DESCEND {above} PAST {profile.js_round(past):,} M"
         if out["startFt"] is not None:
             out["path"] = [[0.0, out["startFt"]], [past, out["startFt"] + past * math.tan(math.radians(angle)) * FEET_PER_METRE]]
     elif isinstance(descent, dict):
         at = descent["fromTargetM"]
         out["descentM"] = at
-        out["climb"] = f"DESCEND FROM {above} AT {profile.js_round(at):,} M"
-        over = out["aboveGroundFt"] = planned["aboveGroundFt"]
-        out["path"] = [[0.0, out["startFt"]], [at, descent["groundFt"] + over]]
-        out["level"] = [[at, descent["groundFt"] + over]] + [[(k + 0.5) * step, ground + over]
-                                                              for k, ground in enumerate(out["groundFt"])
-                                                              if ground is not None and (k + 0.5) * step > at]
+        out["climb"] = f"DESCEND {above} AT {profile.js_round(at):,} M"
+        out["aboveGroundFt"] = planned["aboveGroundFt"]
+        out["path"] = [[0.0, out["startFt"]], [at, descent["heightFt"]]]
+        out["level"] = [[at, descent["heightFt"]]] + [[(k + 0.5) * step, h] for k, h in enumerate(planned.get("contourFt") or [])
+                                                       if h is not None and (k + 0.5) * step > at]
     clear = lane.get("clearance") if isinstance(lane.get("clearance"), dict) else {}
-    obstacle = clear.get("obstacle") if isinstance(clear.get("obstacle"), dict) else None
-    what = "NOTHING IN THE WAY"
-    if obstacle and least > 0 and _finite(obstacle.get("fromTargetM")):
-        if _finite(obstacle.get("riseFt")):
-            out["obstacle"] = {"fromTargetM": obstacle["fromTargetM"], "riseFt": obstacle["riseFt"], "kind": obstacle.get("kind")}
+
+    def named(obstacle):
         at = f"AT {profile.js_round(obstacle['fromTargetM'])} M"
         if obstacle.get("kind") == "terrain":
-            what = f"THE GROUND {at}"
-        else:
-            what = f"{profile.js_round(obstacle.get('heightFt') or 0)}′ {_kind_words(obstacle.get('kind'), obstacle.get('heightFt'))} {at}"
-    # The LiDAR's shallowest clear angle beside the plan, and what sets it; beside the editor's angle, said to be theirs.
+            return f"THE GROUND {at}"
+        return f"{profile.js_round(obstacle.get('heightFt') or 0)}′ {_kind_words(obstacle.get('kind'), obstacle.get('heightFt'))} {at}"
+
+    def usable(obstacle, angle_deg):
+        return isinstance(obstacle, dict) and _finite(angle_deg) and angle_deg > 0 and _finite(obstacle.get("fromTargetM"))
+
+    # What the planned angle passes over by ``clearByFt`` (the ground by nothing), drawn as a triangle in the box; and the LiDAR's own
+    # shallowest clear angle's, beside an angle typed or raised to the least planned.
+    passed = planned.get("obstacle")
+    if usable(passed, planned.get("clearedDeg")) and _finite(passed.get("riseFt")):
+        out["obstacle"] = {"fromTargetM": passed["fromTargetM"], "riseFt": passed["riseFt"], "kind": passed.get("kind")}
+    least_what = named(clear["obstacle"]) if usable(clear.get("obstacle"), least) else "NOTHING IN THE WAY"
     minimum = f"MIN {profile.to_fixed(least, 1)}°"
-    out["what"] = f"EDITOR'S · LIDAR {minimum}" if out["typed"] else f"{minimum}: {what}"
+    if out["typed"]:
+        out["what"] = f"EDITOR'S · LIDAR {minimum}"
+    elif out["raised"] or not usable(passed, planned.get("clearedDeg")):
+        out["what"] = f"LIDAR {minimum}: {least_what}" if out["raised"] else least_what
+    elif passed.get("kind") == "terrain" or not planned.get("clearByFt"):
+        out["what"] = f"CLEARS {named(passed)}"
+    else:
+        out["what"] = f"{profile.js_round(planned.get('clearByFt') or 0)}′ OVER {named(passed)}"
     out["words"] = " · ".join(t for t in (out["angle"], out["climb"], out["what"]) if t)
     return out
 
@@ -516,7 +530,8 @@ TREETOP_MIN_FT = 3.3
 def _along_tops(tops, profiles):
     """The treetop line of the profile along the best approach: in each step where something stands a metre or more, the ground the
     profile draws and the LiDAR's tallest height above its own ground there, the way the page draws that profile (a heading of 180 or
-    more is its line read backwards); None where the profile is not the line they were read along."""
+    more is its line read backwards); None where the profile is not the line they were read along. Nothing inside the LZ (the owner,
+    2026-12-01): the profile depicts the ground, and what stands in the LZ is the hazards' and the LiDAR box's to say."""
     if not isinstance(tops, dict) or not profiles:
         return None
     nearest = profiles["along"]["heading"]
@@ -526,7 +541,56 @@ def _along_tops(tops, profiles):
     if tops.get("heading") != base or len(above) != len(ground):
         return None
     above = list(reversed(above)) if nearest >= 180 else above
-    return [g + a if g is not None and a is not None and a >= TREETOP_MIN_FT else None for g, a in zip(ground, above)]
+    lz = profiles["along"].get("lz")
+
+    def inside(d):
+        return lz is not None and lz[0] <= d <= lz[1]
+
+    return [g + a if g is not None and a is not None and a >= TREETOP_MIN_FT and not inside(d) else None
+            for d, g, a in zip(profiles["along"]["distancesFt"], ground, above)]
+
+
+def _along_flight(profiles, tops, planned):
+    """The approach as the profile along it draws it, [[distanceFt, heightFt], …] from its approach end to the touchdown point: the
+    line it is flown along (survey/flightpath.py's ``contour``: the plan's height over the treetops, or the ground where nothing stands,
+    smoothed, never under it), then down at the planned angle from where that path meets it. The profile is drawn through the LZ's
+    middle, so the touchdown point is taken there. None without a plan or ground at the middle."""
+    if not profiles or not isinstance(planned, dict) or not _finite(planned.get("angleDeg")):
+        return None
+    line = profiles["along"]
+    distances, ground = line["distancesFt"], line["elevationsFt"]
+    tops = tops if isinstance(tops, list) and len(tops) == len(ground) else [None] * len(ground)
+    height = planned["heightFt"]
+    floor = [None if g is None else max(g, t if t is not None else g) + height for g, t in zip(ground, tops)]
+    flown = flightpath.contour([d / FEET_PER_METRE for d in distances], floor)
+    middle = None
+    for (d0, g0), (d1, g1) in zip(zip(distances, ground), zip(distances[1:], ground[1:])):
+        if d0 <= 0 <= d1 and g0 is not None and g1 is not None:
+            middle = g0 + (g1 - g0) * (0 - d0) / (d1 - d0) if d1 > d0 else g0
+            break
+    if middle is None:
+        return None
+    slope = math.tan(math.radians(planned["angleDeg"]))
+    approach = [(d, h) for d, h in zip(distances, flown) if d < 0 and h is not None]
+    if not approach:
+        return None
+
+    def glide(d):
+        return middle - d * slope
+
+    # The outermost place the path is no higher than the line flown: the descent begins there.
+    meets = next((k for k, (d, h) in enumerate(approach) if glide(d) <= h), None)
+    if meets is None:
+        return None
+    if meets == 0:
+        path = [(approach[0][0], glide(approach[0][0]))]
+    else:
+        (d0, h0), (d1, h1) = approach[meets - 1], approach[meets]
+        over0, over1 = glide(d0) - h0, glide(d1) - h1
+        at = d0 + (d1 - d0) * over0 / (over0 - over1)
+        path = approach[:meets] + [(at, glide(at))]
+    path.append((0.0, middle))
+    return [[round(d, 1), round(h, 1)] for d, h in path]
 
 
 def _clearance(rows, field, snapshot, profiles):
@@ -545,7 +609,8 @@ def _clearance(rows, field, snapshot, profiles):
            "survey": _one_line(survey.get("name")).upper() or None, "year": year, "printed": "computed", "note": None}
     if found.get("status") != "measured":
         return out
-    approach = _lane(found.get("approach"), flightpath.approach_plan(field, snapshot, None, rows))
+    planned = flightpath.approach_plan(field, snapshot, None, rows)
+    approach = _lane(found.get("approach"), planned)
     if approach and approach["typed"]:
         out["printed"] = "typed"
     if row and row["printed"] == "field":
@@ -562,7 +627,8 @@ def _clearance(rows, field, snapshot, profiles):
         "standing": standing.get("count") if isinstance(standing.get("count"), int) else 0,
         "trees": len(found.get("trees") or []),
         "alongTreetopsFt": _along_tops(found.get("profileTops"), profiles),
-        "caveat": LIDAR_CAVEAT,
+        "alongFlightFt": _along_flight(profiles, _along_tops(found.get("profileTops"), profiles), planned)
+        if out["printed"] != "field" else None,
     })
     return out
 
@@ -576,6 +642,17 @@ def _signoff_words(signoff):
     if not who:
         return None
     return "APPROVED: " + ", ".join(t for t in (who, title) if t) + (f" · {when}" if when else "")
+
+
+UNAUTHORIZED = "unauthorized"
+
+
+def landing_alert(field):
+    """The alert the page prints across its top where the editor marked the LZ unauthorized for landing (the owner, 2026-12-02: the
+    survey still prints, but a crew is told before anything else): {title, reason}; else None."""
+    if _one_line(field.get("landing")).lower() != UNAUTHORIZED:
+        return None
+    return {"title": "UNAUTHORIZED FOR LANDING", "reason": _one_line(field.get("landingReason")).upper()}
 
 
 def compile_page(source, *, book, page=None, version="", printed_on=None, opacity=55):
@@ -605,7 +682,6 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
     stale = [] if status == "published" else [f"{reason} Measure it again." for reason in measure.stale(snapshot, diagram, field)]
     clearance = _clearance(rows, field, snapshot, profiles)
     name = _one_line(source.get("name")).upper()
-    short_name = re.sub(r"^(LZ|PZ|HLZ)\s+", "", name) or name
 
     return {
         "format": PAGE_FORMAT,
@@ -614,6 +690,7 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
         "book": {"name": _one_line(book.get("name")).upper(), "unitLine": _one_line(book.get("unitLine")).upper()},
         "status": status,
         "mark": STATUS_MARKS.get(status),
+        "alert": landing_alert(field),
         "revision": f"REV {revision}" if isinstance(revision, int) and revision > 0 else None,
         "printedOn": short_date(printed_on),
         "printedLong": long_date(printed_on),
@@ -648,8 +725,7 @@ def compile_page(source, *, book, page=None, version="", printed_on=None, opacit
             "overlay": _get(snapshot, "terrain", "overlay"),
             "overlayBounds": _get(snapshot, "terrain", "bounds"),
             "opacity": max(10, min(100, int(opacity))) / 100 if _finite(opacity) else 0.55,
-            "label": short_name,
-            "sublabel": " ".join(t for t in (_one_line(source.get("hlzId")).upper(), elevation["value"] if elevation["value"] != DASH else "") if t),
+            "slopeKey": list(SLOPE_KEY) if _get(snapshot, "terrain", "overlay") else None,
         } if target else None,
         "view3d": _view3d(assets),
         "photos": _photos(assets, field),

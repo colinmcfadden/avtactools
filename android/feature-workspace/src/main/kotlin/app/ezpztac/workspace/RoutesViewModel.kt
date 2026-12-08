@@ -2,9 +2,12 @@ package app.ezpztac.workspace
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.ezpztac.data.ControlMeasures
 import app.ezpztac.data.ExportResult
 import app.ezpztac.data.HandoffFormat
 import app.ezpztac.data.LocalPoints
+import app.ezpztac.data.MoveOutcome
+import app.ezpztac.data.MoveTo
 import app.ezpztac.data.OpenPack
 import app.ezpztac.data.OpenRouteSets
 import app.ezpztac.data.PackFacts
@@ -13,6 +16,7 @@ import app.ezpztac.data.PlanningOutcome
 import app.ezpztac.data.RouteExport
 import app.ezpztac.data.RouteHandoffExport
 import app.ezpztac.data.RouteHeld
+import app.ezpztac.data.RouteMoves
 import app.ezpztac.data.RoutePlanning
 import app.ezpztac.data.RouteRepository
 import app.ezpztac.data.RouteSelection
@@ -26,6 +30,7 @@ import app.ezpztac.geo.MgrsConverter
 import app.ezpztac.geo.PlaceResult
 import app.ezpztac.geo.PlaceSearch
 import app.ezpztac.missionpacks.PackRef
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.missionpacks.PackStatus
 import app.ezpztac.model.LatLon
 import app.ezpztac.model.LocalPointMatch
@@ -40,7 +45,9 @@ import app.ezpztac.planning.PlanPatch
 import app.ezpztac.planning.PointDraft
 import app.ezpztac.planning.PointSpec
 import app.ezpztac.planning.RouteCalc
+import app.ezpztac.planning.SetLines
 import app.ezpztac.planning.SketchOps
+import app.ezpztac.planning.TerrainClearance
 import app.ezpztac.sync.ConflictResolver
 import app.ezpztac.sync.RecordKind
 import app.ezpztac.sync.SyncEngine
@@ -139,6 +146,9 @@ data class PackRoutesListUi(
 )
 
 /** `1 route`, `4 points`. */
+/** A mission opened with MSL altitudes below the ground ([TerrainClearance]): what is said of them, and the action that raises them ([RoutesViewModel.raiseMission]). */
+data class RaiseOffer(val setId: String, val words: String, val label: String)
+
 internal fun countOf(n: Int, one: String): String = if (n == 1) "1 $one" else "$n ${one}s"
 
 /** One route of the open set. */
@@ -178,7 +188,19 @@ data class OpenSetUi(
     val saveContents: List<String> = emptyList(),
     /** A Mission Pack's set: saved to the pack as it changes, with no *Save* of its own. Null for the person's own. */
     val inPack: InPackUi? = null,
+    /** A pack's set with nothing in it, in a pack that can be changed: its close takes it out of the pack ([PackRoutes.CLOSING_EMPTY]). */
+    val closesEmpty: Boolean = false,
+    /**
+     * The sets a route of this one can be moved to (*Move to another set…*): the other sets open now that take routes (in a pack, its other route sets), in their
+     * order. Empty for a mission and a read-only pack's set, which offer no move ([canMove]).
+     */
+    val moveTargets: List<MoveTargetUi> = emptyList(),
+    /** What a new set made for a moved route is offered to be called (the web's `suggestedSetName`: `ROUTES n`, n the next after the sets shown, not taken). */
+    val newSetName: String = "ROUTES 2",
 ) {
+    /** Whether its routes can be moved to another set: not a mission's (its file's), nor a read-only pack's. */
+    val canMove: Boolean get() = !isMission && locked == null
+
     /** Every point of its routes, shaping points included. */
     val pointCount: Int get() = routes.sumOf { it.pointCount }
 
@@ -311,6 +333,10 @@ class RoutesViewModel @Inject constructor(
     private val openSets: OpenRouteSets,
     /** The open Mission Pack: while one is open its route sets are the panel's, and a new one goes into it. */
     private val pack: OpenPack = OpenPack.None,
+    /** Where a saved set of control measures opens (none in tests that do not need them: such a set then opens as routes). */
+    private val measures: ControlMeasures? = null,
+    /** How a route goes to another set (none in tests that do not move one: *Move to another set…* then does nothing). */
+    private val moves: RouteMoves? = null,
 ) : ViewModel() {
     private data class Local(
         val error: String? = null, val fetching: PlanningKind? = null, val note: PlanningNote? = null, val noteFor: String? = null,
@@ -334,6 +360,11 @@ class RoutesViewModel @Inject constructor(
 
     /** What the panel tells the person in a toast once it has happened: Saved "NIGHT INFIL" to your Library. */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    private val _raiseOffers = MutableSharedFlow<RaiseOffer>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A mission opened with MSL altitudes below the ground: said in a toast whose action ([RaiseOffer.label]) raises them ([raiseMission]). */
+    val raiseOffers: SharedFlow<RaiseOffer> = _raiseOffers.asSharedFlow()
 
     /**
      * The set made to sketch a route in, and the set that was on the map before it (or null), until that sketch ends. A sketch that ends without a route (cancelled,
@@ -362,11 +393,13 @@ class RoutesViewModel @Inject constructor(
         // In a pack the person's own sets are set aside: what is open is the pack's.
         val also = if (glance != null) emptyList() else inSession.filter { it != set?.id }.mapNotNull { id -> byId[id]?.toRow(isOpen = false) }
         val detail = set?.let { detailOf(it, held) }
+        val packList = glance?.let { packListOf(it, set?.id) }
         RoutesUiState(
             sets = summaries.map { it.toRow(isOpen = it.uuid == set?.id) },
-            open = set?.let { openOf(it, held?.routeId, byId[it.id]) }?.let { open -> inPack(open, glance) },
+            open = set?.let { openOf(it, held?.routeId, byId[it.id]) }?.let { open -> inPack(open, glance, holdsNothing(set)) }
+                ?.let { open -> withMoves(open, packList?.rows ?: also, summaries.map { it.name }) },
             alsoOpen = also,
-            pack = glance?.let { packListOf(it, set?.id) },
+            pack = packList,
             openCount = also.size + (if (set != null) 1 else 0),
             page = local.page,
             // The page is the held route's: a route undone out of existence, or put down, takes its page with it.
@@ -398,6 +431,15 @@ class RoutesViewModel @Inject constructor(
                 if (set != null && PackRef.parse(set.id) != null) lastPackSet = set.id
                 if (set?.id != shown) local.update { it.copy(planFor = null) }                  // another set, or none: the page was the last one's
                 shown = set?.id
+            }
+        }
+        // A mission opened with points AMPS planned below the ground there names them, and raises them only when the person says so: the file is theirs.
+        viewModelScope.launch {
+            session.active.map { it?.id }.distinctUntilChanged().collect {
+                val set = session.active.value?.takeIf { it.mission != null } ?: return@collect
+                if (locked() != null) return@collect
+                val low = TerrainClearance.belowGroundOf(set.routes)
+                if (low.isNotEmpty()) _raiseOffers.tryEmit(RaiseOffer(set.id, TerrainClearance.openedBelowGroundWords(low), TerrainClearance.raiseLabel(low)))
             }
         }
         // The plan page is the held route's: when the route held changes (undone out of existence, put down, another held), the page is not opened again by holding it later.
@@ -441,7 +483,8 @@ class RoutesViewModel @Inject constructor(
                 opening = if (unreachable) DiagramsViewModel.PACK_UNREACHABLE else "Opening the pack…",
             )
         }
-        val items = glance.items.filter { it.kind == "route" }
+        // The pack's control measures are no route set: the card under *Control measures* is theirs (`packRouteSetFor` passes them over).
+        val items = glance.items.filter { it.kind == "route" && !SetLines.isMeasures(it.data, it.name == SetLines.MEASURES_NAME) }
         val rows = items.filter { PackRef.localId(glance.uuid, it.uuid) != openId }.map { item ->
             val routes = ((item.data as? JsonObject)?.get("routes") as? JsonArray).orEmpty()
             val points = routes.sumOf { ((it as? JsonObject)?.get("points") as? JsonArray)?.size ?: 0 }
@@ -463,7 +506,7 @@ class RoutesViewModel @Inject constructor(
      * The open set as a pack's item: its chips, where it is saved, who else is in it; no *Save* of its own. Told by its id, so one the pack's state does not list for
      * a moment is still the pack's, never a Library record.
      */
-    private fun inPack(open: OpenSetUi, glance: PackGlance?): OpenSetUi {
+    private fun inPack(open: OpenSetUi, glance: PackGlance?, empty: Boolean): OpenSetUi {
         val ref = PackRef.parse(open.uuid) ?: return open
         val ours = glance?.takeIf { it.uuid == ref.pack }
         val item = ours?.itemOf(open.uuid)
@@ -472,12 +515,31 @@ class RoutesViewModel @Inject constructor(
         return open.copy(
             chips = if (ours != null && item != null) packRouteChips(readOnly, PackFacts.original(item), PackFacts.fromLibrary(item), ours.waiting(item)) else emptyList(),
             madeUpName = false, sync = null, conflictOf = null,
+            // Its close takes a set with nothing in it out of the pack (OpenPack.closeHere), and says so; never in a read-only pack, where it is only closed.
+            closesEmpty = empty && ours != null && ours.loaded && !readOnly,
             inPack = InPackUi(
                 ours?.name ?: "the pack", (if (lock != null) ours.lockedLine else null) ?: ours?.savedLine ?: "Saved to the pack as you work.",
                 item?.let { ours.withItOpen(it.uuid) }?.let(PackFacts::alsoHere), readOnly, lock,
             ),
         )
     }
+
+    /**
+     * The open set with where its routes can be moved ([OpenSetUi.moveTargets]): the sets shown beside it ([others]) that take routes, an AMPS mission's being its
+     * file's; and the name a new set would be offered, `ROUTES n` from the number of route sets shown, this one too, the next free of every name here ([names], the
+     * Library's), as the web's `suggestedSetName` counts them.
+     */
+    private fun withMoves(open: OpenSetUi, others: List<RouteSetRow>, names: List<String>): OpenSetUi {
+        if (!open.canMove) return open
+        val taken = (names + others.map { it.name } + open.name).toSet()
+        var n = others.size + 2
+        while ("ROUTES $n" in taken) n++
+        val targets = others.filterNot { it.isMission }.map { MoveTargetUi(it.uuid, it.name, it.summary) }
+        return open.copy(moveTargets = targets, newSetName = "ROUTES $n")
+    }
+
+    // Whether [set] holds nothing: no route (one the types cannot read counts), FLOT or phase line, as the pack would have it (PackRoutes.holdsNothing).
+    private fun holdsNothing(set: RouteSet): Boolean = set.routes.isEmpty() && set.unreadable.isEmpty() && PackRoutes.holdsNothing(set.extras)
 
     // Why the open set cannot be changed now: it is a read-only pack's. Every change asks first, so none is made only to be put back by the pack.
     private fun locked(): String? = pack.lockNow()?.reasonFor(session.active.value?.id)
@@ -605,6 +667,7 @@ class RoutesViewModel @Inject constructor(
             }
             local.update { it.copy(exporting = false) }
             _exports.emit(ExportFile(link.fileName.replace(Regex("""\.msnx$""", RegexOption.IGNORE_CASE), "") + "_edited.msnx", bytes, withThreats))
+            session.active.value?.let { sayBelowGround(it.routes) }
         }
     }
 
@@ -628,6 +691,7 @@ class RoutesViewModel @Inject constructor(
                 is ExportResult.Ready -> {
                     local.update { it.copy(exporting = false, exportWarning = result.warning) }
                     _exports.emit(ExportFile(result.fileName, result.bytes, withThreats))
+                    sayBelowGround(routes)
                 }
                 is ExportResult.Refused -> local.update { it.copy(exporting = false, error = result.message) }
             }
@@ -712,6 +776,9 @@ class RoutesViewModel @Inject constructor(
         // The person's own are set aside in a pack, and come back when it is left: one opened here would be edited beside the pack's, as if it were one of them.
         if (pack.state.value != null && PackRef.parse(uuid) == null) return fail(OWN_SETS_IN_PACK)
         run("The set could not be opened.") {
+            // A saved set of control measures (no routes, and lines) opens as them, beside the route sets, as the web opens one (`handleLoadSavedRoute`).
+            val row = state.value.sets.firstOrNull { it.uuid == uuid }
+            if (row != null && row.routeCount == 0 && !row.isMission) measures?.openIfMeasures(uuid)?.let { opened -> if (!opened) fail("That set is no longer here."); return@run }
             if (session.open(uuid)) openSets.add(uuid) else local.update { it.copy(error = "That set is no longer here.") }
         }
     }
@@ -728,7 +795,7 @@ class RoutesViewModel @Inject constructor(
     fun close(uuid: String) = run("The set could not be closed.") {
         // A pack's set is closed here and stays in the pack; nothing of the person's own comes back in its place.
         packItem(uuid)?.let { item ->
-            pack.closeItem(item)
+            pack.closeHere(item)                                                                     // one with nothing in it leaves the pack
             return@run
         }
         openSets.remove(uuid)
@@ -855,6 +922,24 @@ class RoutesViewModel @Inject constructor(
         session.edit("Rename route") { set -> set.mapRoute(routeId) { it.copy(name = title) } }
     }
 
+    /**
+     * Moves [routeId] of the open set to another set, or a new one ([RouteMoves]): said in a toast once it is done (and, in a pack, that the set it left went when it
+     * held nothing else); what stands in the way is said in the panel.
+     */
+    fun moveRoute(routeId: String, to: MoveTo) {
+        locked()?.let { return fail(it) }
+        if (isMission()) return fail(RouteMoves.MISSION_ROUTES)
+        // A route being drawn is drawn into the set on the map, which a move may take away.
+        if (sketching.draft.value != null) return fail(FINISH_DRAWING_FIRST)
+        val moves = moves ?: return
+        run("The route could not be moved.") {
+            when (val outcome = moves.move(routeId, to)) {
+                is MoveOutcome.Moved -> _notices.tryEmit(outcome.words)
+                is MoveOutcome.Refused -> outcome.why?.let { why -> local.update { it.copy(error = why) } }
+            }
+        }
+    }
+
     fun deleteRoute(routeId: String) {
         locked()?.let { return fail(it) }                                                     // and it stays held
         if (isMission()) return fail(MISSION_ROUTES_ARE_THE_FILES)
@@ -867,12 +952,23 @@ class RoutesViewModel @Inject constructor(
     /** Fetches the wind at each named point of the held route and merges it into the plan. */
     fun fetchWinds() = fetch(PlanningKind.WINDS) { set, route -> planning.fetchWinds(set, route) }
 
-    /** Fetches the ground elevation at each named point of the held route, so altitudes can be read AGL and MSL. */
-    fun fetchElevations() = fetch(PlanningKind.ELEVATIONS) { set, route -> planning.fetchElevations(set, route) }
+    /**
+     * Fetches the ground elevation at each named point of the held route, so altitudes can be read AGL and MSL; then raises any MSL altitude the ground shows to be
+     * below it (TerrainClearance).
+     */
+    fun fetchElevations() = fetchGround(routeId = null, checking = null)
 
-    private fun fetch(kind: PlanningKind, ask: suspend (setId: String, routeId: String) -> PlanningOutcome) {
+    private fun fetchGround(routeId: String?, checking: String?) =
+        fetch(PlanningKind.ELEVATIONS, routeId, after = { setId, route, fetched -> afterGround(setId, route, checking, fetched) }) { set, route -> planning.fetchElevations(set, route) }
+
+    private fun fetch(
+        kind: PlanningKind,
+        routeFor: String? = null,
+        after: (setId: String, routeId: String, done: Boolean) -> Unit = { _, _, _ -> },
+        ask: suspend (setId: String, routeId: String) -> PlanningOutcome,
+    ) {
         val set = session.active.value ?: return
-        val routeId = selection.held.value?.routeId?.takeIf { set.route(it) != null } ?: return
+        val routeId = (routeFor ?: selection.held.value?.routeId)?.takeIf { set.route(it) != null } ?: return
         locked()?.let { return fail(it) }                                                     // asked of nobody: what came back would be put back
         if (local.value.fetching != null) return                                          // one at a time: the server's answers would otherwise cross
         local.update { it.copy(fetching = kind, note = null, noteFor = routeId) }
@@ -889,7 +985,58 @@ class RoutesViewModel @Inject constructor(
                 PlanningNote("That could not be fetched.", failed = true, kind)
             }
             local.update { it.copy(fetching = null, note = note) }
+            after(set.id, routeId, !note.failed)
         }
+    }
+
+    // -- MSL altitudes below the ground (TerrainClearance) -------------------------------------------------------------------
+
+    /**
+     * An altitude was set at [pointId] of [routeId] (its field left with a new value, or its reference chosen): an MSL altitude below the ground there is raised to 100 ft
+     * above it, as a step of its own, and the toast says so. With the ground there not known, the route's ground is fetched first, and every point it shows to be below
+     * the ground is raised. Nothing in a read-only pack.
+     */
+    fun settleAltitude(routeId: String, pointId: String) {
+        val set = session.active.value ?: return
+        val route = set.route(routeId) ?: return
+        if (locked() != null) return
+        if (TerrainClearance.needsGround(route, setOf(pointId))) fetchGround(routeId, checking = pointId) else raiseBelowGround(set.id, routeId, setOf(pointId))
+    }
+
+    // Ground has come for [routeId] (or not, [fetched] false): what it shows below the ground is raised, and a point the person set that still has none is said not checked.
+    private fun afterGround(setId: String, routeId: String, checking: String?, fetched: Boolean) {
+        if (fetched) raiseBelowGround(setId, routeId, null)
+        val route = session.active.value?.takeIf { it.id == setId }?.route(routeId) ?: return
+        if (checking != null && TerrainClearance.needsGround(route, setOf(checking))) _notices.tryEmit(TerrainClearance.uncheckedWords(TerrainClearance.pointName(route, checking)))
+    }
+
+    // Raises the MSL altitudes of [ids] (null: every named point) of a route of the open set [setId] that are below the ground there: one step to undo, said in a toast.
+    private fun raiseBelowGround(setId: String, routeId: String, ids: Set<String>?) {
+        val route = session.active.value?.takeIf { it.id == setId }?.route(routeId) ?: return
+        if (locked() != null) return
+        val raised = TerrainClearance.belowGround(route, ids)
+        if (raised.isEmpty()) return
+        val which = raised.mapTo(HashSet()) { it.id }
+        session.edit(if (raised.size == 1) "Raise altitude above the ground" else "Raise altitudes above the ground") { set ->
+            set.mapRoute(routeId) { TerrainClearance.raise(it, which).route }
+        }
+        _notices.tryEmit(TerrainClearance.raisedWords(raised))
+    }
+
+    /** Raises every MSL altitude below the ground in the open mission [setId] (a [RaiseOffer]'s action), as one step to undo. */
+    fun raiseMission(setId: String) {
+        val set = session.active.value?.takeIf { it.id == setId } ?: return
+        if (locked() != null) return
+        val low = TerrainClearance.belowGroundOf(set.routes)
+        if (low.isEmpty()) return
+        session.edit("Raise altitudes above the ground") { open -> open.copy(routes = open.routes.map { TerrainClearance.raise(it).route }) }
+        _notices.tryEmit(TerrainClearance.raisedWords(low))
+    }
+
+    // A file made with a point still below the ground: it goes, and the toast names the point (the person may mean to fix it in AMPS).
+    private fun sayBelowGround(routes: List<SketchRoute>) {
+        val low = TerrainClearance.belowGroundOf(routes)
+        if (low.isNotEmpty()) _notices.tryEmit(TerrainClearance.exportedBelowGroundWords(low))
     }
 
     // -- The held route's plan and points ------------------------------------------------------------------------
@@ -1131,7 +1278,8 @@ class RoutesViewModel @Inject constructor(
      */
     private fun sketchInPack(first: LatLon?) = run("The routes could not be made.") {
         val state = pack.state.value ?: return@run
-        val sets = state.items.filter { it.kind == "route" }
+        // Never the pack's control measures, which take no route (`packRouteSetFor` passes them over).
+        val sets = state.items.filter { it.kind == "route" && !SetLines.isMeasures(it.data, it.name == SetLines.MEASURES_NAME) }
         val target = sets.firstOrNull { PackRef.localId(state.uuid, it.uuid) == lastPackSet } ?: sets.firstOrNull()
         val made = if (target != null) {
             if (!pack.openItem(target.uuid)) return@run fail("That set is no longer in the pack.")
@@ -1271,6 +1419,7 @@ class RoutesViewModel @Inject constructor(
     private fun isMission() = session.active.value?.mission != null
 
     internal companion object {
+        const val FINISH_DRAWING_FIRST = "Finish or cancel the route being drawn first."
         const val MISSION_ROUTES_ARE_THE_FILES = "An AMPS mission's routes are part of its file: they can't be drawn, renamed or removed here. Make a new set to draw a route."
         const val MISSION_POINT_TYPES_ARE_THE_FILES = "What kind of point this is is fixed in the mission's file."
 

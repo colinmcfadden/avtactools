@@ -103,7 +103,9 @@ export const ReasonDialog = ({ row, onConfirm, onCancel }) => {
 const angleSubtitle = (row, plan) => {
   if (!row?.computed) return undefined;
   if (!plan || plan.typed) return `Shallowest clear: ${row.computed}`;
-  return `Planned at ${plan.angleDeg.toFixed(1)}°. Shallowest clear: ${row.computed}`;
+  const over = plan.clearByFt > 0 && !plan.raised && plan.obstacle && plan.obstacle.kind !== "terrain"
+    ? `, ${Math.round(plan.clearByFt)} ft over what stands` : "";
+  return `Planned at ${plan.angleDeg.toFixed(1)}°${over}. Shallowest clear: ${row.computed}`;
 };
 
 export const AngleDialog = ({ row, plan = null, onConfirm, onCancel }) => {
@@ -167,7 +169,7 @@ export const AngleDialog = ({ row, plan = null, onConfirm, onCancel }) => {
             setError(null);
           }}
         />
-        {hint("angle", "From the touchdown point, in place of the plan. The page prints it as yours, with where its descent begins from the survey's height above the highest obstacle.")}
+        {hint("angle", "From the touchdown point, in place of the plan. The page prints it as yours, with where its descent begins, about 50 ft over the trees.")}
       </div>
       <div className="ui-field">
         <label htmlFor={`${id}-reason`} className="ui-field__label">Reason</label>

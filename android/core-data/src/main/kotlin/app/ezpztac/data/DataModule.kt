@@ -56,6 +56,35 @@ internal object DataModule {
     @Singleton
     fun recordFeed(store: RoomSyncStore): RecordFeed = store
 
+    /** The documents' files, under `noBackupFilesDir` so none reaches a consumer cloud (docs/DOCUMENTS.md §9.2). */
+    @Provides
+    @Singleton
+    fun documentFiles(@ApplicationContext context: Context, api: ApiClient): DocumentFiles =
+        DocumentFiles(java.io.File(context.noBackupFilesDir, "documents"), ApiDocumentFileSource(api))
+
+    @Provides
+    fun documentFilesCleaner(files: DocumentFiles): DocumentFilesCleaner = files
+
+    @Provides
+    fun documentPruner(documents: DocumentRepository): DocumentPruner = documents
+
+    @Provides
+    fun documentUploads(documents: DocumentRepository): DocumentUploads = documents
+
+    @Provides
+    @Singleton
+    fun documents(api: ApiClient, repository: SyncRepository, feed: RecordFeed, scheduler: SyncScheduler, files: DocumentFiles): DocumentRepository =
+        DocumentRepository(ApiDocumentApi(api), repository, feed, scheduler, files)
+
+    /** The document being read, one at a time over the frame, whichever screen opened it. */
+    @Provides
+    @Singleton
+    fun documentViewing(documents: DocumentRepository, pack: OpenPack, files: DocumentFiles): DocumentViewing = DocumentViewing(documents, pack, files)
+
+    @Provides
+    @Singleton
+    fun packDocuments(api: ApiClient, engine: PackEngine, scheduler: SyncScheduler): PackDocuments = ApiPackDocuments(api, engine, scheduler)
+
     @Provides
     @Singleton
     fun accountScope(database: EzpzDatabase): AccountScope = RoomAccountScope(database)
@@ -78,6 +107,23 @@ internal object DataModule {
     @Singleton
     fun routeSession(repository: RouteRepository, routeItems: PackItemStore<RouteSet>): RouteSession =
         RouteSession(repository, CoroutineScope(SupervisorJob() + Dispatchers.Default), packs = routeItems)
+
+    /**
+     * The open set of control measures (FLOTs and phase lines, which belong to no route set: the web's `MEASURES` sets), beside the route session's set. It has a
+     * pack store of its own, since a store's baselines are for the documents of one session.
+     */
+    @Provides
+    @Singleton
+    fun routeLegs(diagrams: DiagramSession, routes: RouteSession): RouteLegs = RouteLegs.of(diagrams, routes)
+
+    @Provides
+    @Singleton
+    fun measuresSession(repository: RouteRepository, engine: PackEngine, store: PackStore): MeasuresSession =
+        MeasuresSession(
+            repository,
+            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            items = PackItemStore(engine, RoutePackKind, store, { it.id }, Dispatchers.Main.immediate),
+        )
 
     /**
      * Where the diagram session reads and writes a mission pack's LZ/PZs: a save is sent to the pack as operations, never to the library. Its
@@ -109,8 +155,8 @@ internal object DataModule {
     /** A threat's mask is asked for by a press and answered later, and is held in memory with the threats: it is not tied to a screen. */
     @Provides
     @Singleton
-    fun threatMasks(api: ThreatMaskApi, store: ThreatStore): ThreatMasks =
-        ThreatMasks(api, store, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun threatMasks(api: ThreatMaskApi, store: ThreatStore, display: ThreatDisplay): ThreatMasks =
+        ThreatMasks(api, store, CoroutineScope(SupervisorJob() + Dispatchers.Default), display)
 
     /** Every mission pack held on the device, with the edits to them not yet taken or kept (docs/MISSION_PACKS.md). */
     @Provides
@@ -142,8 +188,32 @@ internal object DataModule {
      */
     @Provides
     @Singleton
-    fun libraryCopier(repository: SyncRepository, diagrams: DiagramSession, routes: RouteSession, threats: ThreatStore, upload: LibraryUpload, api: ApiClient): LibraryCopier =
-        LibraryToPack(repository, SessionWrites(diagrams, routes, threats), upload, copyCall(api))
+    fun libraryCopier(
+        repository: SyncRepository,
+        diagrams: DiagramSession,
+        routes: RouteSession,
+        threats: ThreatStore,
+        measures: MeasuresSession,
+        upload: LibraryUpload,
+        api: ApiClient,
+    ): LibraryCopier = LibraryToPack(repository, SessionWrites(diagrams, routes, threats, measures), upload, copyCall(api))
+
+    /**
+     * A Library route set's routes added into one of a pack's route sets ([RoutesIntoPack]): the open document written first, the open pack's editors' last
+     * change before it, another pack sent the operations straight, as the account asked for.
+     */
+    @Provides
+    @Singleton
+    fun routesInto(
+        repository: SyncRepository,
+        diagrams: DiagramSession,
+        routes: RouteSession,
+        threats: ThreatStore,
+        measures: MeasuresSession,
+        engine: PackEngine,
+        packApi: PackApi,
+        workspace: PackWorkspace,
+    ): RoutesInto = RoutesIntoPack(repository, SessionWrites(diagrams, routes, threats, measures), engine, packApi, flushOpen = workspace::flushOpen)
 
     /**
      * The brief being set up (docs/MISSION_BRIEF.md §3) outlives the setup: a change still waiting is written once the person has been still, and a pack's edit is sent,

@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import app.ezpztac.data.HandoffFormat
+import app.ezpztac.data.MeasureKind
+import app.ezpztac.data.PackFacts
 import app.ezpztac.designsystem.Banner
 import app.ezpztac.designsystem.BannerKind
 import app.ezpztac.designsystem.EzpzIcons
@@ -59,6 +61,7 @@ import app.ezpztac.designsystem.PillStyle
 import app.ezpztac.designsystem.SectionLabel
 import app.ezpztac.designsystem.TextAction
 import app.ezpztac.designsystem.Tokens
+import app.ezpztac.missionpacks.PackRoutes
 
 // -- The sets open now -----------------------------------------------------------------------------------------------------------
 
@@ -67,7 +70,14 @@ import app.ezpztac.designsystem.Tokens
  * Library. A conflict waiting for a choice is said at the top, because it is easy to miss on the list of everything.
  */
 @Composable
-fun RoutesHomeContent(state: RoutesUiState, actions: RoutesActions, modifier: Modifier = Modifier, threatCount: Int = 0) {
+fun RoutesHomeContent(
+    state: RoutesUiState,
+    actions: RoutesActions,
+    modifier: Modifier = Modifier,
+    threatCount: Int = 0,
+    /** The *Control measures* cards ([MeasuresSectionHost]), below the route sets as the web lists them. */
+    measures: @Composable () -> Unit = {},
+) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp)) {
         state.error?.takeIf { state.drawing == null }?.let { Banner(it, BannerKind.Error, actionLabel = "Dismiss", onAction = actions.dismissError) }
         // A conflict is the Library's: in a pack it would read as if one of the pack's sets had one.
@@ -118,6 +128,7 @@ fun RoutesHomeContent(state: RoutesUiState, actions: RoutesActions, modifier: Mo
                 )
             }
         }
+        measures()
         // In a read-only pack, why nothing here can be changed (the web's hint).
         pack?.hint?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Tokens.Spacing.sm.dp))
@@ -218,8 +229,11 @@ private fun ActiveSetCard(open: OpenSetUi, drawing: RouteDrawingUi?, exporting: 
             if (open.routes.isEmpty() && drawing == null) {
                 Note(if (open.locked != null) "No routes in this set." else "No routes in this set yet. Sketch a route to start one.", bottom = true)
             }
-            // A read-only pack's routes are as fixed as an imported mission's: shared, exported and hidden by each person, never renamed or deleted.
-            open.routes.forEach { RouteRow(it, actions, fixed = open.isMission || open.locked != null, exporting = exporting, withThreats = includeThreats && threatCount > 0) }
+            // A read-only pack's routes are as fixed as an imported mission's: shared, exported and hidden by each person, never renamed, moved or deleted.
+            val move = if (open.canMove && actions.moveRoute != null) MoveOffer(open.name, open.moveTargets, open.newSetName) else null
+            open.routes.forEach {
+                RouteRow(it, actions, fixed = open.isMission || open.locked != null, exporting = exporting, withThreats = includeThreats && threatCount > 0, move = move)
+            }
         }
     }
 }
@@ -274,9 +288,20 @@ private fun SetMoreMenu(open: OpenSetUi, actions: RoutesActions, onDelete: () ->
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(if (open.inPack != null) "Close here" else "Close")
+                        // A pack's set with nothing in it leaves the pack when it is closed (OpenPack.closeHere), and says so.
                         Text(
-                            if (open.inPack != null) "It stays in the pack" else "Takes these routes out of this session",
+                            when {
+                                open.inPack == null -> "Close"
+                                open.closesEmpty -> PackRoutes.CLOSING_EMPTY
+                                else -> "Close here"
+                            },
+                        )
+                        Text(
+                            when {
+                                open.inPack == null -> "Takes these routes out of this session"
+                                open.closesEmpty -> PackFacts.EMPTY_SET_LEAVES
+                                else -> "It stays in the pack"
+                            },
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -358,14 +383,16 @@ private fun SetDeleteConfirm(name: String, onDelete: () -> Unit, onKeep: () -> U
  * the buttons are their own targets. A route of an imported mission is part of its file: it is not renamed or removed here.
  */
 @Composable
-private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, exporting: Boolean, withThreats: Boolean) {
+private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, exporting: Boolean, withThreats: Boolean, move: MoveOffer? = null) {
     var rename by rememberSaveable(route.id) { mutableStateOf<String?>(null) }
     var confirmDelete by rememberSaveable(route.id) { mutableStateOf(false) }
+    var moving by rememberSaveable(route.id) { mutableStateOf(false) }
     // Let go of, not only hidden, when its pack turns read-only: it does not come back by itself on a reopen.
     LaunchedEffect(fixed) {
         if (fixed) {
             rename = null
             confirmDelete = false
+            moving = false
         }
     }
     val dim = if (route.visible) Modifier else Modifier.alpha(0.6f)
@@ -392,6 +419,7 @@ private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, 
             RouteMoreMenu(
                 route.name, fixed, exporting,
                 onRename = { rename = route.name }, onExport = { actions.exportRoute(route.id, withThreats) }, onDelete = { confirmDelete = true },
+                onMove = if (move != null) ({ moving = true }) else null,
             )
             Icon(painterResource(EzpzIcons.chevronRight), contentDescription = null, modifier = Modifier.padding(horizontal = 12.dp))
         }
@@ -407,6 +435,10 @@ private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, 
                     TextAction("Cancel", onClick = { rename = null })
                 }
             }
+        }
+        val moveRoute = actions.moveRoute
+        if (moving && move != null && moveRoute != null) {
+            MoveRouteDialog(route.name, move, onMove = { moving = false; moveRoute(route.id, it) }, onCancel = { moving = false })
         }
         if (confirmDelete && !fixed) {
             Column(Modifier.padding(end = Tokens.Spacing.sm.dp, bottom = Tokens.Spacing.sm.dp), verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.xs.dp)) {
@@ -462,7 +494,10 @@ private fun MenuText(title: String, detail: String) {
     }
 }
 
-/** A route's other actions: rename and delete (not a mission's, whose routes are its file's), and an AMPS file of this route alone. */
+/**
+ * A route's other actions: rename, *Move to another set…* (where [onMove] is given) and delete (not a mission's, whose routes are its file's, nor a read-only pack's),
+ * and an AMPS file of this route alone.
+ */
 @Composable
 internal fun RouteMoreMenu(
     name: String,
@@ -471,6 +506,7 @@ internal fun RouteMoreMenu(
     onRename: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
+    onMove: (() -> Unit)? = null,
     extra: @Composable (close: () -> Unit) -> Unit = {},
     icon: @Composable (onClick: () -> Unit) -> Unit = { RowIcon(EzpzIcons.moreVert, "More actions for $name", onClick = it) },
 ) {
@@ -481,6 +517,12 @@ internal fun RouteMoreMenu(
             extra { expanded = false }
             if (!fixed) {
                 DropdownMenuItem(text = { Text("Rename") }, onClick = { expanded = false; onRename() }, leadingIcon = { Icon(painterResource(EzpzIcons.edit), contentDescription = null) })
+            }
+            if (!fixed && onMove != null) {
+                DropdownMenuItem(
+                    text = { Text("Move to another set…") }, onClick = { expanded = false; onMove() },
+                    leadingIcon = { Icon(painterResource(EzpzIcons.layers), contentDescription = null) },
+                )
             }
             DropdownMenuItem(
                 text = { Text("Export this route as .msnx") }, onClick = { expanded = false; onExport() }, enabled = !exporting,
@@ -501,11 +543,33 @@ internal fun RouteMoreMenu(
  * not into the pack.
  */
 @Composable
-fun RoutesFooter(state: RoutesUiState, actions: RoutesActions, modifier: Modifier = Modifier) {
+fun RoutesFooter(state: RoutesUiState, actions: RoutesActions, modifier: Modifier = Modifier, lines: LineButtons? = null) {
     // Nothing is drawn into a read-only pack (the web hides its foot); a sketch still under way keeps its Cancel.
     if (state.pack?.readOnly == true && state.drawing == null) return
+    var lineRefused by rememberSaveable { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // The FLOT and the phase line beside the route, as the web's Routes card has them (the three lines drawn across the map are together there).
+        if (lines != null && state.drawing == null) {
+            lineRefused?.let {
+                Text(
+                    it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(start = Tokens.Spacing.lg.dp, top = Tokens.Spacing.sm.dp, end = Tokens.Spacing.lg.dp),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(start = Tokens.Spacing.lg.dp, top = 7.dp, end = Tokens.Spacing.lg.dp),
+                horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp),
+            ) {
+                LINE_BUTTONS.forEach { (kind, idle, drawingIt) ->
+                    val on = lines.drawing == kind
+                    PillButton(
+                        if (on) drawingIt else idle, onClick = { lineRefused = lines.toggle(kind) }, icon = if (on) EzpzIcons.check else EzpzIcons.draw,
+                        style = if (on) PillStyle.Filled else PillStyle.Outlined, modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(start = Tokens.Spacing.lg.dp, top = 7.dp, end = Tokens.Spacing.lg.dp, bottom = Tokens.Spacing.sm.dp),
             horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm.dp),
@@ -526,6 +590,15 @@ fun RoutesFooter(state: RoutesUiState, actions: RoutesActions, modifier: Modifie
         }
     }
 }
+
+/** The foot's FLOT and phase line ([RoutesFooter]): which of them is being drawn, and the button pressed (null once it is done, else why not, in words). */
+class LineButtons(val drawing: MeasureKind?, val toggle: (MeasureKind) -> String?)
+
+// Each line's button: its word, and what it says while that line is drawn (pressed again it finishes it, or puts it away while it has fewer than two points).
+private val LINE_BUTTONS = listOf(
+    Triple(MeasureKind.FLOT, "FLOT", "Finish FLOT"),
+    Triple(MeasureKind.PHASE_LINE, "Phase line", "Finish PL"),
+)
 
 /** A set's line in a screen reader's words, used by the headers: `2 route sets in this session`. */
 internal fun sessionLine(openCount: Int): String = when (openCount) {

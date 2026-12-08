@@ -82,6 +82,12 @@ def sync_table_columns(db, model):
     return added
 
 
+def ensure_index(db, model, columns, name):
+    """Create a plain index on an existing table if it is not there (as ``ensure_unique_index`` does a unique one). True if it
+    is. Give it the name ``create_all`` gives the model's own (``ix_<table>_<column>``), so a fresh database's counts as there."""
+    return _ensure(db, model, columns, name, unique=False)
+
+
 def ensure_unique_index(db, model, columns, name):
     """Create a unique index on an existing table if it is not there. True if it is.
 
@@ -90,10 +96,14 @@ def ensure_unique_index(db, model, columns, name):
     run on every boot, and a failure (say, duplicate rows that would violate it)
     is reported rather than allowed to stop the app starting.
     """
+    return _ensure(db, model, columns, name, unique=True)
+
+
+def _ensure(db, model, columns, name, unique):
     table = model.__tablename__
     try:
         db.session.execute(text(
-            f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {table} ({', '.join(columns)})"
+            f"CREATE {'UNIQUE ' if unique else ''}INDEX IF NOT EXISTS {name} ON {table} ({', '.join(columns)})"
         ))
         db.session.commit()
         return True

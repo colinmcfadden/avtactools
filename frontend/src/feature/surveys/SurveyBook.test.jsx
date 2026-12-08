@@ -183,7 +183,7 @@ describe("the survey book", () => {
 describe("the survey editor", () => {
   it("shows the field survey in the book's sections, and what EZ/PZ measured", async () => {
     await openDonovan(fakeClient());
-    for (const section of ["Location", "Approach and capacity", "Ground", "Hazards and notes", "Survey profile", "Surveyed"]) {
+    for (const section of ["Landing", "Location", "Approach and capacity", "Ground", "Hazards and notes", "Survey profile", "Surveyed"]) {
       expect(screen.getByRole("group", { name: section })).toBeInTheDocument();
     }
     expect(screen.getByLabelText("Grid")).toHaveValue("16S GD 6341 3199");
@@ -208,6 +208,23 @@ describe("the survey editor", () => {
     });
     expect(client.saveSurvey).toHaveBeenCalledWith("s-1", 4, expect.objectContaining({ field: expect.objectContaining({ surface: "Grass, short" }) }));
     expect(screen.getByText("Saved · revision 5")).toBeInTheDocument();
+  });
+
+  it("marks the LZ unauthorized for landing, with why, and saves it with the survey", async () => {
+    const client = fakeClient();
+    await openDonovan(client);
+    const box = screen.getByRole("checkbox", { name: "Unauthorized for landing" });
+    expect(box).not.toBeChecked();
+    expect(screen.queryByLabelText("Why")).toBeNull();                              // asked only once it is marked
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(screen.getByText("Unauthorized for landing", { selector: ".ui-chip" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Why"), { target: { value: "Landowner withdrew permission" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(client.saveSurvey).toHaveBeenCalledWith("s-1", 4, expect.objectContaining({
+      field: expect.objectContaining({ landing: "unauthorized", landingReason: "Landowner withdrew permission" }) }));
   });
 
   it("asks before leaving changes unsaved, and Don't save leaves them", async () => {
@@ -287,28 +304,25 @@ describe("the survey editor", () => {
     expect(within(elevation).queryByRole("button", { name: /angle/ })).toBeNull();          // only the approach's angle is typed
   });
 
-  it("shows the approach as the page plans it, not the exit, and says to save a height typed before it plans from it", async () => {
+  it("shows the approach as the page plans it, not the exit", async () => {
     const lane = (headingDeg) => ({ headingDeg, start: { groundFt: 2061 }, bins: [], covered: 100,
       clearance: { angleDeg: 8.5, obstacle: { heightFt: 98.4, riseFt: 98.4, kind: "vegetation", fromTargetM: 200, offsetM: 0 } } });
     const obstacles = { status: "measured", words: null, survey: { name: "GA_Statewide_B3_2018", year: 2018 }, approach: lane(360),
       exit: lane(180), inside: null, around: null, standing: { overM: 2, count: 0 }, trees: [], heightMap: null };
-    const plan = (heightFt) => ({ angleDeg: 30, minimumDeg: 8.5, typed: false, steep: false, heightFt, tallestFt: null,
+    const plan = (heightFt) => ({ angleDeg: 8.5, minimumDeg: 8.5, typed: false, raised: false, heightFt, tallestFt: null,
       aboveGroundFt: heightFt, descent: { fromTargetM: 52.8, groundFt: 2061 } });
     const approach = { key: "approach", label: "Approach angle", field: "8.7° (100 ft at 200 m)", computed: "8.5° (LiDAR: 98 ft tree 200 m out)",
       apart: "0.2° apart", disagrees: false, open: false, override: null, overrideStands: false, printed: "computed" };
     const measured = survey({ snapshot: { ...survey().snapshot, obstacles }, comparisons: [...COMPARISONS, approach],
-      approach_plan: plan(100) });
+      approach_plan: plan(50) });
     await openDonovan(fakeClient({ getSurvey: vi.fn(async () => measured) }));
     const panel = screen.getByRole("group", { name: "Standing on and round the LZ · LiDAR GA_Statewide_B3_2018" });
-    expect(within(panel).getByRole("row", { name: /Approach 360°/ })).toHaveTextContent("30.0°From 100 ft AHO: 53 m out");
+    expect(within(panel).getByRole("row", { name: /Approach 360°/ })).toHaveTextContent("8.5°50 ft over the trees: 53 m out, 50 ft above the ground");
     expect(within(panel).queryByRole("row", { name: /Exit/ })).toBeNull();                 // measured by an earlier EZ/PZ, not shown
-    expect(within(panel).queryByText(/Save to plan/)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Obstacle height (ft)"), { target: { value: "140" } });
-    expect(within(panel).getByText("Save to plan the approach from the height you have typed.")).toBeInTheDocument();
     const row = screen.getByRole("rowheader", { name: "Approach angle" }).closest("tr");
     fireEvent.click(within(row).getByRole("button", { name: "Type the angle…" }));
     expect(screen.getByRole("dialog", { name: "Type the approach's angle" }))
-      .toHaveTextContent("Planned at 30.0°. Shallowest clear: 8.5° (LiDAR: 98 ft tree 200 m out)");
+      .toHaveTextContent("Planned at 8.5°. Shallowest clear: 8.5° (LiDAR: 98 ft tree 200 m out)");
   });
 
   it("offers no survey's value to print where the survey has none, though the row is open again", async () => {

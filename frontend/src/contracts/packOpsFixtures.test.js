@@ -322,6 +322,64 @@ const THREAT_SET_CASES = [
   ["a set of threats cannot be replaced by a list", threatSets, { type: "item.replace", item: "ts-1", data: [] }],
 ];
 
+// The document kind (docs/DOCUMENTS.md §7) too. A document's content is a description of files the server keeps, never edited by
+// operations: the server makes one (item.create) and gives it a new version (item.replace) in events every client applies, and a
+// client renames and removes one. A client's edit of a document's data is refused by the server's route, not by these rules.
+const DOCUMENT = {
+  kind: "document",
+  name: "OPORD 24-03",
+  deleted: false,
+  data: {
+    version: 1,
+    pdf: { sha256: "a".repeat(64), bytes: 913442, pages: 14 },
+    text: { sha256: "b".repeat(64), chars: 48210 },
+    source: { type: "docx", name: "OPORD 24-03.docx", bytes: 482113 },
+    added_at: "2026-11-22T15:04:05Z",
+  },
+};
+const documents = { "doc-1": DOCUMENT };
+
+const DOCUMENT_CASES = [
+  ["a document is added (by the server's event)", {}, { type: "item.create", item: "doc-2", kind: "document", name: "ANNEX C", data: DOCUMENT.data }],
+  ["a document with no text (a scan) is added", {}, { type: "item.create", item: "doc-2", kind: "document", name: "SCAN", data: { ...DOCUMENT.data, text: null } }],
+  ["a document whose content is a list is malformed", {}, { type: "item.create", item: "doc-2", kind: "document", name: "X", data: [] }],
+  ["a document with no content is malformed", {}, { type: "item.create", item: "doc-2", kind: "document", name: "X" }],
+  ["a document with an id the pack has is skipped", documents, { type: "item.create", item: "doc-1", kind: "document", name: "AGAIN", data: DOCUMENT.data }],
+  ["a document is renamed", documents, { type: "item.rename", item: "doc-1", name: "OPORD 24-03 CHANGE 1" }],
+  ["a document someone removed cannot be renamed", documents, { type: "item.rename", item: "doc-9", name: "X" }],
+  ["a document is removed", documents, { type: "item.delete", item: "doc-1" }],
+  ["a document is given a new version", documents, { type: "item.replace", item: "doc-1", data: { ...DOCUMENT.data, pdf: { sha256: "c".repeat(64), bytes: 1002113, pages: 15 } } }],
+  ["a document cannot be replaced by a list", documents, { type: "item.replace", item: "doc-1", data: [] }],
+];
+
+// The maplayer kind (docs/MAP_LAYERS.md §6.5): an imported map layer, an object naming the one MBTiles file the server made from the
+// upload and keeps. As a document, the server makes one (item.create) and puts a copy's original over it (item.replace) in its own
+// events, and a client renames and removes one; a client's edit of its data is refused by the server's route, not by these rules.
+const MAP_LAYER = {
+  kind: "maplayer",
+  name: "ELLIJAY 1-50K",
+  deleted: false,
+  data: {
+    version: 1,
+    tiles: { sha256: "d".repeat(64), bytes: 18342912, format: "jpg", minzoom: 8, maxzoom: 15, bounds: [-84.47, 34.62, -84.25, 34.81], count: 3120 },
+    source: { type: "geotiff", name: "Ellijay 1-50k.tif", bytes: 61210333 },
+    added_at: "2026-12-06T15:04:05Z",
+  },
+};
+const mapLayers = { "layer-1": MAP_LAYER };
+
+const MAP_LAYER_CASES = [
+  ["a map layer is added (by the server's event)", {}, { type: "item.create", item: "layer-2", kind: "maplayer", name: "SECTIONAL", data: MAP_LAYER.data }],
+  ["a map layer whose content is a list is malformed", {}, { type: "item.create", item: "layer-2", kind: "maplayer", name: "X", data: [] }],
+  ["a map layer with no content is malformed", {}, { type: "item.create", item: "layer-2", kind: "maplayer", name: "X" }],
+  ["a map layer with an id the pack has is skipped", mapLayers, { type: "item.create", item: "layer-1", kind: "maplayer", name: "AGAIN", data: MAP_LAYER.data }],
+  ["a map layer is renamed", mapLayers, { type: "item.rename", item: "layer-1", name: "ELLIJAY 1-50K (2024)" }],
+  ["a map layer someone removed cannot be renamed", mapLayers, { type: "item.rename", item: "layer-9", name: "X" }],
+  ["a map layer is removed", mapLayers, { type: "item.delete", item: "layer-1" }],
+  ["a map layer is replaced from its original", mapLayers, { type: "item.replace", item: "layer-1", data: { ...MAP_LAYER.data, tiles: { ...MAP_LAYER.data.tiles, sha256: "e".repeat(64) } } }],
+  ["a map layer cannot be replaced by a list", mapLayers, { type: "item.replace", item: "layer-1", data: [] }],
+];
+
 const fixtureOf = (cases) => cases.map(([name, items, op]) => {
   const result = applyPackOp(items, op);
   return { name, items, op, status: result.status, reason: result.reason, expected: result.items };
@@ -343,6 +401,24 @@ const briefFixture = () => ({
   cases: fixtureOf(BRIEF_CASES),
 });
 
+const documentFixture = () => ({
+  description: "packs/ops.json's cases for the document item kind (docs/DOCUMENTS.md §7), in the same shape. A document holds an "
+    + "object naming the files the server keeps, {version, pdf, text, source, added_at}; the server makes one and gives it a new "
+    + "version in its own events, and a client renames and removes one. Apart so a client that has not ported the kind yet is still "
+    + "held to every case of ops.json; the server is held to all of them.",
+  generatedBy: GENERATED_BY,
+  cases: fixtureOf(DOCUMENT_CASES),
+});
+
+const mapLayerFixture = () => ({
+  description: "packs/ops.json's cases for the maplayer item kind (docs/MAP_LAYERS.md §6.5), in the same shape. A map layer holds "
+    + "an object naming the MBTiles file the server keeps, {version, tiles, source, added_at}; the server makes one from an upload "
+    + "and puts a copy's original over it in its own events, and a client renames and removes one. Apart so a client that has not "
+    + "ported the kind yet is still held to every case of ops.json; the server is held to all of them.",
+  generatedBy: GENERATED_BY,
+  cases: fixtureOf(MAP_LAYER_CASES),
+});
+
 const threatSetFixture = () => ({
   description: "packs/ops.json's cases for the threatset item kind, in the same shape. A set of threats holds an object, "
     + "{version, threats: [...]}, each threat addressed by its id. Apart so a client that has not ported the kind yet is still "
@@ -355,11 +431,15 @@ describe("mission pack operations fixture", () => {
   it("packs/ops.json", () => settle("packs/ops.json", opsFixture()));
   it("packs/ops-brief.json", () => settle("packs/ops-brief.json", briefFixture()));
   it("packs/ops-threatset.json", () => settle("packs/ops-threatset.json", threatSetFixture()));
+  it("packs/ops-document.json", () => settle("packs/ops-document.json", documentFixture()));
+  it("packs/ops-maplayer.json", () => settle("packs/ops-maplayer.json", mapLayerFixture()));
 
   it("keeps the brief kind out of ops.json and in ops-brief.json", () => {
     const kinds = (fixture) => new Set(fixture.cases.flatMap((c) => [c.op && c.op.kind, ...Object.values(c.items).map((i) => i.kind)]));
     expect(kinds(opsFixture()).has("brief")).toBe(false);
     expect(kinds(opsFixture()).has("threatset")).toBe(false);
+    expect(kinds(opsFixture()).has("document")).toBe(false);
+    expect(kinds(opsFixture()).has("maplayer")).toBe(false);
     const { cases } = briefFixture();
     expect(cases.filter((c) => c.status === "applied").length).toBeGreaterThanOrEqual(7);
     expect(cases.find((c) => c.name === "a brief whose content is a list is malformed").reason).toBe("bad_data");
@@ -392,7 +472,8 @@ describe("mission pack operations fixture", () => {
   });
 
   it("validates exactly what it refuses as malformed", () => {
-    [...opsFixture().cases, ...briefFixture().cases, ...threatSetFixture().cases].forEach((c) => {
+    [...opsFixture().cases, ...briefFixture().cases, ...threatSetFixture().cases, ...documentFixture().cases,
+      ...mapLayerFixture().cases].forEach((c) => {
       expect(validatePackOp(c.op)).toBe(c.status === "invalid" ? c.reason : null);
     });
   });

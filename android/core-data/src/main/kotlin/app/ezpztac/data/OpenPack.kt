@@ -2,6 +2,7 @@ package app.ezpztac.data
 
 import app.ezpztac.missionpacks.PackItemView
 import app.ezpztac.missionpacks.PackRef
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.missionpacks.PackSession
 import app.ezpztac.missionpacks.PackState
 import app.ezpztac.missionpacks.PackStatus
@@ -44,11 +45,29 @@ interface OpenPack {
     /** A new, empty route set in the open pack, opened; its local id, or null when it was not made. */
     suspend fun createRouteSet(name: String? = null): String?
 
+    /**
+     * A new, empty route set in the open pack called [name], left closed: what a route moved into a set made for it goes into ([RouteMoves]), while the set it
+     * leaves stays open. Its local id, or null when it was not made (the person is told why).
+     */
+    suspend fun makeRouteSet(name: String): String? = null
+
+    /** The open pack's control measures (its FLOTs and phase lines), opened, made first when it has none; their local id, or null when they were not. */
+    suspend fun openMeasures(): String? = null
+
     /** Opens [itemUuid] of the open pack in its editor; false when it has none, or is not in the pack. */
     suspend fun openItem(itemUuid: String): Boolean
 
     /** Closes [itemUuid] in its editor; it stays in the pack. */
     suspend fun closeItem(itemUuid: String)
+
+    /**
+     * *Close here* (the web's `closeItem`): [itemUuid] closed in its editor, as [closeItem], but for a route set with nothing in it, which leaves the pack for
+     * everyone ([PackRoutes.CLOSING_EMPTY], the owner's call of 2026-12-06), unless the pack is read-only. Whether it left the pack.
+     */
+    suspend fun closeHere(itemUuid: String): Boolean {
+        closeItem(itemUuid)
+        return false
+    }
 
     /** Takes [itemUuid] out of the pack, for everyone in it; null once it is on its way, else why not (`read_only`, `loading`, …). */
     suspend fun removeItem(itemUuid: String): String?
@@ -279,6 +298,12 @@ object PackFacts {
 
     /** The pack has been finished by its owner: read-only for everyone until it is reopened. */
     fun finished(state: PackState): Boolean = state.session?.let { text(it.pack["status"]) } == "finished"
+
+    /**
+     * The line under [PackRoutes.CLOSING_EMPTY] on a pack's route set with nothing in it, which its close takes out of the pack for everyone. Android's own
+     * words: the web's menus keep *It stays in the pack* under it, which is not so.
+     */
+    const val EMPTY_SET_LEAVES = "Nothing is in it, so it leaves the pack for everyone"
 
     /** Said when something new is asked for in a read-only pack (the web's words). */
     const val NOTHING_NEW = "This pack is read-only, so nothing new can be added to it."

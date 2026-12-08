@@ -5,6 +5,37 @@ rules that bit once, what cannot be verified without a device); this file is the
 Read both, then `docs/NATIVE_APPS_PLAN.md` for the plan and its phases. Refresh this file in the same commit as any change
 that moves the "where things stand" or "next" sections.
 
+**Route sets in a pack, and a route moved to another set (2026-12-07, PR 215 merged, then `feat/android-move-routes`).** The owner's call of 2026-12-06 on the web
+(PR 212) is on Android: a Library route set copied into a pack asks which of the pack's sets it goes into, an empty set's close takes it out of the pack, and a route's menu
+in the Routes panel has *Move to another set…* (another set open now, or a new one), which takes a pack's set that then holds nothing out of the pack (AGENTS.md §17, *Route
+sets in a pack*, *Moving a route to another set*). A move cannot be undone on Android (§15). Every test and lint pass; none of it has run on a device. **To try first on a
+device:** two routes in one pack set, one moved to another set on one device and seen on another and on the web; the last one moved, and the emptied set gone from both.
+
+**Leg doghouses, and a route's leg standing in for an LZ/PZ's doghouse (2026-11-26, on `feat/lz-doghouses-follow-routes`).** The owner's decision, for every platform
+(web first, then Android; iOS in `docs/IOS_PLAN.md` §1.4): a leg of a route shown that flies into an LZ/PZ (its named point there within 500 m of the target) stands in for
+the LZ/PZ's landing doghouse, and one flying out for its takeoff doghouse: the LZ/PZ's own is not drawn, and the slope tile, its profile, the LZ card and the brief go by
+the leg's true course, the tile saying whose. Android also draws the web's doghouse on each route leg now, with *Route doghouses* in the Layers menu (AGENTS.md §17, *Leg
+doghouses on Android*). Every test and lint pass; none of it has run on a device. **To try first on a device:** a route sketched into an analysed LZ/PZ (its landing
+doghouse gives way, the slope tile names the route), the route hidden and shown again, the leg doghouses at a few zooms and with the map turned, and *Route doghouses*
+switched off and on across a restart.
+
+**Documents (2026-11-25, `docs/DOCUMENTS.md`, D3, on `feat/documents-android`, on top of D1's server and D2's web).** The Library's *Documents* tab, the Pack panel's *Documents* group, Import's *Document* and a PDF or Office file shared to the app (through the one import review), and the viewer: a page over the frame on the platform's `PdfRenderer`, with *Find* over the server's page text, *Share PDF*, *Save to device* and *Keep on this device* (AGENTS.md §17, *Documents*). Documents are changed online, never queued; their PDFs are kept on the device by hash, checked before they are kept, and cleared at sign-out. Database version 6 forgets the sync cursor once. Every test, lint and the debug build pass; none of it has run on a device. **To try first on a device:** a PDF and a Word file uploaded from the Library and opened (pages, zoom, *Find*, night mode), the same document opened on a second device and on the web, a new version uploaded while it is open on the other device, a document uploaded into a pack and read by a member without the `documents` feature, and a large PDF (a few hundred pages) scrolled end to end to watch memory. **Needs the server of D1 live, Gotenberg ≥ 8.34.0 for Office files, and `documents` ticked for the testers.**
+
+**Backstops, FLOTs and phase lines (2026-11-22, on `claude/android-phase-lines-backstops-5cbf8a`).** The web's three lines drawn across the map are on Android: ported to
+core-planning and held to the web's fixtures, drawn on the 2D map in the web's look, held, dragged (a backstop's arrow whole or by its tip, a line's points), and started from
+the LZ/PZ panel's tools and the tool rail (a backstop), the Routes panel's foot (FLOT, phase line) and the map's long press (*Draw a line here*). FLOTs and phase lines are kept
+as the web keeps them, in control measures of their own beside the route sets, with a card in the Routes panel; in a pack they are its control measures item, and a backstop's
+arrow goes whole (AGENTS.md §17, *Backstops, FLOTs and phase lines*). The port found that Android never sent a change to a route set's own lines into a pack
+(`RoutePackKind.docOf`), fixed with it. Every test and lint pass; none of it has run on a device. **To try first on a device:** a backstop drawn on an analysed LZ/PZ, its arrow
+dragged and aimed back at the target; a FLOT and a phase line drawn, flipped and renamed, the app closed and opened; and the same in a pack on two devices and the web.
+
+**Threats' rings and masks by default, glass, and pages in cards (2026-11-22, the same branch).** The owner's requests: a threat's terrain mask is worked out by itself for
+each threat on the map (one at a time, once the threats are still), its rings and mask are both drawn unless turned off on the device from the threat's bar (*Range rings*,
+*Terrain mask*), the control measures card offers *Add to Mission Pack…*, the LZ/PZ's plan and a threat's form are cards that fold with compact figures, and the panel and the
+bars over the map are slightly see-through glass (AGENTS.md §17, *Threats*, *Glass, and long pages in cards*). **To try first on a device:** a `.ths` of several threats
+brought in (each mask comes, one after another), a threat dragged (asked for once, after), its rings and mask switched off and on from its bar; the panel raised to full height
+over satellite and the VFR chart, read in sunlight; the Import menu opened on an Android 12+ phone, to see whether the map behind it blurs.
+
 **Threats saved (2026-11-08, `docs/ANDROID_SCREENS_PLAN.md`, *T*).** On `feat/android-saved-threats`: threats are named sets in the Library, autosaved and synced, several open at once, their terrain masks with them, there
 again after a sign-out or a restart (AGENTS.md §17, *Threats*; database version 5 forgets the sync cursor once). A picture on the device from before becomes a set at that account's first launch after the update. An account without `threats` or `cloud_save` keeps the
 sealed file as before. **To try first on a device:** a threat added, the app closed and opened, signed out and in; then the same set on a second device and on the web.
@@ -261,8 +292,7 @@ was); in a pack, have another member change an LZ/PZ while presenting.
 **Next, in order** (docs/MISSION_BRIEF.md §5): the owner's device run of B8 and B9 on a tablet; then §5's *later*. Owner's call from B9 (AGENTS.md §15):
 whether the rail's *Brief* becomes the web's Brief menu, with *Present live sandtable* one tap away. Owner's calls the B8 reviews raised
 (AGENTS.md §15): one identity for a session's LZ/PZ and route in a Library brief (the web and Android name them differently), two brief items made
-when two members start a pack's brief at once, and the weather asked an hour off across a change of daylight saving; each web first. **Owner steps:** deploy Gotenberg on the VM (AGENTS.md §9 has the command line) and set `GOTENBERG_URL`; check Mapbox's
-terms for printed figures before the PDF ships; tick *Mission brief* for testers in the admin dashboard.
+when two members start a pack's brief at once, and the weather asked an hour off across a change of daylight saving; each web first. **Owner steps:** deploy Gotenberg on the VM (AGENTS.md §9 has the command line) and set `GOTENBERG_URL`; tick *Mission brief* for testers in the admin dashboard.
 
 **Local setup left on the Mac:** `frontend/.env` (gitignored) points at a backend on **port 5055**, because macOS's AirPlay receiver holds 5000; run the
 backend with `cd backend && venv/bin/python -m flask --app app run --port 5055` (add `GOTENBERG_URL=http://127.0.0.1:3091` and
@@ -653,7 +683,9 @@ set it to an Android version.
 
 **Still open:**
 
-- **Gotenberg** on the VM and `GOTENBERG_URL` (the brief's PDF); Mapbox's terms for printed figures.
+- **Gotenberg** on the VM and `GOTENBERG_URL` (the brief's PDF). Mapbox's terms for printed figures are settled (2026-12-06): nothing
+  printed is Mapbox's; the brief's review step on a tablet offers *Topo · Imagery · Sectional*, Topo first and the default, as the web's
+  (`ReviewStep.kt`; *Imagery* is still the option `satellite`, now USDA's NAIP, drawn by the server).
 - **`applicationId`** — permanent once published; release builds are refused until `-Pezpz.applicationId=<id>` is passed.
 - **Mapbox token** — if it is URL-restricted, a native app (no web referrer) may be refused; give the apps their own via
   `MAPBOX_PUBLIC_TOKEN`.

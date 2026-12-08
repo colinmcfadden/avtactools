@@ -1,5 +1,5 @@
 """A survey page's figures, drawn on the server from the snapshot (docs/LZ_SURVEYS.md §5), never screenshots of the editor, so the
-page is the same whoever prints it: the plan (satellite tiles stitched as the brief's are, the slope map at the asked opacity, the
+page is the same whoever prints it: the plan (USDA's NAIP imagery as the brief's figures draw it, the slope map at the asked opacity, the
 contours, the boundary, the approach and exit), the compass rose with the LZ's shape, the slope profiles as the web's
 ``SlopeProfile.jsx`` draws them, and the field survey's profile.
 
@@ -17,8 +17,11 @@ from PIL import Image
 
 from brief import figures as brief_figures
 
-# The plan's image, at the brief's 200 pixels to the printed inch: about 3.9 by 4.2 inches.
-PLAN_W, PLAN_H = 780, 840
+# The plan's image, at the brief's 200 pixels to the printed inch: its box on the page (survey_style.css: half the frame less its
+# rule, 3.91 in, by the pictures' row less its rule, 3.93 in; 3.51 in under the alert of an LZ unauthorized for landing), so the image,
+# stretched to the box, and the overlay over it, fitted to it, are the same shape and lie on each other.
+PLAN_W, PLAN_H = 783, 786
+PLAN_H_ALERTED = 702
 WHITE = "#ffffff"
 INK = "#101317"
 BOUNDARY = "#ffd166"
@@ -88,12 +91,6 @@ def _overlay(canvas, frame, overlay, bounds, opacity):
 def _text(x, y, words, size, colour=WHITE, anchor="start", weight=700, halo=INK, halo_w=5):
     return (f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size:.3g}" text-anchor="{anchor}" fill="{colour}" stroke="{halo}" '
             f'stroke-width="{halo_w}" paint-order="stroke" font-weight="{weight}">{escape(str(words))}</text>')
-
-
-def _fit(words, most):
-    """``words`` cut to at most ``most`` characters, the last of them "…", where they are longer."""
-    most = max(most, 2)
-    return words if len(words) <= most else words[:most - 1].rstrip() + "…"
 
 
 def _box_label(x, y, words, size=20, anchor="start"):
@@ -194,7 +191,7 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
     extent = max((max(lats) - min(lats)) * METRES_PER_DEG,
                  (max(lons) - min(lons)) * METRES_PER_DEG * math.cos(math.radians(target[0])), 60.0)
     bounds = brief_figures.bounds_around(points, pad_m=max(90.0, extent * 0.38))
-    frame = brief_figures.Frame(bounds, "satellite", width_px, height_px)
+    frame = brief_figures.Frame(bounds, brief_figures._figure_source("satellite", bounds), width_px, height_px)
     image, missing = brief_figures.base_image(frame, "satellite")
     image = _overlay(image, frame, spec.get("overlay"), spec.get("overlayBounds"), spec.get("opacity") or 0.55)
     parts = []
@@ -213,16 +210,15 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
                      f'stroke-linejoin="round"/>'
                      f'<polyline points="{d}" fill="none" stroke="{CONTOUR}" stroke-width="{width}" stroke-opacity="{opacity:.2f}" '
                      f'stroke-linejoin="round"/>')
-    # The name's box and the target are kept clear; a contour's number that would sit on them, or on a number already placed, is left
-    # out (the server spaces them 40 m apart, which at a page's zoom can be a label's width), majors first.
+    # The target is kept clear: a contour's number that would sit on it, or on a number already placed, is left out (the server spaces
+    # them 40 m apart, which at a page's zoom can be a label's width), majors first. The LZ's name is not drawn (the owner, 2026-12-01:
+    # it is the page's title, and its box covered the LZ).
     tx, ty = frame.project(*target)
-    # A name too long for the room on either side of the target is cut to the wider side, never drawn off the picture.
-    room = max(frame.width - 10 - (tx + 26), tx - 26 - 10)
-    name = _fit(spec.get("label") or "", int((room - 16) // 16))
-    sub = _fit(spec.get("sublabel") or "", int((room - 16) // 12))
-    name_w = max(len(name) * 16 + 16, len(sub) * 12 + 16)
-    name_x = tx + 26 if tx + 26 + name_w < frame.width - 10 else tx - 26 - name_w
-    taken = [(tx - 18, ty - 18, tx + 18, ty + 18), (name_x, ty - 34, name_x + name_w, ty + 22)]
+    taken = [(tx - 18, ty - 18, tx + 18, ty + 18)]
+    if spec.get("slopeKey"):
+        # The north arrow and, under it, the slope key on the right edge (the template's .slope-key: 0.6 in down, about 0.45 in by
+        # 0.7 in at 200 px to the inch), so no height is printed under them.
+        taken.append((frame.width - 100, 0, frame.width, 270))
 
     def clear(box):
         return all(box[2] < t[0] or box[0] > t[2] or box[3] < t[1] or box[1] > t[3] for t in taken)
@@ -268,15 +264,10 @@ def plan(spec, width_px=PLAN_W, height_px=PLAN_H):
 
     parts.append(f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="15" fill="{WHITE}" stroke="{INK}" stroke-width="3"/>'
                  f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="6" fill="{INK}"/>')
-    if name:
-        parts.append(f'<rect x="{name_x:.1f}" y="{ty - 34:.1f}" width="{name_w:.1f}" height="{56 if sub else 36}" fill="{WHITE}" stroke="{INK}" stroke-width="2"/>'
-                     f'<text x="{name_x + 8:.1f}" y="{ty - 9:.1f}" font-size="26" font-weight="800" fill="{INK}">{escape(name)}</text>'
-                     + (f'<text x="{name_x + 8:.1f}" y="{ty + 15:.1f}" font-size="18" fill="{INK}">{escape(sub)}</text>' if sub else ""))
-
     parts.append(_ticks(frame))
     parts.append(_north(frame))
     parts.append(_scale_bar(frame))
-    note = frame.source["attribution"]
+    note = brief_figures._attribution(frame)
     if missing:
         note = f"{missing} map tile{'s' if missing != 1 else ''} could not be fetched · {note}"
     parts.append(_text(frame.width - 12, frame.height - 12, note, 14, anchor="end", weight=400, halo_w=4))
@@ -324,15 +315,23 @@ HELI_REAR = (26, 16, (
 MIN_SPAN_FT = 30
 
 
-def profile(line, view, width=640, height=170, treetops=None):
+FLIGHT = "#1f8a3a"
+TREETOPS = "#2e6b30"
+TREE_FILL = "#d6e8cf"
+
+
+def profile(line, view, width=640, height=170, treetops=None, flight=None):
     """One slope profile as the web draws it: the ground over a hatched fill, the LZ marked, its top and bottom heights, the ends named,
     and the helicopter (``view``: "side" on the approach end, nose to the LZ; "rear" over the LZ). ``treetops``, the LiDAR's tallest
-    point in each stretch (step L4), is drawn over the ground where given. None when the line has under two heights."""
+    point in each stretch (step L4), is shaded over the ground where given; ``flight``, the approach as planned ([[distanceFt, heightFt],
+    …] from the approach end to the touchdown point: compile's ``_along_flight``), a smooth green line ending in an arrow at the LZ, the
+    helicopter at its start. None when the line has under two heights."""
     known = [h for h in line["elevationsFt"] if h is not None]
     if len(known) < 2:
         return None
     tops = [t for t in (treetops or []) if t is not None]
-    low, high = min(known), max(known + tops)
+    flown = [(d, h) for d, h in (flight or []) if _num(d) and _num(h)]
+    low, high = min(known), max(known + tops + [h for _d, h in flown])
     span = max(high - low, MIN_SPAN_FT)
     middle = (low + high) / 2
     floor, ceil = middle - span / 2, middle + span / 2
@@ -370,24 +369,39 @@ def profile(line, view, width=640, height=170, treetops=None):
         parts.append(f'<polygon points="{sx(run[0][0]):.1f},{bottom} {pts} {sx(run[-1][0]):.1f},{bottom}" fill="url(#hatch-{view})"/>')
         parts.append(f'<polyline points="{pts}" fill="none" stroke="{INK}" stroke-width="2.2" stroke-linejoin="round"/>')
     if tops:
-        # A run of steps where something stands: one stand of trees is not joined to the next across the ground between them.
+        # The trees, shaded from the ground up to what stands highest in each step: one stand is not joined to the next across the
+        # ground between them.
         tree_runs, run = [], []
-        for d, t in zip(line["distancesFt"], treetops):
-            if t is None:
+        for d, g, t in zip(line["distancesFt"], line["elevationsFt"], treetops):
+            if t is None or g is None:
                 if run:
                     tree_runs.append(run)
                 run = []
             else:
-                run.append((d, t))
+                run.append((d, g, t))
         if run:
             tree_runs.append(run)
         for run in tree_runs:
             if len(run) == 1:
-                (d, t), = run
-                parts.append(f'<line x1="{sx(d):.1f}" y1="{sy(t):.1f}" x2="{sx(d):.1f}" y2="{bottom:.1f}" stroke="#2e7d32" stroke-width="1.8"/>')
+                (d, g, t), = run
+                parts.append(f'<line x1="{sx(d):.1f}" y1="{sy(t):.1f}" x2="{sx(d):.1f}" y2="{sy(g):.1f}" stroke="{TREETOPS}" stroke-width="1.4"/>')
             else:
-                parts.append(f'<polyline points="{" ".join(f"{sx(d):.1f},{sy(t):.1f}" for d, t in run)}" fill="none" stroke="#2e7d32" '
-                             f'stroke-width="1.8" stroke-dasharray="3 2"/>')
+                outline = " ".join(f"{sx(d):.1f},{sy(t):.1f}" for d, _g, t in run)
+                under = " ".join(f"{sx(d):.1f},{sy(g):.1f}" for d, g, _t in reversed(run))
+                parts.append(f'<polygon points="{outline} {under}" fill="{TREE_FILL}" stroke="{TREETOPS}" stroke-width="0.8"/>')
+    if len(flown) > 1:
+        # The approach as it is flown: the smooth line, then down to the touchdown point, an arrow at the LZ.
+        pts = [(sx(d), sy(h)) for d, h in flown]
+        (xa, ya), (xb, yb) = pts[-2], pts[-1]
+        along = math.hypot(xb - xa, yb - ya) or 1.0
+        ux, uy = (xb - xa) / along, (yb - ya) / along
+        tip_x, tip_y = xb - ux * 3.0, yb - uy * 3.0
+        base_x, base_y = tip_x - ux * 11.0, tip_y - uy * 11.0
+        drawn = pts[:-1] + [(base_x, base_y)]
+        parts.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in drawn)}" fill="none" stroke="{FLIGHT}" '
+                     f'stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>'
+                     f'<polygon points="{tip_x:.1f},{tip_y:.1f} {base_x - uy * 4.5:.1f},{base_y + ux * 4.5:.1f} '
+                     f'{base_x + uy * 4.5:.1f},{base_y - ux * 4.5:.1f}" fill="{FLIGHT}"/>')
     # The highest ground in the LZ, as the draft marks it, and the axis's low end in the gutter.
     inside = [(d, h) for d, h in zip(line["distancesFt"], line["elevationsFt"]) if h is not None and lz and lz[0] <= d <= lz[1]]
     if inside:
@@ -401,6 +415,12 @@ def profile(line, view, width=640, height=170, treetops=None):
                  f'<text x="{right:.1f}" y="{height - 4}" font-size="14" text-anchor="end">{escape(str(line.get("end") or ""))}</text>')
     art_w, art_h, paths = HELI_SIDE if view == "side" else HELI_REAR
     scale = 1.6
+    if view == "side" and len(flown) > 1:
+        # On the path at the approach end, as it comes in.
+        hx, hy = max(0.0, sx(flown[0][0])), sy(flown[0][1]) - art_h * scale / 2
+        parts.append(f'<g transform="translate({hx:.1f} {hy:.1f}) scale({scale})" fill="{INK}">'
+                     + "".join(f'<path d="{d}"/>' for d in paths) + "</g>")
+        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" class="profile">{"".join(parts)}</svg>'
     if view == "side":
         reach = [h for d, h in zip(line["distancesFt"], line["elevationsFt"]) if h is not None and d <= first + (last - first) * 0.15]
         hx = left + 4
@@ -435,8 +455,6 @@ def survey_profile(spec, width=300, height=120):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" class="field-profile">{"".join(parts)}</svg>'
 
 
-TREETOPS = "#2e6b30"
-TREE_FILL = "#d6e8cf"
 # The clearance box draws the approach close in, as the old book's survey profile did (the owner, 2026-10-27: "pretty immediate, like
 # within 50-100 m out"): from the touchdown point to a little past where the descent begins, never under 60 m; 200 m where the path
 # meets the approach past the lane, or there is no path.
@@ -479,16 +497,16 @@ def _up(x, y_low, y_high, number, unit):
             f'<text x="{x + 5:.1f}" y="{middle + 10:.1f}" font-size="10">{escape(unit)}</text>')
 
 
-def clearance(spec, width=512, height=104):
+def clearance(spec, width=512, height=128):
     """The LiDAR's approach (step L4) as the page's clearance box draws it, close in as the old book's survey profile was (the owner,
     2026-10-27): the LZ at the left and the approach coming in from the right, from the touchdown point out to a little past where its
     descent begins (``close_range``). The track's ground (thicker over the LZ) and the trees standing over it in each 10 m, shaded green;
     the helicopter where the descent begins, its path down to the touchdown point an arrow (survey/flightpath.py's plan), and the approach
-    before it, along the ground at the survey's height above the tallest in the lane (dashed); how far out the descent begins and how high
-    over the ground the approach is flown, measured as the old profile measured its distance and height; the thing that sets the LiDAR's
-    shallowest clear angle (a triangle) where it falls in the box; and its words over the sky the path leaves at the upper left (how much
-    of the lane the survey covers in the corner, where it is not all of it). None where the approach was not measured. The box prints it
-    0.58 in high and its full width, about 0.40 pt to a unit: its words are 10 to 15 units, 4 to 6 pt."""
+    before it, the smooth line flown about 50 ft over the treetops (both green); how far out the descent begins and how high over the
+    ground the approach is flown there, measured as the old profile measured its distance and height; and the thing that sets the
+    LiDAR's shallowest clear angle (a triangle) where it falls in the box. Its words are the page's, in lines above it, never over the
+    drawing (the owner, 2026-12-01: they ran over the path); only how much of the lane the survey covers is in its corner, where it is
+    not all of it. None where the approach was not measured. The box prints it its full width, about 0.47 pt to a unit."""
     side = (spec or {}).get("approach")
     if not isinstance(side, dict):
         return None
@@ -513,7 +531,7 @@ def clearance(spec, width=512, height=104):
     low, high = min(values), max(values)
     span = max(high - low, 60.0)
     floor = low - span * 0.04
-    top, bottom, pad, gap, room = 14.0, 80.0, 4.0, 30.0, 36.0
+    top, bottom, pad, gap, room = 12.0, height - 32.0, 4.0, 30.0, 36.0
     left, right = pad + gap, width - pad - room
 
     def sx(metres):
@@ -554,10 +572,10 @@ def clearance(spec, width=512, height=104):
     # The LZ at the left, on the touchdown point's ground, and the ground over it ahead of the touchdown point thicker.
     lz_y = sy(start) - 3 if start is not None else bottom - 6
     parts.append(f'<rect x="{pad:.1f}" y="{lz_y:.1f}" width="{gap:.1f}" height="6" fill="{INK}"/>'
-                 f'<text x="{pad + gap / 2:.1f}" y="{height - 3:.1f}" font-size="12" font-weight="800" text-anchor="middle">LZ</text>')
+                 f'<text x="{pad + gap / 2:.1f}" y="{bottom + 23:.1f}" font-size="12" font-weight="800" text-anchor="middle">LZ</text>')
     if _num(side.get("edgeM")) and start is not None:
         parts.append(line([(0.0, start)] + [(m, v) for m, v in ground if m < side["edgeM"]], INK, 3.2))
-    parts.append(line(level, INK, 1.1, dashed=True))
+    parts.append(line(level, FLIGHT, 1.8))
     obstacle = side.get("obstacle")
     if (obstacle and start is not None and _num(obstacle.get("riseFt")) and _num(obstacle.get("fromTargetM"))
             and obstacle["fromTargetM"] <= shown):
@@ -571,9 +589,9 @@ def clearance(spec, width=512, height=104):
         along = math.hypot(x1 - x0, y1 - y0) or 1.0
         ux, uy = (x1 - x0) / along, (y1 - y0) / along
         bx, by = x0 + ux * 8.0, y0 + uy * 8.0
-        parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{bx:.1f}" y2="{by:.1f}" stroke="{INK}" stroke-width="1.4"/>'
+        parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{bx:.1f}" y2="{by:.1f}" stroke="{FLIGHT}" stroke-width="1.8"/>'
                      f'<polygon points="{x0:.1f},{y0:.1f} {bx - uy * 3.4:.1f},{by + ux * 3.4:.1f} {bx + uy * 3.4:.1f},{by - ux * 3.4:.1f}" '
-                     f'fill="{INK}"/>')
+                     f'fill="{FLIGHT}"/>')
         at = side.get("descentM")
         if _num(at) and m1 == at:
             # The helicopter where the descent begins, nose to the LZ, and how far out that is.
@@ -581,18 +599,13 @@ def clearance(spec, width=512, height=104):
             scale = 1.15
             parts.append(f'<g transform="translate({x1 + art_w / 2 * scale:.1f} {y1 - art_h / 2 * scale:.1f}) scale({-scale} {scale})" '
                          f'fill="{INK}">' + "".join(f'<path d="{d}"/>' for d in paths) + "</g>")
-            parts.append(_across(x0, x1, 88.0, f"{_js_round(at):,} M"))
-    if level and _num(side.get("aboveGroundFt")):
-        # How high over the ground the approach is flown, measured at the box's end as the old profile measured its height.
+            parts.append(_across(x0, x1, bottom + 10.0, f"{_js_round(at):,} M"))
+    if level:
+        # How high over the ground the approach is flown at the box's end, measured as the old profile measured its height.
         m_end, h_end = level[-1]
         g_end = next((g for m, g in ground if m == m_end), None)
-        if _num(g_end) and _num(h_end):
-            parts.append(_up(right + 4, sy(g_end), sy(h_end), f"{_js_round(side['aboveGroundFt']):,}′", "AGL"))
-    for y, size, weight, words in ((13, 15, 800, side.get("angle") or side["label"] + " " + (side.get("heading") or "")),
-                                   (27, 13, 400, side.get("climb")),
-                                   (40, 11.5, 800, side.get("what"))):
-        if words:
-            parts.append(f'<text x="{pad + 2:.1f}" y="{y}" font-size="{size}" font-weight="{weight}">{escape(words)}</text>')
+        if _num(g_end) and _num(h_end) and h_end > g_end:
+            parts.append(_up(right + 4, sy(g_end), sy(h_end), f"{_js_round(h_end - g_end):,}′", "AGL"))
     if side.get("partial"):
         parts.append(f'<text x="{width - pad:.1f}" y="{height - 3:.1f}" font-size="10" font-weight="800" text-anchor="end">'
                      f'{escape(side["partial"])}</text>')
@@ -635,7 +648,7 @@ def overview(spec, width_px=OVERVIEW_W, height_px=OVERVIEW_H):
     parts.extend(labels)
     parts.append(_north(frame))
     parts.append(_scale_bar(frame))
-    note = frame.source["attribution"]
+    note = brief_figures._attribution(frame)
     if missing:
         note = f"{missing} map tile{'s' if missing != 1 else ''} could not be fetched · {note}"
     parts.append(_text(frame.width - 12, frame.height - 12, note, 16, anchor="end", weight=400, halo_w=4))

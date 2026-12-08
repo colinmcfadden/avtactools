@@ -67,23 +67,42 @@ class MapViewModelTest {
         override fun setGridShown(shown: Boolean) { this.shown = shown; writes += shown }
     }
 
+    private class Legs(var shown: Boolean = true) : RouteDoghouseMemory {
+        val writes = mutableListOf<Boolean>()
+        override fun routeDoghousesShown() = shown
+        override fun setRouteDoghousesShown(shown: Boolean) { this.shown = shown; writes += shown }
+    }
+
     private fun fix(lat: Double = 34.78, lon: Double = -84.08, accuracy: Float? = 5f) = UserLocation(LatLon(lat, lon), accuracy, null, null, 0L)
+
+    @Test
+    fun `the routes' leg doghouses are on until turned off, then remembered on the device both ways`() = runTest(dispatcher) {
+        val legs = Legs()
+        val vm = MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(), Charts(), legs)
+        assertTrue(vm.state.value.routeDoghouses)
+        vm.toggleRouteDoghouses()
+        assertFalse(vm.state.value.routeDoghouses)
+        vm.toggleRouteDoghouses()
+        assertTrue(vm.state.value.routeDoghouses)
+        assertEquals(listOf(false, true), legs.writes)
+        assertFalse(MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(), Charts(), Legs(shown = false)).state.value.routeDoghouses)   // as it was left
+    }
 
     @Test
     fun `the MGRS grid is off until turned on, then remembered on the device both ways`() = runTest(dispatcher) {
         val grid = Grid()
-        val vm = MapViewModel(Tokens(null), FakeLocation(), Memory(), grid, Charts())
+        val vm = MapViewModel(Tokens(null), FakeLocation(), Memory(), grid, Charts(), Legs())
         assertFalse(vm.state.value.grid)
         vm.toggleGrid()
         assertTrue(vm.state.value.grid)
         vm.toggleGrid()
         assertFalse(vm.state.value.grid)
         assertEquals(listOf(true, false), grid.writes)
-        assertTrue(MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(shown = true), Charts()).state.value.grid)   // as it was left
+        assertTrue(MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(shown = true), Charts(), Legs()).state.value.grid)   // as it was left
     }
 
     private fun TestScope.model(token: String? = "pk.t", location: FakeLocation = FakeLocation(), memory: Memory = Memory()) =
-        MapViewModel(Tokens(token), location, memory, Grid(), Charts()).also { advanceUntilIdle() } to location
+        MapViewModel(Tokens(token), location, memory, Grid(), Charts(), Legs()).also { advanceUntilIdle() } to location
 
     private fun TestScope.commandsOf(vm: MapViewModel): MutableList<MapCommand> {
         val seen = mutableListOf<MapCommand>()
@@ -95,10 +114,10 @@ class MapViewModelTest {
     // -- Base maps ---------------------------------------------------------------------------------------
 
     @Test
-    fun `it starts on satellite when it can, and offers all three`() = runTest(dispatcher) {
+    fun `it starts on satellite when it can, and offers all four`() = runTest(dispatcher) {
         val (vm, _) = model()
         assertEquals("satellite", vm.state.value.style.id)
-        assertEquals(3, vm.state.value.styles.size)
+        assertEquals(4, vm.state.value.styles.size)
     }
 
     @Test
@@ -110,11 +129,11 @@ class MapViewModelTest {
     }
 
     @Test
-    fun `with no token the FAA chart is drawn, but the diagram still remembers satellite`() = runTest(dispatcher) {
+    fun `with no token USGS's map is drawn, but the diagram still remembers satellite`() = runTest(dispatcher) {
         val (vm, _) = model(token = null)
-        assertEquals("vfr-sectional", vm.state.value.style.id)
+        assertEquals("usgs-topo", vm.state.value.style.id)
         assertEquals("satellite", vm.chosenStyleId())
-        assertEquals(1, vm.state.value.styles.size)
+        assertEquals(listOf("usgs-topo", "vfr-sectional"), vm.state.value.styles.map { it.id })
     }
 
     @Test
@@ -145,8 +164,9 @@ class MapViewModelTest {
     @Test
     fun `a build that goes live is drawn on the VFR map with nothing else moved, and one taken away goes back to ArcGIS`() = runTest(dispatcher) {
         val charts = Charts()
-        val vm = MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(), charts)
+        val vm = MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(), charts, Legs())
         advanceUntilIdle()
+        vm.selectStyle(MapStyles.VFR_ID)
         assertEquals("vfr-sectional", vm.state.value.style.id)
         assertTrue(vm.state.value.style.tiles.startsWith("https://tiles.arcgis.com/"))
 
@@ -165,7 +185,7 @@ class MapViewModelTest {
 
     @Test
     fun `choosing the VFR map from another draws the live build`() = runTest(dispatcher) {
-        val vm = MapViewModel(Tokens("pk.t"), FakeLocation(), Memory(), Grid(), Charts(VfrCharts(build)))
+        val vm = MapViewModel(Tokens("pk.t"), FakeLocation(), Memory(), Grid(), Charts(VfrCharts(build)), Legs())
         advanceUntilIdle()
         vm.selectStyle("satellite")
         vm.selectStyle(MapStyles.VFR_ID)
@@ -175,8 +195,9 @@ class MapViewModelTest {
     @Test
     fun `the coverage coming changes what is said, and is no new style for the map`() = runTest(dispatcher) {
         val charts = Charts(VfrCharts(build))
-        val vm = MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(), charts)
+        val vm = MapViewModel(Tokens(null), FakeLocation(), Memory(), Grid(), charts, Legs())
         advanceUntilIdle()
+        vm.selectStyle(MapStyles.VFR_ID)
         val style = vm.state.value.style
         charts.charts.value = VfrCharts(build, ChartCoverage("b", 5, emptyList()))
         advanceUntilIdle()
@@ -187,13 +208,13 @@ class MapViewModelTest {
     @Test
     fun `a token that arrives later brings satellite back without the person doing anything`() = runTest(dispatcher) {
         val tokens = Tokens(null)
-        val vm = MapViewModel(tokens, FakeLocation(), Memory(), Grid(), Charts())
+        val vm = MapViewModel(tokens, FakeLocation(), Memory(), Grid(), Charts(), Legs())
         advanceUntilIdle()
-        assertEquals("vfr-sectional", vm.state.value.style.id)
+        assertEquals("usgs-topo", vm.state.value.style.id)
         tokens.token.value = "pk.arrived"
         advanceUntilIdle()
         assertEquals("satellite", vm.state.value.style.id)
-        assertEquals(3, vm.state.value.styles.size)
+        assertEquals(4, vm.state.value.styles.size)
     }
 
     @Test

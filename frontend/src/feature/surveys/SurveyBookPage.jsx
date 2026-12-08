@@ -253,6 +253,7 @@ const SurveyBookPage = ({ surveys, onOpen, onNew, onImport }) => {
                 </th>
                 <td>
                   <span className="ui-chip">{row.archived ? "Archived" : STATUS_WORDS[row.status] ?? row.status}</span>
+                  {row.unauthorized && <span className="ui-chip survey-chip--unauthorized">Unauthorized</span>}
                   {row.published_revision && row.status !== "published" && <div className="survey-muted">REV {row.published_revision} published</div>}
                 </td>
                 <td>

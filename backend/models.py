@@ -393,6 +393,52 @@ class SavedThreatSet(SyncMixin, db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class SavedDocument(SyncMixin, db.Model):
+    """A document in a person's Library: a PDF and its page text, kept by their hashes in the document store (docs/DOCUMENTS.md).
+
+    ``doc_data`` is the JSON a pack item of kind ``document`` holds too, ``{version, pdf, text, source, added_at, original?}``; the bytes are
+    never in the database. The hashes, pages and size are columns as well, so the Library lists without reading JSON and
+    ``documents.files`` finds what names a file. A tombstone blanks them all.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    name = db.Column(db.String(100), nullable=False)
+
+    doc_data = db.Column(db.JSON, nullable=False)
+    pdf_sha256 = db.Column(db.String(64), nullable=True, index=True)
+    text_sha256 = db.Column(db.String(64), nullable=True, index=True)
+    page_count = db.Column(db.Integer, nullable=False, default=0)
+    pdf_bytes = db.Column(db.Integer, nullable=False, default=0)
+    source_type = db.Column(db.String(10), nullable=True)
+    # The original it was made from, kept beside the PDF for download (docs/DOCUMENTS.md §16.3): none for a PDF, for one kept as a
+    # PDF only, and for one uploaded before D5. Added to an existing table by ``schema_sync``.
+    original_sha256 = db.Column(db.String(64), nullable=True, index=True)
+    original_bytes = db.Column(db.Integer, nullable=False, default=0)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class SavedMapLayer(SyncMixin, db.Model):
+    """An imported map layer in a person's Library: an MBTiles we wrote, kept by its hash in the layers' store (docs/MAP_LAYERS.md).
+
+    ``layer_data`` is the JSON a pack item of kind ``maplayer`` holds too, ``{version, tiles, source, added_at}``; the file is never
+    in the database. Its hash and size are columns as well, so the Library lists, and ``maplayers.files`` finds what names a file,
+    without reading JSON. Only the server writes the data (an upload, a copy); a client renames and deletes. A tombstone blanks them.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    name = db.Column(db.String(100), nullable=False)
+
+    layer_data = db.Column(db.JSON, nullable=False)
+    tiles_sha256 = db.Column(db.String(64), nullable=True, index=True)
+    tiles_bytes = db.Column(db.BigInteger, nullable=False, default=0)
+    source_type = db.Column(db.String(10), nullable=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class SavedLZ(SyncMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)

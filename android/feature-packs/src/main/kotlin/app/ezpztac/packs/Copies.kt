@@ -51,9 +51,12 @@ class AddToPackActions(
     val add: () -> Unit = {},
     val retry: () -> Unit = {},
     val dismiss: () -> Unit = {},
+    /** Where a route set's routes go: into the pack's set (its uuid), or null for a set of its own. */
+    val chooseInto: (String?) -> Unit = {},
 )
 
-fun addToPackActionsOf(viewModel: PackCopyViewModel) = AddToPackActions(viewModel::choose, viewModel::addCopy, viewModel::loadPacks, viewModel::dismiss)
+fun addToPackActionsOf(viewModel: PackCopyViewModel) =
+    AddToPackActions(viewModel::choose, viewModel::addCopy, viewModel::loadPacks, viewModel::dismiss, viewModel::chooseInto)
 
 /**
  * The dialog choosing the pack a copy goes into (the design's PackDialogs A), while it is asked: 540 dp at most, 24 dp from a phone's edges. It can be closed while
@@ -73,7 +76,8 @@ fun AddToPackHost(viewModel: PackCopyViewModel, tablet: Boolean = false) {
 
 /**
  * What the dialog holds (tested without its window): the item being added, the packs to choose from (one that is finished, or that this person can only view,
- * cannot take it), the design's note, what went wrong, and *Add copy*. A [tablet] draws the design's AT rows (a tile at the row's end, the chosen row tinted).
+ * cannot take it), for a route set where it goes (a set of its own, or one the chosen pack has: the web's `RouteSetChoice`), the design's note, what went
+ * wrong, and *Add copy* (*Add routes* into a set). A [tablet] draws the design's AT rows (a tile at the row's end, the chosen row tinted).
  */
 @Composable
 fun AddToPackContent(state: AddToPackUi, actions: AddToPackActions, modifier: Modifier = Modifier, tablet: Boolean = false) {
@@ -100,8 +104,10 @@ fun AddToPackContent(state: AddToPackUi, actions: AddToPackActions, modifier: Mo
                     packs.forEach { pack -> ChoiceRow(pack, chosen = pack.uuid == state.chosen, enabled = !state.sending, tablet = tablet, onChoose = { actions.choose(pack.uuid) }) }
                 }
             }
+            if (state.asksWhere) RouteSetChoices(state, actions)
             Text(
-                PackCopyViewModel.NOTE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (state.target != null) PackCopyViewModel.NOTE_INTO else PackCopyViewModel.NOTE,
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Tokens.Spacing.lg.dp),
             )
             state.error?.let {
@@ -116,10 +122,53 @@ fun AddToPackContent(state: AddToPackUi, actions: AddToPackActions, modifier: Mo
             ) {
                 // While the copy is made the dialog can still be closed: the copy goes on, and a toast says what it came to.
                 TextButton(onClick = actions.dismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (state.sending) "Close" else "Cancel") }
-                TextButton(onClick = actions.add, enabled = !state.sending && state.chosen != null, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (state.sending) "Adding…" else "Add copy")
+                TextButton(onClick = actions.add, enabled = !state.sending && state.chosen != null && !state.looking, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (state.sending) "Adding…" else if (state.target != null) "Add routes" else "Add copy")
                 }
             }
+        }
+    }
+}
+
+/**
+ * Where a route set's routes go (the web's `RouteSetChoice`), once the chosen pack has route sets besides its control measures: a set of its own (as on the
+ * web, the first), or into one of them, each saying how many routes it has. While the chosen pack's sets are looked up it says so; with none, nothing is asked.
+ */
+@Composable
+private fun RouteSetChoices(state: AddToPackUi, actions: AddToPackActions) {
+    if (state.looking) {
+        Text(
+            PackCopyViewModel.LOOKING, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = Tokens.Spacing.lg.dp),
+        )
+        return
+    }
+    val sets = state.choices.takeIf { it.isNotEmpty() } ?: return
+    Text(
+        "The routes go", style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = Tokens.Spacing.lg.dp).semantics { heading() },
+    )
+    Column(Modifier.padding(top = Tokens.Spacing.xs.dp).semantics { contentDescription = "Where the routes go" }.selectableGroup()) {
+        IntoRow("Into a route set of its own", "As it is in your Library, under its own name", chosen = state.into == null, enabled = !state.sending) { actions.chooseInto(null) }
+        sets.forEach { set ->
+            IntoRow(
+                "Into ${set.name}", if (set.routeCount > 0) "Beside its ${set.routeCount} ${if (set.routeCount == 1) "route" else "routes"}" else "It has no routes yet",
+                chosen = state.into == set.uuid, enabled = !state.sending,
+            ) { actions.chooseInto(set.uuid) }
+        }
+    }
+}
+
+@Composable
+private fun IntoRow(title: String, text: String, chosen: Boolean, enabled: Boolean, onChoose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = chosen, enabled = enabled, role = Role.RadioButton, onClick = onChoose),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = chosen, onClick = null, enabled = enabled, modifier = Modifier.size(48.dp))
+        Column(Modifier.weight(1f).padding(start = Tokens.Spacing.xs.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

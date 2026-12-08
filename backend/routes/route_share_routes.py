@@ -1,12 +1,18 @@
 """Route share links for the ForeFlight QR fallback.
 
   POST /api/route-share   (auth)  store a route's GPX + FPL, return a token URL
-  GET  /r/<token>         (public) landing page offering both downloads
+  GET  /r/<token>         (public) landing page offering the downloads
   GET  /r/<token>/route.gpx | route.fpl  (public) the files themselves
+  GET  /r/<token>/routes/<n>.gpx  (public) a route set's n-th route, alone
 
-A whole route set is shared as its one GPX file, every route in it: the request
-leaves `fpl` out (a Garmin flight plan holds one route), the landing page offers
-the GPX alone, and route.fpl answers 404.
+A whole route set leaves `fpl` out (a Garmin flight plan holds one route), and
+route.fpl answers 404. It sends `routes`, a GPX file for each of its routes in
+order ([{name, gpx}]), beside `gpx`, its one file of every route. ForeFlight
+joins the routes of one GPX into one flight plan, a straight line from each
+route's end to the next route's start (the owner, 2026-12-06), so the page
+offers a file for each route to import into ForeFlight, and the one file below
+them for other apps. A request with no `routes` (a page from before) is shared
+as the one file alone, as it always was.
 
 Minting a link requires sign-in; the token URL itself is public so it can be
 scanned on an iPad that isn't signed in. Files are served as attachments (never
@@ -28,6 +34,8 @@ route_share_bp = Blueprint('route_share', __name__)
 
 SHARE_TTL_SECONDS = 1800
 _MAX_XML_BYTES = 512 * 1024
+# A route set's routes on one link; past it a set is refused as too large.
+_MAX_ROUTES = 100
 
 _store = RouteShareStore(ttl_seconds=SHARE_TTL_SECONDS)
 
@@ -51,6 +59,8 @@ def create_route_share():
     gpx = body.get('gpx')
     fpl = body.get('fpl')
 
+    routes = body.get('routes')
+
     # `fpl` left out (or null) is a route set: its GPX holds every route, and there is no flight
     # plan to go with it. Anything else that is not a flight plan's text is refused, as it always was.
     with_fpl = fpl is not None
@@ -59,16 +69,35 @@ def create_route_share():
     if with_fpl and (not isinstance(fpl, str) or not fpl):
         return jsonify({'error': 'Both gpx and fpl route content are required'}), 400
 
+    # A route set's file for each route ([{name, gpx}], in order); null is none. A route has a flight plan
+    # and no list of routes.
+    route_files = []
+    if routes is not None:
+        if with_fpl or not isinstance(routes, list) or not routes:
+            return jsonify({'error': 'routes must be a list of route files'}), 400
+        for entry in routes:
+            route_name = entry.get('name', '') if isinstance(entry, dict) else None
+            route_gpx = entry.get('gpx') if isinstance(entry, dict) else None
+            if not isinstance(route_name, str) or not isinstance(route_gpx, str) or not route_gpx:
+                return jsonify({'error': 'routes must be a list of route files'}), 400
+            route_files.append((route_name.strip()[:60], route_gpx.encode('utf-8')))
+        if len(route_files) > _MAX_ROUTES:
+            return jsonify({'error': 'Route set is too large to share'}), 413
+
     gpx_bytes = gpx.encode('utf-8')
     fpl_bytes = fpl.encode('utf-8') if with_fpl else None
-    if len(gpx_bytes) > _MAX_XML_BYTES or (with_fpl and len(fpl_bytes) > _MAX_XML_BYTES):
+    if (
+        len(gpx_bytes) > _MAX_XML_BYTES
+        or (with_fpl and len(fpl_bytes) > _MAX_XML_BYTES)
+        or any(len(data) > _MAX_XML_BYTES for _, data in route_files)
+    ):
         return jsonify({'error': 'Route is too large to share'}), 413
 
     # Keep the readable name (spaces intact) for the landing page; the filename
     # is sanitized only when a file is actually served.
     display_name = (name.strip()[:60] if isinstance(name, str) and name.strip() else 'Route')
     try:
-        token = _store.create(display_name, gpx_bytes, fpl_bytes)
+        token = _store.create(display_name, gpx_bytes, fpl_bytes, routes=route_files)
     except ValueError:
         return jsonify({'error': 'Route is too large to share'}), 413
 
@@ -96,21 +125,43 @@ def share_landing(token):
 
     name = html.escape(share.name)
     gpx_url = url_for('route_share.share_file', token=token, kind='gpx')
-    if share.fpl is None:
+    extra = ''
+    if share.routes:
+        # A route set, a file for each route: ForeFlight joins the routes of one file into one flight plan.
+        count = len(share.routes)
+        if count == 1:
+            intro = 'A GPX file for the one route. Import it into ForeFlight: it comes in as a flight plan of its own.'
+        else:
+            intro = f'A GPX file for each of the {count} routes. Import each into ForeFlight: each comes in as a flight plan of its own.'
+        what = 'routes'
+        gpx_buttons = '\n  '.join(
+            f'<a class="btn gpx" href="{url_for("route_share.share_route_file", token=token, number=number)}" download>'
+            f'{html.escape(_route_label(route_name, number))}</a>'
+            for number, (route_name, _) in enumerate(share.routes, start=1)
+        )
+        steps = ('<li>Tap a route above.</li>',
+                 '<li>Open the file (Files app or the download banner).</li>',
+                 '<li>Share &rarr; <b>ForeFlight</b> (or &ldquo;Copy to ForeFlight&rdquo;).</li>')
+        if count > 1:
+            steps += ('<li>Do the same for the next route.</li>',)
+        extra = ('\n  <p class="sub">For other apps, every route in one file. ForeFlight joins the routes of one file into one '
+                 'flight plan, with a straight line from each route&rsquo;s end to the next route&rsquo;s start, so send it the '
+                 'routes above one at a time.</p>'
+                 f'\n  <a class="btn fpl" href="{gpx_url}" download>All {count} route{"" if count == 1 else "s"} in one GPX</a>')
+    elif share.fpl is None:
         # A route set: one GPX with every route in it, and nothing else to offer.
         intro = 'Download the route set, then import it into ForeFlight. Every route of the set is in the one GPX file.'
-        gpx_label = 'Download GPX'
         what = 'routes'
-        fpl_button = ''
+        gpx_buttons = f'<a class="btn gpx" href="{gpx_url}" download>Download GPX</a>'
         steps = ('<li>Tap the download above.</li>',
                  '<li>Open the file (Files app or the download banner).</li>',
                  '<li>Share &rarr; <b>ForeFlight</b> (or &ldquo;Copy to ForeFlight&rdquo;).</li>')
     else:
         fpl_url = url_for('route_share.share_file', token=token, kind='fpl')
         intro = 'Download a route file, then import it into ForeFlight.'
-        gpx_label = 'Download GPX (recommended)'
         what = 'route'
-        fpl_button = f'\n  <a class="btn fpl" href="{fpl_url}" download>Download Garmin .fpl</a>'
+        gpx_buttons = (f'<a class="btn gpx" href="{gpx_url}" download>Download GPX (recommended)</a>'
+                       f'\n  <a class="btn fpl" href="{fpl_url}" download>Download Garmin .fpl</a>')
         steps = ('<li>Tap a download above.</li>',
                  '<li>Open the file (Files app or the download banner).</li>',
                  '<li>Share &rarr; <b>ForeFlight</b> (or &ldquo;Copy to ForeFlight&rdquo;).</li>',
@@ -134,14 +185,41 @@ def share_landing(token):
 <body><div class="card">
   <h1>{name}</h1>
   <p class="sub">{intro}</p>
-  <a class="btn gpx" href="{gpx_url}" download>{gpx_label}</a>{fpl_button}
+  {gpx_buttons}
   <p class="sub">To import on the iPad:</p>
   <ol>
     {steps}
-  </ol>
+  </ol>{extra}
   <p class="sub" style="font-size:.75rem">This link expires in 30 minutes.</p>
 </div></body></html>"""
     return _no_store(Response(page, mimetype='text/html'))
+
+
+def _route_label(route_name, number):
+    """What a set's route is called on its page and as a file: its name, or its place in the set."""
+    return route_name or f'Route {number}'
+
+
+def _gpx_attachment(data, name):
+    response = send_file(
+        io.BytesIO(data),
+        mimetype='application/gpx+xml',
+        as_attachment=True,
+        download_name=f'{_safe_filename(name)}.gpx',
+        max_age=0,
+    )
+    return _no_store(response)
+
+
+@route_share_bp.route('/r/<token>/routes/<int:number>.gpx', methods=['GET'])
+def share_route_file(token, number):
+    share = _store.get(token)
+    if share is None:
+        return jsonify({'error': 'This download link has expired'}), 410
+    if not 1 <= number <= len(share.routes):
+        return _no_store(jsonify({'error': 'This link has no such route'})), 404
+    route_name, data = share.routes[number - 1]
+    return _gpx_attachment(data, _route_label(route_name, number))
 
 
 @route_share_bp.route('/r/<token>/route.<kind>', methods=['GET'])
