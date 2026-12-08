@@ -6,6 +6,8 @@ import app.ezpztac.data.ControlMeasures
 import app.ezpztac.data.ExportResult
 import app.ezpztac.data.HandoffFormat
 import app.ezpztac.data.LocalPoints
+import app.ezpztac.data.MoveOutcome
+import app.ezpztac.data.MoveTo
 import app.ezpztac.data.OpenPack
 import app.ezpztac.data.OpenRouteSets
 import app.ezpztac.data.PackFacts
@@ -14,6 +16,7 @@ import app.ezpztac.data.PlanningOutcome
 import app.ezpztac.data.RouteExport
 import app.ezpztac.data.RouteHandoffExport
 import app.ezpztac.data.RouteHeld
+import app.ezpztac.data.RouteMoves
 import app.ezpztac.data.RoutePlanning
 import app.ezpztac.data.RouteRepository
 import app.ezpztac.data.RouteSelection
@@ -187,7 +190,17 @@ data class OpenSetUi(
     val inPack: InPackUi? = null,
     /** A pack's set with nothing in it, in a pack that can be changed: its close takes it out of the pack ([PackRoutes.CLOSING_EMPTY]). */
     val closesEmpty: Boolean = false,
+    /**
+     * The sets a route of this one can be moved to (*Move to another set…*): the other sets open now that take routes (in a pack, its other route sets), in their
+     * order. Empty for a mission and a read-only pack's set, which offer no move ([canMove]).
+     */
+    val moveTargets: List<MoveTargetUi> = emptyList(),
+    /** What a new set made for a moved route is offered to be called (the web's `suggestedSetName`: `ROUTES n`, n the next after the sets shown, not taken). */
+    val newSetName: String = "ROUTES 2",
 ) {
+    /** Whether its routes can be moved to another set: not a mission's (its file's), nor a read-only pack's. */
+    val canMove: Boolean get() = !isMission && locked == null
+
     /** Every point of its routes, shaping points included. */
     val pointCount: Int get() = routes.sumOf { it.pointCount }
 
@@ -322,6 +335,8 @@ class RoutesViewModel @Inject constructor(
     private val pack: OpenPack = OpenPack.None,
     /** Where a saved set of control measures opens (none in tests that do not need them: such a set then opens as routes). */
     private val measures: ControlMeasures? = null,
+    /** How a route goes to another set (none in tests that do not move one: *Move to another set…* then does nothing). */
+    private val moves: RouteMoves? = null,
 ) : ViewModel() {
     private data class Local(
         val error: String? = null, val fetching: PlanningKind? = null, val note: PlanningNote? = null, val noteFor: String? = null,
@@ -378,11 +393,13 @@ class RoutesViewModel @Inject constructor(
         // In a pack the person's own sets are set aside: what is open is the pack's.
         val also = if (glance != null) emptyList() else inSession.filter { it != set?.id }.mapNotNull { id -> byId[id]?.toRow(isOpen = false) }
         val detail = set?.let { detailOf(it, held) }
+        val packList = glance?.let { packListOf(it, set?.id) }
         RoutesUiState(
             sets = summaries.map { it.toRow(isOpen = it.uuid == set?.id) },
-            open = set?.let { openOf(it, held?.routeId, byId[it.id]) }?.let { open -> inPack(open, glance, holdsNothing(set)) },
+            open = set?.let { openOf(it, held?.routeId, byId[it.id]) }?.let { open -> inPack(open, glance, holdsNothing(set)) }
+                ?.let { open -> withMoves(open, packList?.rows ?: also, summaries.map { it.name }) },
             alsoOpen = also,
-            pack = glance?.let { packListOf(it, set?.id) },
+            pack = packList,
             openCount = also.size + (if (set != null) 1 else 0),
             page = local.page,
             // The page is the held route's: a route undone out of existence, or put down, takes its page with it.
@@ -505,6 +522,20 @@ class RoutesViewModel @Inject constructor(
                 item?.let { ours.withItOpen(it.uuid) }?.let(PackFacts::alsoHere), readOnly, lock,
             ),
         )
+    }
+
+    /**
+     * The open set with where its routes can be moved ([OpenSetUi.moveTargets]): the sets shown beside it ([others]) that take routes, an AMPS mission's being its
+     * file's; and the name a new set would be offered, `ROUTES n` from the number of route sets shown, this one too, the next free of every name here ([names], the
+     * Library's), as the web's `suggestedSetName` counts them.
+     */
+    private fun withMoves(open: OpenSetUi, others: List<RouteSetRow>, names: List<String>): OpenSetUi {
+        if (!open.canMove) return open
+        val taken = (names + others.map { it.name } + open.name).toSet()
+        var n = others.size + 2
+        while ("ROUTES $n" in taken) n++
+        val targets = others.filterNot { it.isMission }.map { MoveTargetUi(it.uuid, it.name, it.summary) }
+        return open.copy(moveTargets = targets, newSetName = "ROUTES $n")
     }
 
     // Whether [set] holds nothing: no route (one the types cannot read counts), FLOT or phase line, as the pack would have it (PackRoutes.holdsNothing).
@@ -889,6 +920,24 @@ class RoutesViewModel @Inject constructor(
         val title = name.trim().uppercase()
         if (title.isEmpty()) return fail("A route needs a name.")
         session.edit("Rename route") { set -> set.mapRoute(routeId) { it.copy(name = title) } }
+    }
+
+    /**
+     * Moves [routeId] of the open set to another set, or a new one ([RouteMoves]): said in a toast once it is done (and, in a pack, that the set it left went when it
+     * held nothing else); what stands in the way is said in the panel.
+     */
+    fun moveRoute(routeId: String, to: MoveTo) {
+        locked()?.let { return fail(it) }
+        if (isMission()) return fail(RouteMoves.MISSION_ROUTES)
+        // A route being drawn is drawn into the set on the map, which a move may take away.
+        if (sketching.draft.value != null) return fail(FINISH_DRAWING_FIRST)
+        val moves = moves ?: return
+        run("The route could not be moved.") {
+            when (val outcome = moves.move(routeId, to)) {
+                is MoveOutcome.Moved -> _notices.tryEmit(outcome.words)
+                is MoveOutcome.Refused -> outcome.why?.let { why -> local.update { it.copy(error = why) } }
+            }
+        }
     }
 
     fun deleteRoute(routeId: String) {
@@ -1370,6 +1419,7 @@ class RoutesViewModel @Inject constructor(
     private fun isMission() = session.active.value?.mission != null
 
     internal companion object {
+        const val FINISH_DRAWING_FIRST = "Finish or cancel the route being drawn first."
         const val MISSION_ROUTES_ARE_THE_FILES = "An AMPS mission's routes are part of its file: they can't be drawn, renamed or removed here. Make a new set to draw a route."
         const val MISSION_POINT_TYPES_ARE_THE_FILES = "What kind of point this is is fixed in the mission's file."
 

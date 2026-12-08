@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ezpztac.data.HandoffFormat
+import app.ezpztac.data.MoveTo
 import app.ezpztac.data.RouteSketching
 import app.ezpztac.designsystem.Banner
 import app.ezpztac.designsystem.BannerKind
@@ -58,6 +59,8 @@ class RoutesActions(
     val toggleVisible: (String) -> Unit = {},
     val renameRoute: (String, String) -> Unit = { _, _ -> },
     val deleteRoute: (String) -> Unit = {},
+    /** Files a route of the open set under another set, or a new one; none: not offered. */
+    val moveRoute: ((routeId: String, to: MoveTo) -> Unit)? = null,
     val undo: () -> Unit = {},
     val redo: () -> Unit = {},
     /** The panel's *Sketch a route*: into the open set of sketched routes, or a new one. */
@@ -114,6 +117,7 @@ internal fun actionsOf(
     importMission = importMission, showPage = viewModel::showPage, browse = browse, openSet = viewModel::openSet, close = viewModel::close, renameSet = viewModel::renameSet,
     deleteSet = viewModel::deleteSet, save = save, resolve = viewModel::resolve, dismissError = viewModel::dismissError, openPlan = viewModel::openPlan,
     closePlan = viewModel::closePlan, toggleVisible = viewModel::toggleVisible, renameRoute = viewModel::renameRoute, deleteRoute = viewModel::deleteRoute,
+    moveRoute = viewModel::moveRoute,
     undo = viewModel::undo, redo = viewModel::redo, startSketch = viewModel::startSketch, addAtCrosshair = { viewModel.addAtCrosshair(crosshair) },
     undoPoint = viewModel::undoPoint, finishDrawing = { viewModel.finishDrawing() }, cancelDrawing = viewModel::cancelDrawing, applyPlan = viewModel::applyPlan,
     applyPoint = viewModel::applyPoint, settleAltitude = viewModel::settleAltitude, selectPoint = viewModel::selectPoint, renamePoint = viewModel::renamePoint, setPointType = viewModel::setPointType,

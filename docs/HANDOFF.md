@@ -5,6 +5,12 @@ rules that bit once, what cannot be verified without a device); this file is the
 Read both, then `docs/NATIVE_APPS_PLAN.md` for the plan and its phases. Refresh this file in the same commit as any change
 that moves the "where things stand" or "next" sections.
 
+**Route sets in a pack, and a route moved to another set (2026-12-07, PR 215 merged, then `feat/android-move-routes`).** The owner's call of 2026-12-06 on the web
+(PR 212) is on Android: a Library route set copied into a pack asks which of the pack's sets it goes into, an empty set's close takes it out of the pack, and a route's menu
+in the Routes panel has *Move to another set…* (another set open now, or a new one), which takes a pack's set that then holds nothing out of the pack (AGENTS.md §17, *Route
+sets in a pack*, *Moving a route to another set*). A move cannot be undone on Android (§15). Every test and lint pass; none of it has run on a device. **To try first on a
+device:** two routes in one pack set, one moved to another set on one device and seen on another and on the web; the last one moved, and the emptied set gone from both.
+
 **Leg doghouses, and a route's leg standing in for an LZ/PZ's doghouse (2026-11-26, on `feat/lz-doghouses-follow-routes`).** The owner's decision, for every platform
 (web first, then Android; iOS in `docs/IOS_PLAN.md` §1.4): a leg of a route shown that flies into an LZ/PZ (its named point there within 500 m of the target) stands in for
 the LZ/PZ's landing doghouse, and one flying out for its takeoff doghouse: the LZ/PZ's own is not drawn, and the slope tile, its profile, the LZ card and the brief go by

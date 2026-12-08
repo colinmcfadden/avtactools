@@ -229,8 +229,11 @@ private fun ActiveSetCard(open: OpenSetUi, drawing: RouteDrawingUi?, exporting: 
             if (open.routes.isEmpty() && drawing == null) {
                 Note(if (open.locked != null) "No routes in this set." else "No routes in this set yet. Sketch a route to start one.", bottom = true)
             }
-            // A read-only pack's routes are as fixed as an imported mission's: shared, exported and hidden by each person, never renamed or deleted.
-            open.routes.forEach { RouteRow(it, actions, fixed = open.isMission || open.locked != null, exporting = exporting, withThreats = includeThreats && threatCount > 0) }
+            // A read-only pack's routes are as fixed as an imported mission's: shared, exported and hidden by each person, never renamed, moved or deleted.
+            val move = if (open.canMove && actions.moveRoute != null) MoveOffer(open.name, open.moveTargets, open.newSetName) else null
+            open.routes.forEach {
+                RouteRow(it, actions, fixed = open.isMission || open.locked != null, exporting = exporting, withThreats = includeThreats && threatCount > 0, move = move)
+            }
         }
     }
 }
@@ -380,14 +383,16 @@ private fun SetDeleteConfirm(name: String, onDelete: () -> Unit, onKeep: () -> U
  * the buttons are their own targets. A route of an imported mission is part of its file: it is not renamed or removed here.
  */
 @Composable
-private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, exporting: Boolean, withThreats: Boolean) {
+private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, exporting: Boolean, withThreats: Boolean, move: MoveOffer? = null) {
     var rename by rememberSaveable(route.id) { mutableStateOf<String?>(null) }
     var confirmDelete by rememberSaveable(route.id) { mutableStateOf(false) }
+    var moving by rememberSaveable(route.id) { mutableStateOf(false) }
     // Let go of, not only hidden, when its pack turns read-only: it does not come back by itself on a reopen.
     LaunchedEffect(fixed) {
         if (fixed) {
             rename = null
             confirmDelete = false
+            moving = false
         }
     }
     val dim = if (route.visible) Modifier else Modifier.alpha(0.6f)
@@ -414,6 +419,7 @@ private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, 
             RouteMoreMenu(
                 route.name, fixed, exporting,
                 onRename = { rename = route.name }, onExport = { actions.exportRoute(route.id, withThreats) }, onDelete = { confirmDelete = true },
+                onMove = if (move != null) ({ moving = true }) else null,
             )
             Icon(painterResource(EzpzIcons.chevronRight), contentDescription = null, modifier = Modifier.padding(horizontal = 12.dp))
         }
@@ -429,6 +435,10 @@ private fun RouteRow(route: RouteRowUi, actions: RoutesActions, fixed: Boolean, 
                     TextAction("Cancel", onClick = { rename = null })
                 }
             }
+        }
+        val moveRoute = actions.moveRoute
+        if (moving && move != null && moveRoute != null) {
+            MoveRouteDialog(route.name, move, onMove = { moving = false; moveRoute(route.id, it) }, onCancel = { moving = false })
         }
         if (confirmDelete && !fixed) {
             Column(Modifier.padding(end = Tokens.Spacing.sm.dp, bottom = Tokens.Spacing.sm.dp), verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.xs.dp)) {
@@ -484,7 +494,10 @@ private fun MenuText(title: String, detail: String) {
     }
 }
 
-/** A route's other actions: rename and delete (not a mission's, whose routes are its file's), and an AMPS file of this route alone. */
+/**
+ * A route's other actions: rename, *Move to another set…* (where [onMove] is given) and delete (not a mission's, whose routes are its file's, nor a read-only pack's),
+ * and an AMPS file of this route alone.
+ */
 @Composable
 internal fun RouteMoreMenu(
     name: String,
@@ -493,6 +506,7 @@ internal fun RouteMoreMenu(
     onRename: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
+    onMove: (() -> Unit)? = null,
     extra: @Composable (close: () -> Unit) -> Unit = {},
     icon: @Composable (onClick: () -> Unit) -> Unit = { RowIcon(EzpzIcons.moreVert, "More actions for $name", onClick = it) },
 ) {
@@ -503,6 +517,12 @@ internal fun RouteMoreMenu(
             extra { expanded = false }
             if (!fixed) {
                 DropdownMenuItem(text = { Text("Rename") }, onClick = { expanded = false; onRename() }, leadingIcon = { Icon(painterResource(EzpzIcons.edit), contentDescription = null) })
+            }
+            if (!fixed && onMove != null) {
+                DropdownMenuItem(
+                    text = { Text("Move to another set…") }, onClick = { expanded = false; onMove() },
+                    leadingIcon = { Icon(painterResource(EzpzIcons.layers), contentDescription = null) },
+                )
             }
             DropdownMenuItem(
                 text = { Text("Export this route as .msnx") }, onClick = { expanded = false; onExport() }, enabled = !exporting,
