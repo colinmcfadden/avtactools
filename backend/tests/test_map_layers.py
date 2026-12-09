@@ -29,10 +29,15 @@ import entitlements  # noqa: E402
 import map_layer_samples as samples  # noqa: E402
 from auth_harness import NativeAuthCase  # noqa: E402
 from document_samples import encrypted, pdf_with  # noqa: E402
-from maplayers import access, convert, core, files, jobs, mbtiles, serve  # noqa: E402
+import requests  # noqa: E402
+
+import storage  # noqa: E402
+from fake_s3 import FakeS3  # noqa: E402
+from maplayers import access, convert, core, files, jobs, mbtiles, pmtiles_file, serve  # noqa: E402
 from maplayers.core import MapLayerError  # noqa: E402
 from models import MissionPackItem, SavedMapLayer, User, db  # noqa: E402
 from routes.map_layer_routes import complete, map_layers_bp  # noqa: E402
+from routes.storage_routes import storage_bp  # noqa: E402
 from routes.sync_routes import sync_bp  # noqa: E402
 from test_packs import PackCase  # noqa: E402
 
@@ -413,13 +418,26 @@ class TokenTests(unittest.TestCase):
 # -- The routes -----------------------------------------------------------------------------------------------------------------
 
 class LayerStore:
-    """A store of its own for each test (``MAP_LAYERS_DIR``), small pieces, and jobs run here rather than on a thread."""
+    """A store of its own for each test (``MAP_LAYERS_DIR``), small pieces, and jobs run here rather than on a thread. With
+    ``in_the_bucket``, the layers' files and uploads are kept in a fake S3 (``tests/fake_s3.py``), ``MAP_LAYERS_DIR`` being scratch:
+    every test of the routes runs both ways (docs/STORAGE.md)."""
+
+    in_the_bucket = False
 
     def use_a_store(self):
         self.store_dir = tempfile.mkdtemp(prefix='ezpz-map-layers-store-')
         self.addCleanup(shutil.rmtree, self.store_dir, True)
-        for patcher in (patch.dict(os.environ, {'MAP_LAYERS_DIR': self.store_dir, 'MAP_LAYERS_RESERVE_GB': '0'}),
-                        patch('maplayers.core.CHUNK_BYTES', 64 * 1024), patch('maplayers.jobs._wake', lambda: None)):
+        environ = {'MAP_LAYERS_DIR': self.store_dir, 'MAP_LAYERS_RESERVE_GB': '0', 'STORAGE_BACKEND': 'local'}
+        self.bucket = None
+        if self.in_the_bucket:
+            self.bucket = FakeS3(min_part=1).start()
+            self.addCleanup(self.bucket.stop)
+            environ.update(self.bucket.env())
+        storage.reset()
+        self.addCleanup(storage.reset)
+        for patcher in (patch.dict(os.environ, environ),
+                        patch('maplayers.core.CHUNK_BYTES', 64 * 1024), patch('maplayers.jobs._wake', lambda: None),
+                        patch('maplayers.jobs.STORAGE_RETRY_S', (0,)), patch('storage.s3.RETRY_AFTER_S', (0, 0, 0))):
             patcher.start()
             self.addCleanup(patcher.stop)
         jobs.reset()
@@ -434,7 +452,37 @@ class LayerStore:
         return Path(maker(os.path.join(self.samples, name), *args, **kwargs)).read_bytes()
 
     def kept(self):
-        return sorted(name for _folder, _dirs, names in os.walk(os.path.join(self.store_dir, 'files')) for name in names)
+        """The MBTiles kept, by name; each has its PMTiles beside it."""
+        if self.bucket is not None:
+            names = [key[len('maplayers/'):] for key in self.bucket.keys('maplayers/')]
+        else:
+            names = [name for _folder, _dirs, found in os.walk(os.path.join(self.store_dir, 'files')) for name in found]
+        layers = sorted(name for name in names if name.endswith('.mbtiles'))
+        self.assertEqual(sorted(name for name in names if name.endswith('.pmtiles')),
+                         [name[:-len('.mbtiles')] + '.pmtiles' for name in layers])
+        return layers
+
+    def plant(self, name, data=b'x', age_s=0):
+        """A file in the layers' store that nothing names (a crash's leftover)."""
+        if self.bucket is not None:
+            self.bucket.objects[f'maplayers/{name}'] = {'data': data, 'type': None, 'disposition': None,
+                                                        'modified': time.time() - age_s, 'etag': '"x"'}
+            return
+        os.makedirs(os.path.join(self.store_dir, 'files', name[:2]), exist_ok=True)
+        path = Path(self.store_dir, 'files', name[:2], name)
+        path.write_bytes(data)
+        os.utime(path, (time.time() - age_s, time.time() - age_s))
+
+    def get_file(self, link, headers=None):
+        """A link's answer as ``(status, bytes, headers)``: under the API's base, or in the bucket, followed there as a browser does."""
+        if link.startswith('http'):
+            answer = requests.get(link, headers=headers or {})
+            return answer.status_code, answer.content, answer.headers
+        answer = self.client.get('/api' + link, headers=headers or {})
+        if answer.status_code == 302 and answer.headers['Location'].startswith('http'):
+            followed = requests.get(answer.headers['Location'], headers=headers or {})
+            return followed.status_code, followed.content, followed.headers
+        return answer.status_code, answer.data, answer.headers
 
     def upload(self, head, data, file_name='map.tif', run=True, order=None, **body):
         """Upload ``data`` in pieces (in ``order``), finish it, and run its job. The upload's last status."""
@@ -444,8 +492,16 @@ class LayerStore:
         if upload.get('state') == 'done':
             return upload
         size = upload['chunk_bytes']
+        self.assertEqual(upload['direct'], self.bucket is not None)
         for index in order or range(upload['chunks']):
             piece = data[index * size:(index + 1) * size]
+            if upload['direct']:
+                # Straight to the bucket, as the browser sends it, at a presigned address held to the piece's length.
+                links = self.client.post(f"/api/map-layers/uploads/{upload['id']}/parts", headers=head, json={'parts': [index]})
+                self.assertEqual(links.status_code, 200, links.get_data(as_text=True))
+                put = requests.put(links.get_json()['parts'][str(index)], data=piece)
+                self.assertEqual(put.status_code, 200, put.text)
+                continue
             put = self.client.put(f"/api/map-layers/uploads/{upload['id']}/chunks/{index}", headers=head, data=piece,
                                   content_type='application/octet-stream')
             self.assertEqual(put.status_code, 200, put.get_data(as_text=True))
@@ -467,7 +523,7 @@ class LayerStore:
 
 
 class LibraryCase(LayerStore, NativeAuthCase):
-    extra_blueprints = (map_layers_bp, sync_bp)
+    extra_blueprints = (map_layers_bp, sync_bp, storage_bp)
 
     def setUp(self):
         super().setUp()
@@ -532,13 +588,27 @@ class LibraryTests(LibraryCase):
         refused = self.tile(tampered, 14, x, y)
         self.assertEqual((refused.status_code, refused.get_json()['code']), (403, 'link_expired'))
 
-        whole = self.client.get('/api' + link['file'] + '?name=ELLIJAY 1-50K')
-        self.assertEqual(whole.status_code, 200)
-        self.assertEqual(hashlib.sha256(whole.data).hexdigest(), tiles['sha256'])
-        self.assertIn('attachment', whole.headers['Content-Disposition'])
-        self.assertIn('ELLIJAY 1-50K.mbtiles', whole.headers['Content-Disposition'])
-        part = self.client.get('/api' + link['file'], headers={'Range': 'bytes=0-15'})
-        self.assertEqual((part.status_code, part.data), (206, b'SQLite format 3\x00'))
+        status_code, whole, answered = self.get_file(link['file'] + '?name=ELLIJAY 1-50K')
+        self.assertEqual(status_code, 200)
+        self.assertEqual(hashlib.sha256(whole).hexdigest(), tiles['sha256'])
+        self.assertIn('attachment', answered['Content-Disposition'])
+        self.assertIn('ELLIJAY 1-50K.mbtiles', answered['Content-Disposition'])
+        status_code, part, _answered = self.get_file(link['file'], headers={'Range': 'bytes=0-15'})
+        self.assertEqual((status_code, part), (206, b'SQLite format 3\x00'))
+
+        # The browser reads the PMTiles by range, wherever it is kept, and finds the same tile.
+        self.assertEqual(link['pmtiles'].startswith('http'), self.bucket is not None)
+
+        def read(start, length):
+            status_code, data, _answered = self.get_file(link['pmtiles'], headers={'Range': f'bytes={start}-{start + length - 1}'})
+            self.assertIn(status_code, (200, 206))
+            return data
+
+        archive = pmtiles_file.Archive(read)
+        # Its header says the layer's format; a layer of opaque JPEG and transparent PNG tiles says PNG, as its MBTiles does.
+        self.assertEqual(archive.header['tile_type'], pmtiles_file.TYPES[tiles['format']])
+        self.assertEqual(archive.tile(14, x, y), tile.data)
+        self.assertIsNone(archive.tile(14, x + 50, y))
 
     def test_a_link_that_has_ended_is_refused(self):
         layer = self.upload_layer()
@@ -593,6 +663,8 @@ class LibraryTests(LibraryCase):
         cancelled = self.client.delete(url, headers=self.head)
         self.assertEqual(cancelled.get_json()['state'], 'cancelled')
         self.assertFalse(os.path.exists(os.path.join(self.store_dir, 'incoming', upload['id'], 'source')))
+        if self.bucket is not None:
+            self.assertEqual(self.bucket.uploads, {})               # its parts let go in the bucket too
 
     def test_size_and_limits(self):
         too_big = self.client.post('/api/map-layers/uploads', headers=self.head,
@@ -696,7 +768,7 @@ class LibraryTests(LibraryCase):
         data = self.sample('map.tif', samples.geotiff)
         status = self.upload(self.head, data, client_uuid=str(uuid.uuid4()), run=False)
         jobs.reset()                                    # the API restarted: nothing queued in memory
-        with patch('maplayers.jobs.threading.Thread'):
+        with patch('maplayers.jobs._start_housekeeping'):
             jobs.start(self.app, complete)
         with self.app.app_context():
             jobs.run_queue()
@@ -713,17 +785,18 @@ class LibraryTests(LibraryCase):
         self.assertFalse(os.path.exists(os.path.join(self.store_dir, 'incoming', done['id'])))
         self.assertFalse(os.path.exists(os.path.join(self.store_dir, 'incoming', unfinished['id'])))
         # The kept file is named, so the files' sweep leaves it; one nothing names goes.
-        os.makedirs(os.path.join(self.store_dir, 'files', 'ff'), exist_ok=True)
-        Path(self.store_dir, 'files', 'ff', 'f' * 64 + '.mbtiles').write_bytes(b'x')
+        self.plant('f' * 64 + '.mbtiles')
         with self.app.app_context():
             self.assertEqual(files.sweep(min_age_s=0), 1)
         self.assertEqual(len(self.kept()), 1)
+        if self.bucket is not None:
+            self.assertEqual(self.bucket.keys('trash/'), [f"trash/{time.strftime('%Y-%m-%d', time.gmtime())}/maplayers/{'f' * 64}.mbtiles"])
 
 
 # -- Mission packs --------------------------------------------------------------------------------------------------------------
 
 class PackLayerCase(LayerStore, PackCase):
-    extra_blueprints = PackCase.extra_blueprints + (map_layers_bp,)
+    extra_blueprints = PackCase.extra_blueprints + (map_layers_bp, storage_bp)
 
     def setUp(self):
         super().setUp()
@@ -844,6 +917,142 @@ class AccountDeletionTests(LibraryCase):
         response = self.client.delete('/api/auth/me', headers=self.head, json={'password': __import__('auth_harness').PASSWORD, 'confirm': 'DELETE'})
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         self.assertEqual(self.kept(), [])
+
+
+# -- The same, with the files in a bucket (docs/STORAGE.md) -----------------------------------------------------------------------
+
+class BucketLibraryTests(LibraryTests):
+    in_the_bucket = True
+
+    def test_a_file_lost_with_a_redeploy_is_said_to_be_missing(self):
+        # In a bucket nothing is lost with a container; an object gone from it (deleted by hand) is said the same way.
+        layer = self.upload_layer()
+        digest = layer['data']['tiles']['sha256']
+        self.assertEqual(self.links(self.head, digest, whole=True)['missing'], [])
+        for key in [key for key in self.bucket.objects if key.startswith(f'maplayers/{digest}')]:
+            del self.bucket.objects[key]
+        storage.reset()
+        serve.reset()
+        answer = self.links(self.head, digest, 'c' * 64, whole=True)
+        self.assertEqual((answer['links'], answer['missing']), ({}, [digest]))
+
+    def test_no_layer_is_made_where_it_would_not_last(self):
+        # With a bucket the layers last there: MAP_LAYERS_DIR is only the conversions' scratch, and no mount over it is asked for.
+        production = {'TRUSTED_PROXY': 'cloudflare', 'MAP_LAYERS_DIR': self.store_dir}
+        with patch.dict(os.environ, production), patch('data_admin.volumes.on_container_disk', return_value=True):
+            self.assertIsNone(files.store_problem())
+            made = self.client.post('/api/map-layers/uploads', headers=self.head,
+                                    json={'file_name': 'x.tif', 'size': 10, 'client_uuid': str(uuid.uuid4())})
+            self.assertEqual(made.status_code, 201, made.get_data(as_text=True))
+        with patch.dict(os.environ, {**production, 'STORAGE_BACKEND': 'local'}), \
+                patch('data_admin.volumes.on_container_disk', return_value=True):
+            self.assertIsNotNone(files.store_problem())
+
+    def test_an_upload_waits_for_the_bucket_to_hold_every_piece_at_its_size(self):
+        data = self.sample('map.tif', samples.geotiff)
+        upload = self.client.post('/api/map-layers/uploads', headers=self.head,
+                                  json={'file_name': 'map.tif', 'size': len(data), 'client_uuid': str(uuid.uuid4())}).get_json()
+        url = f"/api/map-layers/uploads/{upload['id']}"
+        size = upload['chunk_bytes']
+        links = self.client.post(f'{url}/parts', headers=self.head, json={'parts': list(range(upload['chunks']))}).get_json()['parts']
+        # A piece of another size is refused by the bucket: its address signs the length.
+        self.assertEqual(requests.put(links['0'], data=data[:size] + b'more').status_code, 403)
+        for index in range(1, upload['chunks']):
+            self.assertEqual(requests.put(links[str(index)], data=data[index * size:(index + 1) * size]).status_code, 200)
+        # A page reloaded part way learns from the bucket what it holds.
+        listed = self.client.get(url, headers=self.head).get_json()
+        self.assertEqual(listed['received'], list(range(1, upload['chunks'])))
+        early = self.client.post(f'{url}/finish', headers=self.head)
+        self.assertEqual((early.status_code, early.get_json()['code']), (409, 'incomplete'))
+        # Even where a bucket takes a piece of the wrong size, the finish does not.
+        self.bucket.enforce_length = False
+        links = self.client.post(f'{url}/parts', headers=self.head, json={'parts': [0]}).get_json()['parts']
+        self.assertEqual(requests.put(links['0'], data=data[:size - 1]).status_code, 403)       # the length is in the signature
+        self.bucket.enforce_length = True
+        self.assertEqual(requests.put(links['0'], data=data[:size]).status_code, 200)
+        self.assertEqual(self.client.post(f'{url}/finish', headers=self.head).status_code, 202)
+        with self.app.app_context():
+            jobs.run_queue()
+        done = self.client.get(url, headers=self.head).get_json()
+        self.assertEqual(done['state'], 'done', done)
+        self.assertEqual(self.bucket.keys('uploads/'), [])                    # the source goes once the layer is made
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_a_piece_sent_through_the_api_is_passed_on_to_the_bucket(self):
+        data = self.sample('map.tif', samples.geotiff)
+        upload = self.client.post('/api/map-layers/uploads', headers=self.head,
+                                  json={'file_name': 'map.tif', 'size': len(data), 'client_uuid': str(uuid.uuid4())}).get_json()
+        size = upload['chunk_bytes']
+        for index in range(upload['chunks']):
+            put = self.client.put(f"/api/map-layers/uploads/{upload['id']}/chunks/{index}", headers=self.head,
+                                  data=data[index * size:(index + 1) * size], content_type='application/octet-stream')
+            self.assertEqual(put.status_code, 200)
+        self.assertFalse(os.path.exists(os.path.join(self.store_dir, 'incoming', upload['id'], 'source')))
+        self.assertEqual(self.client.post(f"/api/map-layers/uploads/{upload['id']}/finish", headers=self.head).status_code, 202)
+        with self.app.app_context():
+            jobs.run_queue()
+        self.assertEqual(self.client.get(f"/api/map-layers/uploads/{upload['id']}", headers=self.head).get_json()['state'], 'done')
+
+    def test_the_bucket_away(self):
+        self.bucket.down = True
+        refused = self.client.post('/api/map-layers/uploads', headers=self.head,
+                                   json={'file_name': 'x.tif', 'size': 10, 'client_uuid': str(uuid.uuid4())})
+        self.assertEqual((refused.status_code, refused.get_json()['code']), (503, 'storage_unavailable'))
+        self.assertEqual(os.listdir(os.path.join(self.store_dir, 'incoming')) if os.path.isdir(
+            os.path.join(self.store_dir, 'incoming')) else [], [])                              # nothing made here
+        self.bucket.down = False
+        data = self.sample('map.tif', samples.geotiff)
+        status = self.upload(self.head, data, client_uuid=str(uuid.uuid4()), run=False)
+        # Made while the bucket is away: tried again, then failed in words, the made files gone from scratch.
+        real_stage = files.stage
+
+        def away(*args, **kwargs):
+            self.bucket.down = True
+            try:
+                return real_stage(*args, **kwargs)
+            finally:
+                self.bucket.down = False
+
+        with patch('maplayers.files.stage', side_effect=away), patch('storage.s3.RETRY_AFTER_S', (0,)):
+            with self.app.app_context():
+                jobs.run_queue()
+        failed = self.client.get(f"/api/map-layers/uploads/{status['id']}", headers=self.head).get_json()
+        self.assertEqual((failed['state'], failed['code']), ('failed', 'storage_unavailable'))
+        self.assertEqual(self.kept(), [])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.store_dir, 'incoming', status['id']))),
+                         sorted(n for n in ['upload.json', 'convert.log'] if os.path.exists(
+                             os.path.join(self.store_dir, 'incoming', status['id'], n))))
+
+    def test_abandoned_uploads_are_let_go_in_the_bucket(self):
+        upload = self.client.post('/api/map-layers/uploads', headers=self.head,
+                                  json={'file_name': 'x.tif', 'size': 10, 'client_uuid': str(uuid.uuid4())}).get_json()
+        self.assertEqual(len(self.bucket.uploads), 1)
+        self.bucket.uploads['stray'] = {'key': 'uploads/gone/source', 'parts': {}, 'initiated': time.time() - 3 * 24 * 3600,
+                                        'type': None, 'disposition': None}
+        self.bucket.objects['uploads/old/source'] = {'data': b'x', 'type': None, 'disposition': None,
+                                                     'modified': time.time() - 3 * 24 * 3600, 'etag': '"x"'}
+        self.assertEqual(jobs.sweep(), 2)                    # what nothing here accounts for, two days old
+        self.assertEqual(list(self.bucket.uploads), [upload['multipart'] if 'multipart' in upload else next(iter(self.bucket.uploads))])
+        self.assertEqual(jobs.sweep(now=time.time() + 2 * 24 * 3600), 1)
+        self.assertEqual(self.bucket.uploads, {})
+
+    def test_the_sweep_holds_back_rather_than_empty_the_bucket(self):
+        for index in range(25):
+            self.plant(f'{index:064x}.pmtiles', age_s=7200)
+        with self.app.app_context():
+            self.assertEqual(files.sweep(), 0)
+        self.assertEqual(len(self.bucket.keys('maplayers/')), 25)
+        from storage import sweep as storage_sweep
+
+        self.assertIn('25 of 25 files would have gone', storage_sweep.last()['maplayers']['held_back'])
+
+
+class BucketPackLayerTests(PackLayerTests):
+    in_the_bucket = True
+
+
+class BucketAccountDeletionTests(AccountDeletionTests):
+    in_the_bucket = True
 
 
 class PackOpsFixtureTests(unittest.TestCase):

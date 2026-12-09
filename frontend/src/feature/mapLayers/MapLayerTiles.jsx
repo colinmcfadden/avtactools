@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
+import pmtilesLayer from "./pmtilesLayer";
 
 /*
  * The imported map layers switched on (docs/MAP_LAYERS.md §7): one Leaflet tile layer for each file, in a pane of their own over the
@@ -12,9 +13,19 @@ import L from "leaflet";
  * `{ bounds, key }`, where to go when the key changes (a layer opened, or just made). `onExpired()` is told when a tile fails, so new
  * links are asked for if these may have ended (the hook asks at most once a minute).
  *
- * A tile layer is a GridLayer, so the mission overlay's capture takes it off with the base map (captureOverlay.js): the owner's,
- * 2026-12-06, an imported layer is not part of the overlay. The LZ card shows it as the screen does.
+ * A layer whose link names its PMTiles is read from that file by ranges (pmtilesLayer.js: with a bucket, straight from the bucket,
+ * docs/STORAGE.md §2.2); one with only its tiles' address (a server from before PMTiles, or a layer kept before them and not moved yet)
+ * is a tile layer asking the API, as before.
+ *
+ * Either is a GridLayer, so the mission overlay's capture takes it off with the base map (captureOverlay.js): the owner's, 2026-12-06,
+ * an imported layer is not part of the overlay. The LZ card shows it as the screen does.
  */
+
+/** `{ kind, url }`: how a layer's link is read. A PMTiles link from a bucket is a whole address; one from this API is under `base`. */
+export const sourceOf = (link, base = "") => {
+  if (link?.pmtiles) return { kind: "pmtiles", url: /^https?:\/\//.test(link.pmtiles) ? link.pmtiles : `${base}${link.pmtiles}` };
+  return { kind: "tiles", url: `${base}${link?.tiles ?? ""}` };
+};
 
 export const MAP_LAYER_PANE = "ezpzMapLayerPane";
 export const MAP_LAYER_Z_INDEX = 250;
@@ -57,10 +68,15 @@ const MapLayerTiles = ({ layers = [], links = null, base = "", fit = null, onExp
     });
     let order = 1;
     wanted.forEach((layer, sha) => {
-      const url = `${base}${links.links[sha].tiles}`;
+      const source = sourceOf(links.links[sha], base);
       let tileLayer = made.current.get(sha);
+      if (tileLayer && tileLayer.ezpzKind !== source.kind) {
+        map.removeLayer(tileLayer);
+        made.current.delete(sha);
+        tileLayer = null;
+      }
       if (!tileLayer) {
-        tileLayer = L.tileLayer(url, {
+        const options = {
           pane: MAP_LAYER_PANE,
           className: "ezpz-map-layer",
           bounds: L.latLngBounds(layer.bounds),
@@ -68,15 +84,18 @@ const MapLayerTiles = ({ layers = [], links = null, base = "", fit = null, onExp
           maxNativeZoom: layer.maxzoom,
           maxZoom: 22,
           opacity: layer.opacity / 100,
-          crossOrigin: "anonymous",
           keepBuffer: 1,
-        });
+        };
+        tileLayer = source.kind === "pmtiles"
+          ? pmtilesLayer(source.url, options)
+          : L.tileLayer(source.url, { ...options, crossOrigin: "anonymous" });
+        tileLayer.ezpzKind = source.kind;
         tileLayer.on("tileerror", () => expired.current?.());
         tileLayer.addTo(map);
         made.current.set(sha, tileLayer);
       } else {
         // New links keep the tiles drawn: only those asked for from now come from the new ones.
-        if (tileLayer._url !== url) tileLayer.setUrl(url, true);
+        if (tileLayer._url !== source.url) tileLayer.setUrl(source.url, true);
         tileLayer.setOpacity(layer.opacity / 100);
       }
       tileLayer.setZIndex(order);

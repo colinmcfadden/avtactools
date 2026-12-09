@@ -34,7 +34,7 @@
     <thead>
       <tr>
         <th style="width:28px;"><span class="muted" title="Tick people for the feature above">✓</span></th>
-        <th>User</th><th>Role</th><th>Access</th><th>LZ surveys</th><th>Auth</th><th>Verified</th><th>Joined</th>
+        <th>User</th><th>Role</th><th>Access</th><th>LZ surveys</th><th>Auth</th><th>Verified</th><th title="Their Library's map layers and documents, and those of the packs they own">Stored</th><th>Joined</th>
       </tr>
     </thead>
     <tbody>
@@ -61,10 +61,12 @@
           {% if is_google %}Google{% endif %}{% if is_google and u.local_credential %} · {% endif %}{% if u.local_credential %}Password{% endif %}
         </td>
         <td>{% if verified %}<span class="muted">yes</span>{% else %}<span class="badge badge-off">no</span>{% endif %}</td>
+        {% set s = stored.get(u.id) %}
+        <td class="mono" style="font-size:12px;">{% if s and s.bytes %}{{ human_bytes(s.bytes) }}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="muted" style="font-size:12px;">{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '—' }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="8" class="muted" style="padding:24px;text-align:center;">No users found.</td></tr>
+      <tr><td colspan="9" class="muted" style="padding:24px;text-align:center;">No users found.</td></tr>
       {% endfor %}
     </tbody>
   </table>

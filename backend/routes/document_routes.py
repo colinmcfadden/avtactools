@@ -21,8 +21,11 @@ import sync_support as sync
 from documents import core, files
 from entitlements import require_feature
 from models import SavedDocument, db
+from routes.storage_routes import answer_storage_errors
+from storage import usage as storage_usage
 
 documents_bp = Blueprint('documents', __name__)
+answer_storage_errors(documents_bp)
 
 MAX_NAME = 100
 # A multipart body is the file and a few short fields: anything much past the file's limit is refused before it is read.
@@ -61,6 +64,8 @@ def read_upload():
     data = upload.stream.read(core.MAX_UPLOAD_BYTES + 1)
     if len(data) > core.MAX_UPLOAD_BYTES:
         return None, None, _error('A document can be at most 25 MB.', 413, 'file_too_large')
+    if storage_usage.full(len(data)):
+        return None, None, _error(storage_usage.FULL_WORDS, 507, 'storage_full')
     return data, upload.filename or '', None
 
 

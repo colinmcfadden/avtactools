@@ -49,7 +49,8 @@ jobs:
       # client and the server it will meet cannot drift apart. Those tests run when EZPZ_LIVE_PYTHON points
       # at a Python that has the server's packages, and are skipped without it. The mission brief's routes
       # (routes/brief_routes.py) reach the terrain code, which imports OpenCV (and contourpy for the slope contours), and
-      # the 3D view's LiDAR routes and build queue (routes/lidar_routes.py, lidar/worker.py) import pyproj.
+      # the 3D view's LiDAR routes and build queue (routes/lidar_routes.py, lidar/worker.py) import pyproj. The pack
+      # routes reach the map layers' tile code (maplayers/serve.py), which reads PMTiles with pmtiles.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -58,7 +59,7 @@ jobs:
         run: |
           for p in Flask flask-cors Flask-JWT-Extended Flask-SQLAlchemy SQLAlchemy google-auth PyJWT requests \
                    python-dotenv PyYAML openpyxl pillow rasterio numpy mercantile affine \
-                   opencv-python-headless contourpy pyproj; do
+                   opencv-python-headless contourpy pyproj pmtiles; do
             grep -i "^$p==" backend/requirements.txt
           done | xargs pip install
 

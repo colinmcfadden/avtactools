@@ -48,6 +48,9 @@ from routes.point_sets import point_sets_bp
 from routes.overlay_routes import overlay_bp
 from routes.threat_set_routes import threat_set_bp
 from routes.document_routes import documents_bp
+from routes.storage_routes import storage_bp
+import storage
+from storage import housekeeping as storage_housekeeping
 from documents import files as document_files
 from routes.map_layer_routes import map_layers_bp, complete as complete_map_layer
 from maplayers import files as map_layer_files
@@ -146,6 +149,7 @@ app.register_blueprint(overlay_bp)
 app.register_blueprint(threat_set_bp)
 app.register_blueprint(documents_bp)
 app.register_blueprint(map_layers_bp)
+app.register_blueprint(storage_bp)
 app.register_blueprint(threat_bp)
 app.register_blueprint(route_share_bp)
 app.register_blueprint(overlay_image_bp)
@@ -176,6 +180,8 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     # Imported map layers (docs/MAP_LAYERS.md): uploads a restart left are converted, and files nothing names are swept daily.
     map_layer_jobs.start(app, complete_map_layer)
     map_layer_files.start_sweeping(app)
+    # Users' files in a bucket (docs/STORAGE.md): the VM's cache kept to its size, hourly.
+    storage_housekeeping.start(app)
     # Say at startup what the 3D view will lack, rather than leave it to be
     # found later as a "can't build" panel, or as terrain sitting 30 m off the
     # point cloud. Both have happened after a restart lost its settings.
@@ -184,11 +190,17 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     if os.environ.get("TERRAIN_DATA_DIR") and not terrain_tiles.geoid_grids_available():
         app.logger.warning("3D: geoid grids unavailable, so terrain will sit ~30 m off the "
                            "LiDAR. Set PROJ_NETWORK=ON or install the grids (projsync).")
+    # Users' files in a bucket (docs/STORAGE.md): say at once what is missing, rather than at the first upload.
+    for problem in storage.problems():
+        app.logger.error("Storage: STORAGE_BACKEND is s3 but %s, so users' files cannot be kept (docs/STORAGE.md §6).", problem)
+    if storage.in_bucket() and is_production(os.environ) and not os.environ.get("STORAGE_CACHE_DIR"):
+        app.logger.warning("Storage: STORAGE_CACHE_DIR is not set, so the cache of documents and survey files is in a temporary "
+                           "directory, emptied on redeploy (nothing is lost; they are fetched again).")
     # A survey's photos cannot be taken again; in the temp directory they would go with the next redeploy.
-    if is_production(os.environ) and not os.environ.get("SURVEY_ASSETS_DIR"):
+    if is_production(os.environ) and not storage.in_bucket() and not os.environ.get("SURVEY_ASSETS_DIR"):
         app.logger.warning("LZ surveys: SURVEY_ASSETS_DIR is not set, so photos are kept in a temporary "
                            "directory and lost on redeploy. Point it at a persistent, backed-up mount.")
-    if is_production(os.environ) and not os.environ.get("DOCUMENTS_DIR"):
+    if is_production(os.environ) and not storage.in_bucket() and not os.environ.get("DOCUMENTS_DIR"):
         app.logger.warning("Documents: DOCUMENTS_DIR is not set, so documents are kept in a temporary directory and lost on "
                            "redeploy. Point it at a persistent mount (docs/DOCUMENTS.md §5.1).")
     from maplayers import files as _layer_files
@@ -197,6 +209,9 @@ if not (__name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
     if _layer_store:
         app.logger.warning("Map layers: %s, so a layer would be lost on redeploy: uploads are refused (no_store) until it is a "
                            "persistent mount (docs/MAP_LAYERS.md §5).", _layer_store)
+    if is_production(os.environ) and storage.in_bucket() and not os.environ.get("MAP_LAYERS_DIR"):
+        app.logger.warning("Map layers: MAP_LAYERS_DIR is not set, so their conversions' scratch (up to three times an upload) "
+                           "is in the container's own temporary directory. Point it at a mount with room (docs/STORAGE.md §2.4).")
 
 @app.route('/')
 def health_check():

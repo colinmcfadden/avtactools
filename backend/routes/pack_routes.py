@@ -36,8 +36,10 @@ from models import (
 )
 from routes import document_routes
 from routes.auth import _normalize_email, _valid_email
+from routes.storage_routes import answer_storage_errors
 
 pack_bp = Blueprint('packs', __name__)
+answer_storage_errors(pack_bp)
 
 _CLIENT_OP_ID = re.compile(r'^[\x21-\x7e]{1,64}\Z')       # printable ASCII, as an Idempotency-Key
 _CONTROL = re.compile(r'[\x00-\x1f\x7f]')
@@ -801,10 +803,10 @@ def copy_in(pack_uuid):
 
 
 def _files_present(data, kind='document'):
-    """Whether every file a document's (or a map layer's) data names is on this server's disk."""
+    """Whether every file a document's (or a map layer's) data names is kept (on this machine or in the bucket)."""
     if kind == 'maplayer':
-        return all(layer_files.path_of(digest) for digest in layer_core.hashes_of(data))
-    return all(document_files.path_of(digest) for digest in document_core.hashes_of(data))
+        return all(layer_files.has(digest) for digest in layer_core.hashes_of(data))
+    return all(document_files.has(digest) for digest in document_core.hashes_of(data))
 
 
 def _file_missing(status=409, kind='document'):
@@ -1177,7 +1179,7 @@ def complete_map_layer(upload, data, out_path):
         error = _layer_room_error(pack, layer_core.bytes_of(data))
         if error:
             raise error
-        layer_files.keep(out_path, data['tiles']['sha256'])
+        layer_files.keep(out_path, data['tiles']['sha256'], data['tiles'])
         name = upload['name']
         _add_item(pack, me, target['item'], 'maplayer', name, data, f'{packs.actor_name(me)} added the map layer "{name}".')
         db.session.commit()

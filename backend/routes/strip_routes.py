@@ -18,8 +18,10 @@ from brief import gotenberg, pages
 from entitlements import require_feature
 from maplayers import access as layer_access, core as layer_core
 from models import User, db
+from routes.storage_routes import answer_storage_errors
 
 strip_bp = Blueprint('strips', __name__)
+answer_storage_errors(strip_bp)          # a map layer in a bucket that does not answer (docs/STORAGE.md §5)
 
 # Sixty strips, each with its grid, doghouses and ticks, are a few hundred kilobytes; a brief's model is held to 4 MB.
 MAX_BODY_BYTES = 4 * 1024 * 1024

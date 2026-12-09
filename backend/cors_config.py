@@ -30,7 +30,8 @@ def configure_cors(app, origins):
         },
         # The native apps (and, later, the web) identify themselves with X-EZPZ-Client. The web's LZ surveys
         # save with PATCH and name the revision they were made on with If-Match. X-EZPZ-Session asks for a
-        # cookie session, and is what a page on another site cannot send without a preflight.
-        allow_headers=['Authorization', 'Content-Type', 'If-Match', CLIENT_HEADER, SESSION_HEADER],
+        # cookie session, and is what a page on another site cannot send without a preflight. Range: a map layer's PMTiles read
+        # from a signed link under /api/storage-files (docs/STORAGE.md §2.6), which not every browser lets go without asking.
+        allow_headers=['Authorization', 'Content-Type', 'If-Match', 'Range', CLIENT_HEADER, SESSION_HEADER],
         methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     )

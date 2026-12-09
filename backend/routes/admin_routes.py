@@ -11,7 +11,7 @@ deleted here.
 import functools
 import os
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from flask import (
     Blueprint, render_template, request, redirect, url_for,
@@ -199,9 +199,55 @@ def users():
         .all()
     )
     pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+    from storage import usage as storage_usage
+
     return render_template(
         'admin/users.html', nav_section='users',
-        users=rows, q=q, page=page, pages=pages, total=total,
+        users=rows, q=q, page=page, pages=pages, total=total, stored=storage_usage.by_person(), human_bytes=human_bytes,
+    )
+
+
+def human_bytes(size) -> str:
+    """A size as the admin reads it: 0 B, 980 KB, 1.4 GB."""
+    size = float(size or 0)
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if size < 1024 or unit == 'TB':
+            return f'{size:.0f} {unit}' if unit in ('B', 'KB') else f'{size:.1f} {unit}'
+        size /= 1024
+    return f'{size:.1f} TB'
+
+
+@admin_bp.route('/storage')
+@admin_required
+def storage_page():
+    """Users' files (docs/STORAGE.md D9): what each kind takes, counted from the database; what the bucket held at its last sweep; the
+    cache; scratch; uploads under way; and the people storing most. Read only."""
+    import shutil
+
+    import storage
+    from maplayers import files as layer_files
+    from maplayers import jobs as layer_jobs
+    from storage import sweep as storage_sweep
+    from storage import usage as storage_usage
+
+    kinds = storage_usage.by_kind()
+    people = storage_usage.by_person()
+    top = sorted(people.items(), key=lambda item: item[1]['bytes'], reverse=True)[:25]
+    names = {u.id: u for u in User.query.filter(User.id.in_([uid for uid, _ in top])).all()} if top else {}
+    cache = storage.cache() if storage.in_bucket() else None
+    try:
+        scratch_free = shutil.disk_usage(layer_files.root()).free if os.path.isdir(layer_files.root()) else None
+    except OSError:
+        scratch_free = None
+    with layer_jobs._lock:  # noqa: SLF001 - a read of the uploads' states, as the routes list them
+        uploads = [u for u in layer_jobs._all() if u.get('state') in layer_jobs.OPEN]  # noqa: SLF001
+    return render_template(
+        'admin/storage.html', nav_section='storage', backend=storage.backend(), problems=storage.problems(),
+        bucket=storage.settings()['bucket'] if storage.in_bucket() else None, kinds=kinds,
+        total=sum(k['bytes'] for k in kinds.values()), cap=storage.max_bytes(), sweeps=storage_sweep.last(),
+        cache_bytes=cache.usage() if cache else None, cache_max=cache.max_bytes if cache else None,
+        scratch_free=scratch_free, uploads=uploads, top=[(names.get(uid), entry) for uid, entry in top],
+        human_bytes=human_bytes, when=lambda t: datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
     )
 
 

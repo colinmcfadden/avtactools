@@ -1,7 +1,8 @@
 """Where documents' files are kept, and when they go (docs/DOCUMENTS.md §5).
 
-A PDF, its page text and the original it was made from are each kept under their own SHA-256 in an asset store (the LZ surveys' ``LocalAssetStore``, under
-``DOCUMENTS_DIR``), never in the database: one PDF uploaded twice, or copied into three packs, is one file. A file goes once no live
+A PDF, its page text and the original it was made from are each kept under their own SHA-256 in an asset store (the LZ surveys'
+``LocalAssetStore``, under ``DOCUMENTS_DIR``, or with a bucket its ``BlobAssetStore``, read through the VM's cache: docs/STORAGE.md),
+never in the database: one PDF uploaded twice, or copied into three packs, is one file. A file goes once no live
 Library record and no live pack item names it.
 
 Writing a file and committing the row that names it, and deciding a file is named by nothing and deleting it, each happen under one
@@ -17,7 +18,9 @@ import tempfile
 import threading
 import time
 
-from survey.assets import LocalAssetStore, check_key
+import storage
+from storage import sweep as storage_sweep
+from survey.assets import AssetStore, BlobAssetStore, LocalAssetStore, check_key
 
 from . import core
 
@@ -37,25 +40,37 @@ def root() -> str:
     return os.environ.get('DOCUMENTS_DIR') or os.path.join(tempfile.gettempdir(), 'ezpz-documents')
 
 
-def store() -> LocalAssetStore:
+def store() -> AssetStore:
+    if storage.in_bucket():
+        return BlobAssetStore(storage.blobs('documents'))
     return LocalAssetStore(root())
 
 
 def keep(prepared: core.Prepared) -> None:
-    """Write an upload's PDF, text and original. The caller holds ``held()`` until the row naming them is committed."""
+    """Write an upload's PDF, text and original. The caller holds ``held()`` until the row naming them is committed. In the bucket the
+    PDF is kept as an attachment, so one opened at the bucket's own address is saved, never shown there (docs/STORAGE.md D4)."""
     target = store()
-    target.put(prepared.pdf_sha256, prepared.pdf)
+    target.put(prepared.pdf_sha256, prepared.pdf, 'application/pdf')
     if prepared.text is not None:
-        target.put(prepared.text_sha256, prepared.text)
+        target.put(prepared.text_sha256, prepared.text, 'application/json')
     if prepared.original is not None:
-        target.put(prepared.original_sha256, prepared.original)
+        target.put(prepared.original_sha256, prepared.original, core.MEDIA_TYPES.get(prepared.kind))
 
 
 def path_of(digest) -> str | None:
+    """A path on this machine holding the file (with a bucket, the cache's copy, fetched on a miss); None when it is kept nowhere."""
     try:
         return store().path(check_key(digest))
     except ValueError:
         return None
+
+
+def has(digest) -> bool:
+    """Whether the file is kept, without reading it."""
+    try:
+        return store().has(check_key(digest))
+    except ValueError:
+        return False
 
 
 def _named(digests=None) -> set[str]:
@@ -95,26 +110,14 @@ def release(digests) -> int:
 
 
 def sweep(min_age_s=SWEEP_MIN_AGE_S, now=None) -> int:
-    """Delete every file nothing live names, older than ``min_age_s``, and any half-written one left by a crash; how many went."""
-    now = time.time() if now is None else now
-    base = root()
-    if not os.path.isdir(base):
+    """Delete every file nothing live names, older than ``min_age_s``, and any half-written one left by a crash; how many went
+    (``storage.sweep``: it holds back rather than take most of what is kept)."""
+    kept = storage.blobs('documents')
+    if kept.where == 'local' and not os.path.isdir(kept.root):
         return 0
-    gone = 0
     with _lock:
-        named = _named()
-        for folder, _dirs, names in os.walk(base):
-            for name in names:
-                path = os.path.join(folder, name)
-                try:
-                    if now - os.path.getmtime(path) < min_age_s:
-                        continue
-                    if name.startswith('.incoming-') or (len(name) == 64 and name not in named):
-                        os.unlink(path)
-                        gone += 1
-                except OSError:
-                    continue
-    return gone
+        return storage_sweep.run('documents', kept, _named(), lambda name: name if len(name) == 64 else None,
+                                 min_age_s=min_age_s, now=now)
 
 
 def hashes_held_by(user_id) -> set[str]:
@@ -149,8 +152,8 @@ _FIRST_SWEEP_AFTER_S = 600
 
 
 def start_sweeping(app):
-    """Sweep once ten minutes after startup and then every day, where a deployment keeps documents (``DOCUMENTS_DIR``)."""
-    if not os.environ.get('DOCUMENTS_DIR'):
+    """Sweep once ten minutes after startup and then every day, where a deployment keeps documents (``DOCUMENTS_DIR``, or a bucket)."""
+    if not os.environ.get('DOCUMENTS_DIR') and not storage.in_bucket():
         return None
 
     def run():

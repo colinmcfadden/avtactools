@@ -144,6 +144,9 @@ refused with 503 `conversion_unavailable`: *This server cannot turn Office files
 
 ## 5. Storage
 
+*With `STORAGE_BACKEND=s3` the asset store is the bucket (`documents/<sha>`), read through the VM's cache: `docs/STORAGE.md`. What follows
+holds for either, but for where the bytes are.*
+
 ### 5.1 The asset store
 
 The bytes go in an asset store by SHA-256, as an LZ survey keeps its photos (`survey/assets.py`: `AssetStore`, `LocalAssetStore`, each file

@@ -9,6 +9,8 @@ crafted to crash libtiff, SQLite or PDFium, or to make one spin, costs this proc
 
 It writes how far it has got to ``<folder>/progress.json`` and, last, its answer to ``<folder>/result.json``: ``{"ok": true, "tiles":
 {…}}`` (``core.check_tiles``'s description of the file) or ``{"ok": false, "code", "message"}``, the message the app's own words.
+Beside the MBTiles it writes the same layer as a PMTiles (``out`` with ``.pmtiles`` for its extension), which browsers read by range
+from where it is kept (docs/STORAGE.md §2.2).
 """
 
 from __future__ import annotations
@@ -119,6 +121,9 @@ def main(argv=None) -> int:
 
     try:
         tiles = make(kind, source, out, folder, name, progress)
+        from . import core, pmtiles_file
+
+        pmtiles_file.from_mbtiles(out, os.path.splitext(out)[0] + '.pmtiles', core.check_tiles(tiles), name, progress)
         _write_json(result_path, {'ok': True, 'tiles': tiles})
         return 0
     except MapLayerError as error:

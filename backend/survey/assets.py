@@ -1,7 +1,7 @@
 """Where a survey's photos, 3D captures and (later) printed pages are kept (docs/LZ_SURVEYS.md §3.2).
 
 One small interface, ``AssetStore`` (put, get, delete, by key), so moving from the VM's disk to an S3 bucket is a new class
-and a copy, not a change to the routes. A key is the SHA-256 of the bytes stored, so a file is written once and never
+and a copy, not a change to the routes: ``BlobAssetStore``, over ``storage``'s bucket, with ``STORAGE_BACKEND=s3`` (docs/STORAGE.md). A key is the SHA-256 of the bytes stored, so a file is written once and never
 changed in place; two surveys with the same photo share it.
 
 Photos come from whoever uploads them, so they are read as hostile input: only JPEG and PNG, at most ``MAX_UPLOAD_BYTES``,
@@ -53,7 +53,7 @@ class Prepared:
 class AssetStore:
     """Bytes by key. A key is a SHA-256 in lowercase hex; anything else is refused before it reaches storage."""
 
-    def put(self, key: str, data: bytes) -> None:
+    def put(self, key: str, data: bytes, content_type: str | None = None) -> None:
         raise NotImplementedError
 
     def get(self, key: str) -> bytes | None:
@@ -91,7 +91,7 @@ class LocalAssetStore(AssetStore):
         key = check_key(key)
         return os.path.join(self.root, key[:2], key)
 
-    def put(self, key: str, data: bytes) -> None:
+    def put(self, key: str, data: bytes, content_type: str | None = None) -> None:
         path = self._path(key)
         if os.path.exists(path):
             return  # the same bytes: a key names its content
@@ -131,6 +131,32 @@ class LocalAssetStore(AssetStore):
         return path if os.path.isfile(path) else None
 
 
+class BlobAssetStore(AssetStore):
+    """The same interface over ``storage``'s blobs of a kind: the bucket, read through the VM's cache (``path`` is the cache's copy,
+    fetched on a miss), and the old folder while files are moved (docs/STORAGE.md §2.4, D6)."""
+
+    def __init__(self, blobs):
+        self.blobs = blobs
+
+    def put(self, key: str, data: bytes, content_type: str | None = None) -> None:
+        self.blobs.put_bytes(check_key(key), data, content_type)
+
+    def get(self, key: str) -> bytes | None:
+        return self.blobs.get_bytes(check_key(key))
+
+    def delete(self, key: str) -> None:
+        self.blobs.delete(check_key(key))
+
+    def exists(self, key: str) -> bool:
+        return self.blobs.exists(check_key(key))
+
+    def has(self, key: str) -> bool:
+        return self.blobs.exists(check_key(key))
+
+    def path(self, key: str) -> str | None:
+        return self.blobs.local_path(check_key(key))
+
+
 def default_root() -> str:
     """``SURVEY_ASSETS_DIR``, else a folder in the system's temp directory (a bare local run: lost on reboot, so a deployment sets it)."""
     return os.environ.get("SURVEY_ASSETS_DIR") or os.path.join(tempfile.gettempdir(), "ezpz-survey-assets")
@@ -138,6 +164,10 @@ def default_root() -> str:
 
 def store() -> AssetStore:
     """The store the routes use. Read afresh each time, so a test (or a change of setting) is seen without a restart."""
+    import storage
+
+    if storage.in_bucket():
+        return BlobAssetStore(storage.blobs('surveys'))
     return LocalAssetStore(default_root())
 
 
