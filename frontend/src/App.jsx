@@ -69,6 +69,7 @@ import ThreatDialog from "./feature/threats/ThreatDialog";
 import ThreatExportModal from "./feature/threats/ThreatExportModal";
 import MissionOverlayDialog from "./feature/missionOverlay/MissionOverlayDialog";
 import StripChartsDialog from "./feature/stripExport/StripChartsDialog";
+import MissionPdfDialog from "./feature/missionPdf/MissionPdfDialog";
 import { routeReady } from "./feature/stripExport/stripExport";
 import UnitBuilder from "./feature/unit/UnitBuilder";
 import { useLzWorkspace } from "./feature/lzWorkspace/useLzWorkspace";
@@ -702,6 +703,8 @@ function App() {
   const [showOverlay, setShowOverlay] = useState(false);
   // The strip charts dialog (feature/stripExport).
   const [showStrips, setShowStrips] = useState(false);
+  // The mission PDF dialog (feature/missionPdf).
+  const [showMissionPdf, setShowMissionPdf] = useState(false);
   // The top bar's Export menu: the whole mission as one image, and every open threat in one file.
   const exportKinds = [
     feat.exports && {
@@ -1983,7 +1986,24 @@ function App() {
     text: stripRoutes.some(routeReady) ? "The routes on the map as kneeboard strips · .pdf to print" : "No route with two named points is shown",
     disabled: !stripRoutes.some(routeReady),
   };
-  const menuExportKinds = stripsKind ? [...exportKinds.filter((k) => k.kind === "overlay"), stripsKind, ...exportKinds.filter((k) => k.kind !== "overlay")] : exportKinds;
+  // The Export menu's mission PDF: everything the map shows of the plan, on landscape pages with its tables.
+  const pdfThreats = feat.threats ? threats.filter((t) => t.visible !== false) : [];
+  const pdfLzs = lzCards.filter((d) => d?.target);
+  const somethingPlanned = stripRoutes.length > 0 || shownFlots.length > 0 || shownPhaseLines.length > 0 || pdfThreats.length > 0
+    || pdfLzs.length > 0 || shownPointSets.some((set) => set.visible !== false && set.points?.length > 0);
+  const missionPdfKind = feat.exports && {
+    kind: "missionPdf",
+    icon: "file",
+    title: "Mission PDF",
+    text: somethingPlanned ? "Overview, pages at 1:50,000 or 1:100,000, nav logs and tables · .pdf" : "Nothing is planned on the map",
+    disabled: !somethingPlanned,
+  };
+  const menuExportKinds = [
+    ...exportKinds.filter((k) => k.kind === "overlay"),
+    stripsKind,
+    missionPdfKind,
+    ...exportKinds.filter((k) => k.kind !== "overlay"),
+  ].filter(Boolean);
   const selectCard = (id) => {
     if (lzWorkspace.workspace.diagramsById[id]) handleSelectDiagram(id);
     else if (packItemOf(id)) packs.packLz.openItem(packLocalRef(id).item);
@@ -2174,7 +2194,13 @@ function App() {
           maplayer: feat.map_layers ? feat.cloud_save || (inPack && !packs.readOnly) : undefined,
         }}
         exportKinds={menuExportKinds}
-        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : kind === "strips" ? setShowStrips(true) : setShowThreatExport({ setId: null }))}
+        onExport={(kind) => (kind === "overlay"
+          ? setShowOverlay(true)
+          : kind === "strips"
+            ? setShowStrips(true)
+            : kind === "missionPdf"
+              ? setShowMissionPdf(true)
+              : setShowThreatExport({ setId: null }))}
         pack={packs.topPack}
         packStatus={packs.topStatus ?? "live"}
         people={packPeople}
@@ -3061,6 +3087,21 @@ function App() {
           defaultName={inPack ? packs.meta?.name || "ROUTES" : "ROUTES"}
           notify={toast}
           onClose={() => setShowStrips(false)}
+        />
+      )}
+
+      {showMissionPdf && (
+        <MissionPdfDialog
+          routes={stripRoutes}
+          flots={shownFlots}
+          phaseLines={shownPhaseLines}
+          threats={pdfThreats}
+          lzs={pdfLzs}
+          pointSets={shownPointSets}
+          winds={winds}
+          defaultName={inPack ? packs.meta?.name || "MISSION" : "MISSION"}
+          notify={toast}
+          onClose={() => setShowMissionPdf(false)}
         />
       )}
 

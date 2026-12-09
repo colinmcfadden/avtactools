@@ -43,6 +43,7 @@ from routes.auth import auth_bp, keep_unconfirmed_mil_addresses_pending
 from routes.lz_routes import lz_bp
 from routes.brief_routes import brief_bp
 from routes.strip_routes import strip_bp
+from routes.mission_pdf_routes import mission_pdf_bp
 from routes.saved_routes import saved_routes_bp
 from routes.point_sets import point_sets_bp
 from routes.overlay_routes import overlay_bp
@@ -140,6 +141,7 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(lz_bp)
 app.register_blueprint(brief_bp)
 app.register_blueprint(strip_bp)
+app.register_blueprint(mission_pdf_bp)
 app.register_blueprint(saved_routes_bp)
 app.register_blueprint(point_sets_bp)
 app.register_blueprint(overlay_bp)

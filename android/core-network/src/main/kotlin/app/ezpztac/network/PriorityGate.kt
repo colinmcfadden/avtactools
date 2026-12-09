@@ -52,6 +52,7 @@ public object PriorityPaths {
         "/brief/pdf",
         "/overlay-image",       // a mission overlay cut into tiles (web only so far)
         "/strips/pdf",          // strip charts on their own, printed (web only so far)
+        "/mission/pdf",         // a whole mission's maps and tables, printed (web only so far)
     )
 
     /**

@@ -86,7 +86,7 @@ class PriorityGateTest {
         val recorded = Fixtures.load("network/priority.json")
         assertEquals(
             recorded.getValue("heavyPaths").jsonArray.map { it.jsonPrimitive.content }.toSet(),
-            setOf("/analyze-field", "/terrain-analysis", "/threat-mask", "/export-package", "/generate-excel", "/brief/pdf", "/overlay-image", "/strips/pdf"),
+            setOf("/analyze-field", "/terrain-analysis", "/threat-mask", "/export-package", "/generate-excel", "/brief/pdf", "/overlay-image", "/strips/pdf", "/mission/pdf"),
         )
         // The web writes its regular expressions' sources, each `/` escaped; the uploads here are the same three.
         assertEquals(

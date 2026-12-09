@@ -7,7 +7,7 @@ EZ-PZ is a map-based planning tool for helicopter landing zone / pickup zone (LZ
 The interface has four parts:
 
 - **Left panel** — MGRS search, LZ/PZ analysis data, placement tools, export, and route tools.
-- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, **Export** (a mission overlay, strip charts of the routes, or every open threat as one file), the **Library** button, and your account (sign out is in its menu).
+- **Top bar** — where your work is saved (**Library**, your own; Mission Packs come later), **Import**, **Export** (a mission overlay, strip charts of the routes, a mission PDF, or every open threat as one file), the **Library** button, and your account (sign out is in its menu).
 - **Map** — the working area, with the zoom buttons at its top-left.
 - **Dock** (right) — one panel at a time, picked from the icons on its right edge: **LZ/PZ**, **Routes**, **Threats** and **Imports**. Click the open panel's icon again to fold it away. A small amber dot on an icon means something there has unsaved changes. On a narrow window the dock is a sheet along the bottom: drag its handle up or down, or tap a tab.
 
@@ -385,6 +385,32 @@ The strips are printed by the server when you press **Download PDF** and nothing
 ![Two kneeboard cards a page at 1:25,000: the route runs to the first card's edge and the second finishes it, the doghouses clear of the line and the tick marks](images/strip-export/page-cards.jpg)
 
 ![Three strips a page at 1:25,000](images/strip-export/page-topo.jpg)
+
+### Mission PDF
+
+**Export → Mission PDF** in the top bar prints **the whole mission as a map book on landscape pages**, for a simulator or to keep everyone's picture the same: an overview of everything planned, pages at a set scale over the routes, then the tables.
+
+- **The overview** (page 1) fits everything planned on one page at a round scale (1:200,000, 1:250,000…; never larger than 1:25,000), with the MGRS grid every 10 km. Each page of the book is a numbered rectangle on it, and beside the map **Pages at 1:50,000** lists them with what each covers (*ALPHA: CP1*, *BRAVO: TGT · LZ HAWK*).
+- **The pages** cover the routes (and every LZ/PZ's target) as a grid of sheets laid over the mission, so neighbouring sheets meet edge to edge with 1 cm of overlap each side; only the sheets a route or a target reaches are printed. They are numbered from 2 in reading order, so a sheet's number is its page in the PDF. Each has the MGRS grid every kilometre with its digits round the edge, a scale bar and a north arrow on the map, and beside it the grid zone and squares, **Where it lies** (the sheet's place on a small copy of the overview), **Adjoining pages** (which sheet is north, east, south and west) and **On this page**. Where another printed sheet lies beyond an edge or a corner, its number is on the map there, with an arrow to it.
+- **What is drawn**: every route shown on the map with its named points (an IP a square, a target a triangle, a checkpoint a circle), the FLOT and phase lines, every shown threat with its detection ring (dashed) and engagement ring, each open LZ/PZ's target and boundary, and the local points of every shown set. Hidden routes, threats and point sets are left out. Not drawn: the routes' doghouses and tick marks, your own map layers and the slope map.
+- **The tables**, after the maps: a **nav log** for each route, as its plan in the Routes panel has it (each point's grid, course, distance, leg time, elapsed time, clock time, altitude, airspeed and ground speed, then the totals); the **threats** (grid, detection and engagement ranges, notes); and the **LZ/PZs** (grid, elevation, size, landing heading and the slope call at that heading, or that it has not been analysed).
+
+In the dialog:
+
+- **Paper**: *Letter* (the default), *Tabloid*, *A4* or *A3*, all landscape. Letter and A4 print at most 24 pages at once, Tabloid and A3 at most 12; past that the dialog says how many the routes need and asks for a smaller scale or larger paper.
+- **Pages at**: *1:50,000* (the default) or *1:100,000*. Each says how much ground a page covers on the paper chosen: on Letter, 10 by 9.1 km at 1:50,000.
+- **Base map**: *Topo* (USGS's topographic map), *Imagery* (USDA's NAIP; the topographic map outside the lower 48) or *Sectional* (the FAA's VFR charts, which are 1:500,000 charts and so look coarse enlarged to 1:50,000). Mapbox's maps are never printed: their terms do not allow it.
+- **Name**: at the top of each page, and the file's name (`NAME map.pdf`). In a Mission Pack it starts as the pack's name.
+
+The PDF is printed by the server when you press **Download PDF** and nothing is kept there; it takes a few seconds, longer for a big mission. It needs the server's PDF printer; where there is none, the dialog says so. Print at 100% (no "fit to page") so the scale holds.
+
+![The Mission PDF dialog](images/mission-pdf/dialog.jpg)
+
+![The overview: the routes, the FLOT and phase lines, a threat's rings, an LZ/PZ and local points, with the book's pages numbered on it and listed beside it](images/mission-pdf/overview.jpg)
+
+![A page at 1:50,000 with the 1 km grid, where it lies on the overview, the pages adjoining it and the arrows to them at its edges](images/mission-pdf/page.jpg)
+
+![The tables: a nav log for each route, the threats and the LZ/PZs](images/mission-pdf/tables.jpg)
 
 ## 7. On a phone
 
