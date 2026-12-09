@@ -1,0 +1,38 @@
+{
+  "generatedBy": "frontend/src/contracts/missionLayoutFixtures.test.js (UPDATE_CONTRACTS=1)",
+  "papers": {
+    "letter": {
+      "width": 11,
+      "height": 8.5,
+      "mapWidth": 7.85,
+      "mapHeight": 7.14,
+      "maxPages": 24
+    },
+    "tabloid": {
+      "width": 17,
+      "height": 11,
+      "mapWidth": 13.85,
+      "mapHeight": 9.64,
+      "maxPages": 12
+    },
+    "a4": {
+      "width": 11.69,
+      "height": 8.27,
+      "mapWidth": 8.54,
+      "mapHeight": 6.91,
+      "maxPages": 24
+    },
+    "a3": {
+      "width": 16.54,
+      "height": 11.69,
+      "mapWidth": 13.39,
+      "mapHeight": 10.33,
+      "maxPages": 12
+    }
+  },
+  "scales": [
+    50000,
+    100000
+  ],
+  "overlapCm": 1
+}

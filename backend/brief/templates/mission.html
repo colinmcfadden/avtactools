@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+  @page { size: {{ paper.width }}in {{ paper.height }}in; margin: 0.62in 0.5in 0.62in 0.5in; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 8pt; line-height: 1.3; color: #16181b; }
+  /* A map page: the map, its size exactly the paper's map box so its scale holds, and a column beside it. */
+  .sheet { display: flex; gap: {{ gap_in }}in; align-items: flex-start; break-inside: avoid; }
+  .sheet + .sheet, .tables { break-before: page; }
+  .map { position: relative; box-sizing: content-box; width: {{ paper.mapWidth }}in; height: {{ paper.mapHeight }}in; flex: none;
+         border: 0.6pt solid #16181b; }
+  .map img { display: block; width: 100%; height: 100%; }
+  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .side { width: {{ side_in }}in; flex: none; max-height: {{ paper.mapHeight }}in; overflow: hidden; display: flex; flex-direction: column; gap: 7pt; }
+  .side h1 { font-size: 13pt; margin: 0; line-height: 1.1; overflow-wrap: anywhere; }
+  .side h2 { font-size: 7pt; letter-spacing: 0.06em; text-transform: uppercase; color: #555b62; margin: 0 0 2pt; }
+  .side .scale { font-size: 15pt; font-weight: 800; line-height: 1; }
+  .side .muted { color: #555b62; }
+  .side ul { list-style: none; margin: 0; padding: 0; }
+  .side li { margin: 0 0 1.5pt; overflow-wrap: anywhere; }
+  .box { border: 0.6pt solid #8a857a; padding: 4pt 5pt; }
+  .locator { position: relative; width: {{ locator_w }}in; height: {{ locator_h }}in; border: 0.6pt solid #16181b; }
+  .locator img { display: block; width: 100%; height: 100%; }
+  .locator svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* The pages round this one, as a map sheet's adjoining sheets: this page in the middle. */
+  .adjoining { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  .adjoining td { border: 0.6pt solid #8a857a; text-align: center; font-size: 8pt; height: 15pt; color: #16181b; }
+  .adjoining td.here { background: #16181b; color: #fff; font-weight: 800; }
+  .adjoining td.none { color: #c2bdb2; }
+  .index li b { display: inline-block; min-width: 14pt; }
+  .legend li { display: flex; align-items: center; gap: 5pt; }
+  .legend svg { flex: none; width: 22pt; height: 9pt; }
+  /* The tables: one after another on landscape pages, their heads repeated where one breaks. */
+  .tables h2 { font-size: 11pt; margin: 0 0 3pt; }
+  .tables section { margin: 0 0 12pt; }
+  .tables .summary { color: #555b62; margin: 0 0 4pt; }
+  table.rows { width: 100%; border-collapse: collapse; font-size: 7.5pt; }
+  /* Every route's nav log in the same columns, so several read down the page as one. */
+  table.navlog { table-layout: fixed; }
+  table.rows th { text-align: left; font-size: 6.5pt; text-transform: uppercase; letter-spacing: 0.04em; color: #555b62;
+                  border-bottom: 0.8pt solid #16181b; padding: 2pt 4pt; }
+  table.rows td { border-bottom: 0.4pt solid #c9c4b8; padding: 2.5pt 4pt; vertical-align: top; overflow-wrap: anywhere; }
+  table.rows tr { break-inside: avoid; }
+  table.rows tfoot td { border-top: 0.8pt solid #16181b; border-bottom: none; font-weight: 700; }
+  td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .notes { color: #8a5a00; margin: 3pt 0 0; }
+</style>
+</head>
+<body>
+{%- macro legend() %}
+<div>
+  <h2>Legend</h2>
+  <ul class="legend">
+    <li><svg viewBox="0 0 44 18"><line x1="2" y1="9" x2="42" y2="9" stroke="#101317" stroke-width="6" stroke-opacity="0.6"/><line x1="2" y1="9" x2="42" y2="9" stroke="#3b82f6" stroke-width="3"/><circle cx="22" cy="9" r="4.5" fill="#101317" stroke="#3b82f6" stroke-width="2"/></svg>Route and its points</li>
+    {% if has_lzs %}<li><svg viewBox="0 0 44 18"><rect x="15" y="2" width="14" height="14" fill="#101317" stroke="#ffd166" stroke-width="3"/></svg>LZ/PZ and its boundary</li>{% endif %}
+    {% if has_threats %}<li><svg viewBox="0 0 44 18"><line x1="2" y1="5" x2="42" y2="5" stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="6 4"/><line x1="2" y1="13" x2="42" y2="13" stroke="#ef4444" stroke-width="2.5"/></svg>Threat detection (dashed) and engagement rings</li>{% endif %}
+    {% if has_lines %}<li><svg viewBox="0 0 44 18"><line x1="2" y1="9" x2="42" y2="9" stroke="#ffffff" stroke-width="7"/><line x1="2" y1="9" x2="42" y2="9" stroke="#0b0f14" stroke-width="2.5"/></svg>Phase line</li>
+    <li><svg viewBox="0 0 44 18"><line x1="2" y1="12" x2="42" y2="12" stroke="#2f8fff" stroke-width="2.5"/><path d="M2,12 A5,5 0 0 1 12,12 A5,5 0 0 1 22,12 A5,5 0 0 1 32,12 A5,5 0 0 1 42,12" fill="none" stroke="#2f8fff" stroke-width="2"/></svg>FLOT</li>{% endif %}
+    {% if has_local %}<li><svg viewBox="0 0 44 18"><circle cx="22" cy="9" r="4" fill="#c9d0d8" stroke="#101317" stroke-width="1.5"/></svg>Local point</li>{% endif %}
+  </ul>
+</div>
+{%- endmacro %}
+
+<section class="sheet">
+  <div class="map"><img src="overview.jpg" alt="">{{ overview.svg }}</div>
+  <div class="side">
+    <div>
+      <h1>{{ name }}</h1>
+      <div class="muted">Overview of the mission</div>
+    </div>
+    <div>
+      <div class="scale">{{ overview.scale }}</div>
+      <div class="muted">{{ overview.per_cm }} · north up</div>
+    </div>
+    <div class="box">
+      <h2>Grid</h2>
+      <div>{{ overview.grid_words }}</div>
+      {% if overview.squares %}<div class="muted">{{ overview.squares }}</div>{% endif %}
+    </div>
+    {% if index %}
+    <div>
+      <h2>Pages at {{ scale }}</h2>
+      <ul class="index">
+        {% for entry in index %}<li><b>{{ entry.n }}</b>{{ entry.covers | join(' · ') if entry.covers else 'Part of a route' }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {{ legend() }}
+    <div class="muted">{{ source_words }}</div>
+  </div>
+</section>
+
+{% for page in pages %}
+<section class="sheet">
+  <div class="map"><img src="{{ page.file }}" alt="">{{ page.svg }}</div>
+  <div class="side">
+    <div>
+      <h1>{{ name }}</h1>
+      <div class="muted">Page {{ page.n }}</div>
+    </div>
+    <div>
+      <div class="scale">{{ scale }}</div>
+      <div class="muted">{{ per_cm }} · north up</div>
+    </div>
+    <div class="box">
+      <h2>Grid</h2>
+      <div>{{ page.grid_words }}</div>
+      {% if page.squares %}<div class="muted">{{ page.squares }}</div>{% endif %}
+    </div>
+    {% if page.locator %}
+    <div>
+      <h2>Where it lies</h2>
+      <div class="locator"><img src="overview.jpg" alt=""><svg viewBox="0 0 {{ view_w }} {{ view_h }}" preserveAspectRatio="none"><polygon points="{{ page.locator }}" fill="#ffd166" fill-opacity="0.35" stroke="#0b0f14" stroke-width="14"/></svg></div>
+    </div>
+    {% endif %}
+    <div>
+      <h2>Adjoining pages</h2>
+      <table class="adjoining">
+        {% for row in page.adjoining %}<tr>{% for cell in row %}<td class="{% if cell.here %}here{% elif cell.n is none %}none{% endif %}">{{ cell.n if cell.n is not none else '·' }}</td>{% endfor %}</tr>{% endfor %}
+      </table>
+    </div>
+    {% if page.covers %}
+    <div>
+      <h2>On this page</h2>
+      <ul>{% for line in page.covers %}<li>{{ line }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <div class="muted">{{ source_words }}</div>
+  </div>
+</section>
+{% endfor %}
+
+{% if tables.navLogs or tables.threats or tables.lzs %}
+<div class="tables">
+  {% for log in tables.navLogs %}
+  <section>
+    <h2>Nav log · {{ log.name }}</h2>
+    {% if log.summary %}<div class="summary">{{ log.summary }}</div>{% endif %}
+    <table class="rows navlog">
+      <colgroup>{% for width in (3, 10, 8, 15, 6, 6, 6, 7, 7, 15, 10, 7) %}<col style="width: {{ width }}%">{% endfor %}</colgroup>
+      <thead><tr>{% for col in nav_columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in log.rows %}<tr>{% for cell in row %}<td class="{{ 'num' if loop.index0 in (0, 4, 5, 6, 7, 8, 11) else '' }}">{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+      {% if log.totals %}<tfoot><tr><td colspan="{{ nav_columns | length }}">{{ log.totals }}</td></tr></tfoot>{% endif %}
+    </table>
+    {% for note in log.notes %}<div class="notes">{{ note }}</div>{% endfor %}
+  </section>
+  {% endfor %}
+  {% if tables.threats %}
+  <section>
+    <h2>Threats</h2>
+    <table class="rows">
+      <thead><tr>{% for col in threat_columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in tables.threats %}<tr>{% for cell in row %}<td class="{{ 'num' if loop.index0 in (2, 3) else '' }}">{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
+  {% if tables.lzs %}
+  <section>
+    <h2>LZ/PZs</h2>
+    <table class="rows">
+      <thead><tr>{% for col in lz_columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in tables.lzs %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+</body>
+</html>
