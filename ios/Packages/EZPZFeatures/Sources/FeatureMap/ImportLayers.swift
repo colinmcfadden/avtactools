@@ -63,7 +63,7 @@ extension MapLibreMap.Coordinator {
     }
 
     func showOverlays(_ scene: OverlayScene) {
-        guard let overlaySource, let style = view?.style, drawnOverlays != scene else { return }
+        guard let overlaySource, let style = loadedStyle, drawnOverlays != scene else { return }
         drawnOverlays = scene
         overlaySource.shape = try? MLNShape(data: Data(scene.geoJson().utf8), encoding: String.Encoding.utf8.rawValue)
         // The pictures: each a source and a raster layer of its own, under the shapes; the old ones taken away first.
@@ -99,7 +99,7 @@ public struct PointNamesOverlay: View {
 
     public var body: some View {
         let _ = store.drawn
-        let middle = store.view.map { ScreenPoint(x: $0.bounds.midX, y: $0.bounds.midY) } ?? ScreenPoint(x: 0, y: 0)
+        let middle = store.middle
         let labels = store.points.labelled(zoom: store.camera?.zoom ?? 0, middle: middle) { at in
             store.point(of: at).map { ScreenPoint(x: $0.x, y: $0.y) }
         }

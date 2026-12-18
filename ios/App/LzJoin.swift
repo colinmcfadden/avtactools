@@ -86,23 +86,28 @@ struct ServicesSync: SyncRequests {
 }
 
 /// What the map asks of the open LZ/PZ and the open set of routes, in Android's order (`HomeViewModel.mapTapped`): a boundary's corner, a
-/// backstop's point or a tool's graphic while one is drawn; a route's point while one is drawn; a planning graphic; a route or its point;
+/// backstop's point or a tool's graphic while one is drawn; a route's point while one is drawn; a planning graphic; a threat; a route or its point;
 /// a corner of the boundary; else what is held is put down, and a tap with nothing to put down is the frame's. A press picks up a
-/// graphic, a backstop's arrow or the measurement line, else a route's point; Apple Pencil draws a boundary's corners and a backstop's line.
+/// graphic, a backstop's arrow or the measurement line, else a threat, else a route's point; Apple Pencil draws a boundary's corners and a backstop's line.
 @MainActor
 final class MapHandler: MapInteraction {
     let lz: LzWorkspace
     let routes: RouteWorkspace
     let points: PointsWorkspace
     let measures: MeasuresWorkspace
+    let threats: ThreatsWorkspace
     let map: MapStore
     private var draggingRoute = false
 
-    init(lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, measures: MeasuresWorkspace, map: MapStore) {
+    init(
+        lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, measures: MeasuresWorkspace, threats: ThreatsWorkspace,
+        map: MapStore
+    ) {
         self.lz = lz
         self.routes = routes
         self.points = points
         self.measures = measures
+        self.threats = threats
         self.map = map
     }
 
@@ -116,8 +121,17 @@ final class MapHandler: MapInteraction {
         let scene = map.lz.scene
         if let graphic = LzHitTest.graphic(scene, at: tap.point, zoom: tap.zoom, project: tap.project) {
             routes.selection.releasePoint()
+            threats.putDown()
             return lz.tapped(at: tap.at, graphic: graphic, corner: nil)
         }
+        // A threat beats a route or a local point under the finger: it is the thing a crew least wants to miss. The one held is put down.
+        if let pin = ThreatHitTest.pick(map.threats, at: tap.point, reach: reach, project: tap.project) {
+            releaseAllButThreats()
+            threats.hold(pin.id)
+            return true
+        }
+        let threatDown = threats.held != nil
+        threats.putDown()
         if let hit = RouteHitTest.pick(map.routes, at: tap.point, reach: reach, project: tap.project) {
             lz.editor.deselect()
             lz.releaseCorner()
@@ -147,10 +161,18 @@ final class MapHandler: MapInteraction {
             return true
         }
         let putDown = lz.tapped(at: tap.at, graphic: nil, corner: nil)
-        let pointDown = points.held != nil || measures.held != nil
+        let pointDown = threatDown || points.held != nil || measures.held != nil
         points.held = nil
         measures.held = nil
         return routes.tapped(at: tap.at, hit: nil) || putDown || pointDown
+    }
+
+    private func releaseAllButThreats() {
+        lz.editor.deselect()
+        lz.releaseCorner()
+        routes.selection.releasePoint()
+        points.held = nil
+        measures.held = nil
     }
 
     func mapPressed(_ tap: MapTap) -> Bool {
@@ -159,11 +181,19 @@ final class MapHandler: MapInteraction {
             return true
         }
         if lz.pressed(at: tap.at, target: LzHitTest.press(map.lz.scene, at: tap.point, zoom: tap.zoom, project: tap.project)) {
+            threats.putDown()
+            return true
+        }
+        if let pin = ThreatHitTest.pick(map.threats, at: tap.point, reach: reach, project: tap.project),
+            threats.pickUp(pin.id, at: tap.at)
+        {
+            releaseAllButThreats()
             return true
         }
         let hit = RouteHitTest.pick(map.routes, at: tap.point, reach: reach, project: tap.project)
         guard routes.pressed(at: tap.at, hit: hit) else { return false }
         lz.editor.deselect()
+        threats.putDown()
         draggingRoute = true
         return true
     }
@@ -171,6 +201,10 @@ final class MapHandler: MapInteraction {
     func mapDragged(_ tap: MapTap) {
         if measures.dragging {
             measures.dragged(to: tap.at)
+            return
+        }
+        if threats.isDragging {
+            threats.dragged(to: tap.at)
             return
         }
         if draggingRoute {
@@ -186,6 +220,10 @@ final class MapHandler: MapInteraction {
     func mapDragEnded() {
         if measures.dragging {
             Task { await measures.dragEnded() }
+            return
+        }
+        if threats.isDragging {
+            threats.dragEnded()
             return
         }
         if draggingRoute {
@@ -215,6 +253,22 @@ extension MeasuresWorkspace {
                     held: held == HeldLine(setId: line.setId, kind: line.kind, lineId: line.lineId))
             },
             draft: draft?.points ?? [], draftKind: draft.map { $0.kind == .flot ? .flot : .phaseLine })
+    }
+}
+
+extension ThreatsWorkspace {
+    /// What the map draws of the threats: the shown ones, their rings but where this device leaves them off, and the masks still theirs.
+    func mapScene() -> ThreatScene {
+        var pictures: [String: [ThreatScene.Mask]] = [:]
+        if offered {
+            for (id, mask) in masks.drawn {
+                pictures[id] = mask.images.map {
+                    ThreatScene.Mask(
+                        id: "\(id)-\($0.type)", south: mask.south, west: mask.west, north: mask.north, east: mask.east, dataUri: $0.dataUri)
+                }
+            }
+        }
+        return ThreatScene.of(entries, held: held, masks: pictures, ringsOff: Set(display.ringsOff))
     }
 }
 

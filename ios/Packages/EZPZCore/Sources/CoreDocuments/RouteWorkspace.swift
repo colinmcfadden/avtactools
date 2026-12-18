@@ -957,6 +957,7 @@ public final class RouteWorkspace {
         moves = [:]
         repository.release()
         library = []
+        restored = false
     }
 
     private func fail(_ message: String?) { error = message }

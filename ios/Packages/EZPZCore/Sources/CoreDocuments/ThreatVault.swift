@@ -55,7 +55,8 @@ public final class InMemoryThreatVault: ThreatVault {
 
 /// The file, sealed with AES-GCM under a key of its own (the app keeps it in the Keychain, for this device and while it is unlocked), as
 /// Android's `EncryptedThreatVault` is under a Keystore key. Written whole through a temporary file and renamed, protected while the
-/// device is locked, and kept out of backups. Anything unreadable is removed and is no picture.
+/// device is locked, and kept out of backups. A file whose bytes do not open is removed and is no picture; one that cannot be read at all
+/// now (the device is locked), or whose key cannot be, is left as it is.
 public final class SealedThreatVault: ThreatVault {
     private let url: URL
     private let key: () -> SymmetricKey?
@@ -67,7 +68,8 @@ public final class SealedThreatVault: ThreatVault {
 
     public func load() -> ThreatPicture? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        guard let sealed = try? Data(contentsOf: url), let key = key(), let box = try? AES.GCM.SealedBox(combined: sealed),
+        guard let sealed = try? Data(contentsOf: url), let key = key() else { return nil }
+        guard let box = try? AES.GCM.SealedBox(combined: sealed),
             let opened = try? AES.GCM.open(box, using: key), let picture = ThreatPicture(bytes: opened)
         else {
             wipe()

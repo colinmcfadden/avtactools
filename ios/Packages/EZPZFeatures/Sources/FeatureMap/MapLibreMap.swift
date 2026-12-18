@@ -88,6 +88,7 @@ public struct MapLibreMap: UIViewRepresentable {
         context.coordinator.showRoutes(store.routes)
         context.coordinator.showPoints(store.points)
         context.coordinator.showOverlays(store.overlays)
+        context.coordinator.showThreats(store.threats)
     }
 
     @MainActor
@@ -114,6 +115,12 @@ public struct MapLibreMap: UIViewRepresentable {
         var overlaySource: MLNShapeSource?
         var drawnOverlays: OverlayScene?
         var pictureIds: [String] = []
+        // The threats' rings and masks (ThreatLayers.swift).
+        var threatSource: MLNShapeSource?
+        var drawnThreats: ThreatScene?
+        var drawnMasks: [ThreatScene.Mask] = []
+        /// The style the layers are in, the map's or a card's (`CardCapture`).
+        weak var loadedStyle: MLNStyle?
         var drawnSlope: SlopeImage??
         var doubleTaps: [UIGestureRecognizer] = []
         weak var singleTap: UIGestureRecognizer?
@@ -157,12 +164,19 @@ public struct MapLibreMap: UIViewRepresentable {
 
         public func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installGrid(in: style)
+            installPlan(in: style)
+            store.cameraMoved(byHand: false)
+            store.settleGrid()
+        }
+
+        /// Everything planned, from the overlays brought in up to the local points: the map's, and an LZ card's.
+        func installPlan(in style: MLNStyle) {
+            loadedStyle = style
             installOverlays(in: style)
+            installThreats(in: style)
             installLz(in: style)
             installRoutes(in: style)
             installPoints(in: style)
-            store.cameraMoved(byHand: false)
-            store.settleGrid()
         }
 
         public func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {

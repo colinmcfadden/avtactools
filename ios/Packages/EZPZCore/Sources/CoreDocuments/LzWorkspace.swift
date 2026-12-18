@@ -553,6 +553,7 @@ public final class LzWorkspace {
         analysis.clear()
         weather.clear()
         library = []
+        restored = false
     }
 
     private func run<T>(_ fallback: String, _ block: () async throws -> T) async -> T? {

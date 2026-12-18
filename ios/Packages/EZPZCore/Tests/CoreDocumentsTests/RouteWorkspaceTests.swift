@@ -48,6 +48,20 @@ func routeWorkspace() -> RouteWorkspace {
         #expect(w.notice == "Saved as HAWK.")
     }
 
+    @Test func signingInAgainBringsTheSetsAndTheOpenOneBack() async throws {
+        let w = routeWorkspace()
+        await w.restore()
+        await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))
+        w.addAtCrosshair(LatLon(lat: 34.61, lon: -84.21))
+        w.finishDrawing()
+        let id = try #require(w.session.activeId)
+        await w.signedOut()
+        #expect(w.library.isEmpty && w.session.active == nil)
+        await w.restore()
+        #expect(w.library.map(\.uuid) == [id])
+        #expect(w.session.activeId == id)
+    }
+
     @Test func aPointsRoleIsChangedByThePlansRules() async throws {
         let w = routeWorkspace()
         await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))

@@ -42,6 +42,7 @@ struct PadFrame: View {
                     frame.inspector = true
                 }
                 MeasureMapBar(workspace: services.measures) { map.camera?.center }
+                ThreatMapBar(threats: services.threats)
                 ZStack(alignment: .bottomTrailing) {
                     ReadoutPill(store: map).mapChrome(map, "pad.readout").frame(maxWidth: .infinity)
                     MapButtons(store: map).mapChrome(map, "pad.buttons")
@@ -135,12 +136,15 @@ struct PadFrame: View {
         VStack(alignment: .leading, spacing: 12) {
             WorkspaceCapsule()
             Picker("Panel", selection: $frame.panel) {
-                ForEach(Panel.allCases) { panel in Text(panel.title).tag(panel) }
+                ForEach(Panel.offered(services)) { panel in Text(panel.title).tag(panel) }
             }
             .pickerStyle(.segmented)
             ScrollView {
                 PanelContent(
-                    panel: frame.panel, map: map, planElsewhere: true, pick: { frame.picking = true }, openRoutes: { frame.choose(.routes) }
+                    panel: frame.panel, map: map, planElsewhere: true, pick: { frame.picking = true },
+                    openRoutes: { frame.choose(.routes) },
+                    browse: { frame.library = frame.libraryTab },
+                    makeCard: { frame.card = LzCardSheet.Subject(services.lz) }
                 ).padding(-8)
             }
         }

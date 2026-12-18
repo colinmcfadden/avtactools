@@ -23,7 +23,7 @@ public struct LzOverlay: View {
         ZStack(alignment: .topLeading) {
             if !scene.isEmpty {
                 ForEach(Array(scene.aircraft.enumerated()), id: \.offset) { _, a in
-                    if let p = store.point(of: a.at) {
+                    if let p = store.near(a.at) {
                         let across = a.diameterM * LzScene.pointsPerMetre(lat: a.at.lat, zoom: zoom)
                         // The UH-60 is its own picture, wider than its rotor and turned about its mast; the others are an outline.
                         let side = max(across, 6) * (a.iconKey == "uh60" ? AircraftPictures.uh60WidthPerRotorDiameter : 1)
@@ -37,12 +37,12 @@ public struct LzOverlay: View {
                     }
                 }
                 ForEach(Array(scene.separations.enumerated()), id: \.offset) { _, s in
-                    if let p = store.point(of: s.middle) {
+                    if let p = store.near(s.middle) {
                         MapWords(s.label, tint: s.violating ? Color(red: 0.86, green: 0.15, blue: 0.15) : nil).position(p)
                     }
                 }
                 ForEach(Array(scene.pzMarkers.enumerated()), id: \.offset) { _, pz in
-                    if let tip = store.point(of: pz.tip) {
+                    if let tip = store.near(pz.tip) {
                         Image(systemName: "arrowtriangle.up.fill")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(Color(red: 0x2F / 255, green: 0x5B / 255, blue: 1))
@@ -50,14 +50,14 @@ public struct LzOverlay: View {
                             .rotationEffect(.degrees(LzScene.bearing(pz.anchor, pz.tip) - bearing))
                             .position(tip)
                     }
-                    if let anchor = store.point(of: pz.anchor) {
+                    if let anchor = store.near(pz.anchor) {
                         Circle().fill(Color(red: 0.86, green: 0.15, blue: 0.15)).overlay(Circle().stroke(.white, lineWidth: 2))
                             .frame(width: 16, height: 16).position(anchor)
                     }
                 }
                 if !hidden {
                     ForEach(Array(scene.goArounds.enumerated()), id: \.offset) { _, g in
-                        if let p = store.point(of: g.at) {
+                        if let p = store.near(g.at) {
                             Image(systemName: g.direction == "right" ? "arrow.uturn.right" : "arrow.uturn.left")
                                 .font(.system(size: 30, weight: .heavy))
                                 .foregroundStyle(Color(red: 1, green: 0.84, blue: 0.2))
@@ -68,7 +68,7 @@ public struct LzOverlay: View {
                         }
                     }
                     ForEach(Array(scene.doghouses.enumerated()), id: \.offset) { _, d in
-                        if let p = store.point(of: d.at) {
+                        if let p = store.near(d.at) {
                             DoghouseBoxView(doghouse: d)
                                 .rotationEffect(.degrees(d.rotationDeg - bearing))
                                 .scaleEffect(scale)
@@ -76,12 +76,12 @@ public struct LzOverlay: View {
                         }
                     }
                     ForEach(Array(scene.units.enumerated()), id: \.offset) { _, u in
-                        if let p = store.point(of: u.at) { UnitSymbolView(unit: u, scale: scale, at: p) }
+                        if let p = store.near(u.at) { UnitSymbolView(unit: u, scale: scale, at: p) }
                     }
                 }
-                let target = scene.target.flatMap { store.point(of: $0) }
+                let target = scene.target.flatMap { store.near($0) }
                 ForEach(Array(scene.backstops.enumerated()), id: \.offset) { _, b in
-                    if let tail = store.point(of: b.tail), let tip = store.point(of: b.tip),
+                    if let (tail, tip) = store.line(from: b.tail, to: b.tip),
                         let arrow = BackstopArrowShape.Geometry(tail: tail, tip: tip, target: target)
                     {
                         BackstopArrowView(geometry: arrow, label: b.label, held: b.selected)
@@ -98,7 +98,7 @@ public struct LzOverlay: View {
                         }
                     }
                 }
-                if let held = scene.selectedAt, let p = store.point(of: held) {
+                if let held = scene.selectedAt, let p = store.near(held) {
                     Circle().stroke(Color(red: 1, green: 0.76, blue: 0.03), lineWidth: 3).frame(width: 60, height: 60).position(p)
                 }
             }
@@ -360,10 +360,15 @@ struct UnitSymbolView: View {
     let at: CGPoint
     @State private var drawn: RenderedSymbol?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.stillSymbols) private var still
+
+    private var spec: SymbolSpec? {
+        unit.sidc.map { SymbolSpec(sidc: $0, uniqueDesignation: unit.uniqueDesignation, higherFormation: unit.higherFormation) }
+    }
 
     var body: some View {
         Group {
-            if let drawn {
+            if let drawn = drawn ?? spec.flatMap({ still[$0] }) {
                 Image(decorative: drawn.image, scale: drawn.scale)
                     .resizable()
                     .frame(width: drawn.width * scale, height: drawn.height * scale)
@@ -378,8 +383,7 @@ struct UnitSymbolView: View {
             if unit.selected { EmptyView() }
         }
         .task(id: [unit.sidc ?? "", unit.uniqueDesignation, unit.higherFormation]) {
-            guard let sidc = unit.sidc else { return }
-            let spec = SymbolSpec(sidc: sidc, uniqueDesignation: unit.uniqueDesignation, higherFormation: unit.higherFormation)
+            guard let spec else { return }
             if case .drawn(let symbol) = await SymbolRenderer.shared.render(spec, scale: displayScale) { drawn = symbol }
         }
     }

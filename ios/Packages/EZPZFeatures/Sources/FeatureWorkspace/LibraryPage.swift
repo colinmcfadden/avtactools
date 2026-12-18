@@ -5,18 +5,20 @@ import CoreSync
 import DesignSystem
 import SwiftUI
 
-/// The Library (Android's `LibraryPage`, S7): everything saved, by tab (LZ/PZ, Routes, Local points) with their counts, searched by name
+/// The Library (Android's `LibraryPage`, S7): everything saved, by tab (LZ/PZ, Routes, Local points, and Threats for an account that
+/// can save them) with their counts, searched by name
 /// (an LZ/PZ by its grid too, spaces ignored), newest first or A to Z, each with when it last changed and whether it is open now, *Open*,
 /// and under *More* Rename, Duplicate and Delete (asked first). Each opening starts fresh: no search, the newest first.
 public struct LibraryPage: View {
     public enum Tab: String, CaseIterable, Identifiable, Sendable {
-        case lz, routes, points
+        case lz, routes, points, threats
         public var id: String { rawValue }
         var title: String {
             switch self {
             case .lz: "LZ/PZ"
             case .routes: "Routes"
-            case .points: "Local points"
+            case .points: "Points"
+            case .threats: "Threats"
             }
         }
     }
@@ -28,8 +30,10 @@ public struct LibraryPage: View {
     let points: PointsWorkspace
     /// Sets of FLOTs and phase lines, listed with the routes (they are kept as route records with no routes).
     let measures: MeasuresWorkspace?
-    /// The item opened: the frame shuts the Library and shows its panel.
-    let opened: (Tab) -> Void
+    /// The saved sets of threats; nil where the account cannot save them.
+    let threats: ThreatsWorkspace?
+    /// The item opened: the frame shuts the Library and shows its panel (and the map goes to a set of threats).
+    let opened: (Tab, String) -> Void
     @State private var tab: Tab
     @State private var search = ""
     @State private var sort = Sort.recent
@@ -41,15 +45,16 @@ public struct LibraryPage: View {
     @Environment(\.palette) private var palette
 
     public init(
-        lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, measures: MeasuresWorkspace? = nil, tab: Tab,
-        opened: @escaping (Tab) -> Void
+        lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, measures: MeasuresWorkspace? = nil,
+        threats: ThreatsWorkspace? = nil, tab: Tab, opened: @escaping (Tab, String) -> Void
     ) {
         self.lz = lz
         self.routes = routes
         self.points = points
         self.measures = measures
+        self.threats = threats
         self.opened = opened
-        _tab = State(initialValue: tab)
+        _tab = State(initialValue: tab == .threats && threats == nil ? .lz : tab)
     }
 
     /// One saved thing as the page lists it.
@@ -70,7 +75,7 @@ public struct LibraryPage: View {
             List {
                 Section {
                     Picker("Kind", selection: $tab) {
-                        ForEach(Tab.allCases) { t in Text("\(t.title) \(count(t))").tag(t) }
+                        ForEach(Tab.allCases.filter { $0 != .threats || threats != nil }) { t in Text("\(t.title) \(count(t))").tag(t) }
                     }
                     .pickerStyle(.segmented)
                     Picker("Order", selection: $sort) {
@@ -115,6 +120,7 @@ public struct LibraryPage: View {
             await routes.reload()
             await measures?.reload()
             await points.reload()
+            await threats?.reload()
         }
     }
 
@@ -123,6 +129,7 @@ public struct LibraryPage: View {
         case .lz: "No LZ/PZs saved yet. An LZ/PZ is saved once it is analysed and named."
         case .routes: "No routes saved yet."
         case .points: "No local points saved yet."
+        case .threats: "No threats saved yet. A set is saved as you work."
         }
     }
 
@@ -131,6 +138,7 @@ public struct LibraryPage: View {
         case .lz: lz.library.count
         case .routes: routes.library.count
         case .points: points.library.count
+        case .threats: threats?.library.count ?? 0
         }
     }
 
@@ -164,6 +172,13 @@ public struct LibraryPage: View {
                     id: s.id, name: s.set.name, detail: RouteWords.count(s.set.pointCount, "point"), grid: "", updatedAt: s.updatedAt,
                     open: s.shown, conflict: s.conflictOf != nil, pending: s.sync == .pending)
             }
+        case .threats:
+            let open = Set(threats?.store.sets.map(\.id) ?? [])
+            list = (threats?.library ?? []).map { s in
+                Item(
+                    id: s.uuid, name: s.name, detail: ThreatWords.count(s.threatCount), grid: "", updatedAt: s.updatedAt,
+                    open: open.contains(s.uuid), conflict: s.conflictOf != nil, pending: s.sync == .pending)
+            }
         }
         let typed = search.trimmingCharacters(in: .whitespaces).lowercased()
         if !typed.isEmpty {
@@ -189,7 +204,7 @@ public struct LibraryPage: View {
                 Text([item.detail, item.grid].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
                     .foregroundStyle(palette.onSurfaceVariant)
                 HStack(spacing: 6) {
-                    if item.open { tag(tab == .points ? "On the map" : "Open", palette.accent) }
+                    if item.open { tag(tab == .points || tab == .threats ? "On the map" : "Open", palette.accent) }
                     if item.conflict { tag("Conflict copy", palette.warning) }
                     if item.pending { tag("Waiting to sync", palette.onSurfaceVariant) }
                     if let when = Self.when(item.updatedAt) {
@@ -223,16 +238,24 @@ public struct LibraryPage: View {
         refusal = nil
         switch tab {
         case .lz:
-            if await lz.openLz(item.id) { opened(.lz) } else { refusal = lz.error }
+            if await lz.openLz(item.id) { opened(.lz, item.id) } else { refusal = lz.error }
         case .routes:
             if item.lines, let measures {
-                if await measures.open(item.id) { opened(.routes) } else { refusal = measures.error }
+                if await measures.open(item.id) { opened(.routes, item.id) } else { refusal = measures.error }
             } else if await routes.openSet(item.id) {
-                opened(.routes)
+                opened(.routes, item.id)
             } else {
                 refusal = routes.error
             }
         case .points: break
+        case .threats:
+            guard let threats else { return }
+            _ = await threats.openSaved(item.id)
+            if threats.store.sets.contains(where: { $0.id == item.id }) {
+                opened(.threats, item.id)
+            } else {
+                refusal = "That set could not be opened."
+            }
         }
     }
 
@@ -247,6 +270,7 @@ public struct LibraryPage: View {
                 refusal = await routes.renameSet(item.id, to: typedName)
             }
         case .points: await points.rename(item.id, to: typedName)
+        case .threats: await threats?.renameSaved(item.id, to: typedName)
         }
     }
 
@@ -255,6 +279,7 @@ public struct LibraryPage: View {
         case .lz: await lz.duplicate(item.id)
         case .routes: await routes.duplicate(item.id)
         case .points: _ = await points.duplicate(item.id)
+        case .threats: await threats?.duplicateSaved(item.id)
         }
     }
 
@@ -264,6 +289,7 @@ public struct LibraryPage: View {
         case .routes:
             if item.lines, let measures { await measures.delete(item.id) } else { await routes.delete(item.id) }
         case .points: await points.delete(item.id)
+        case .threats: await threats?.deleteSaved(item.id)
         }
     }
 

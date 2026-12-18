@@ -31,7 +31,9 @@ struct EZPZApp: App {
                     // The system may end the app in the back without warning: the open LZ/PZ is written now.
                     if now == .background {
                         Task {
-                            await services.lz.flush(); await services.routes.flush()
+                            await services.lz.flush()
+                            await services.routes.flush()
+                            await services.threats.store.flush()
                         }
                     }
                 }

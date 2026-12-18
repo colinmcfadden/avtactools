@@ -45,6 +45,17 @@ func workspace() async throws -> LzWorkspace {
         #expect(w.activeSaved)
     }
 
+    @Test func signingInAgainBringsTheLibraryAndTheOpenOneBack() async throws {
+        let w = try await workspace()
+        await w.restore()
+        let made = try #require(await w.newAt(LatLon(lat: 34.6, lon: -84.2)))
+        await w.signedOut()
+        #expect(w.library.isEmpty && w.session.active == nil)
+        await w.restore()
+        #expect(w.library.map(\.id) == [made.id])
+        #expect(w.session.activeId == made.id)
+    }
+
     @Test func aTapHoldsPutsDownAndIsTheFramesOnNothing() async throws {
         let w = try await workspace()
         _ = await w.newAt(LatLon(lat: 34.6, lon: -84.2))

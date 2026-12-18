@@ -107,6 +107,7 @@ struct PhoneFrame: View {
                     frame.choose(.routes)
                 }
                 MeasureMapBar(workspace: services.measures) { map.camera?.center }
+                ThreatMapBar(threats: services.threats)
             }
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named("phone"))
@@ -186,10 +187,14 @@ private struct PhoneSheet: View {
         }
     }
     @Environment(\.palette) private var palette
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         ScrollView {
-            PanelContent(panel: frame.panel, map: map, pick: { frame.picking = true }, openRoutes: { frame.choose(.routes) })
+            PanelContent(
+                panel: frame.panel, map: map, pick: { frame.picking = true }, openRoutes: { frame.choose(.routes) },
+                browse: { frame.library = frame.libraryTab },
+                makeCard: { frame.card = LzCardSheet.Subject(services.lz) })
         }
         .safeAreaInset(edge: .bottom) { PanelTabs(frame: frame) }
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { top($0) }
@@ -207,11 +212,12 @@ private struct PhoneSheet: View {
 struct PanelTabs: View {
     @Bindable var frame: FrameState
     @Environment(\.palette) private var palette
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 4) {
-                ForEach(Panel.allCases) { panel in
+                ForEach(Panel.offered(services)) { panel in
                     let chosen = frame.panel == panel
                     Button {
                         frame.choose(panel)

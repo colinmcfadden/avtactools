@@ -17,7 +17,7 @@ public struct RouteDoghouseOverlay: View {
         ZStack(alignment: .topLeading) {
             if store.routeDoghousesShown {
                 ForEach(store.routeDoghouses, id: \.key) { d in
-                    if let p = store.point(of: .init(lat: d.lat, lon: d.lon)) {
+                    if let p = store.near(.init(lat: d.lat, lon: d.lon)) {
                         RouteDoghouseBox(box: d.box)
                             .offset(x: d.offsetX, y: d.offsetY)
                             .rotationEffect(.degrees(d.rotation - bearing))

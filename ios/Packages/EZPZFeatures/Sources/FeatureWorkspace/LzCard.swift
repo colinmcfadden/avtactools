@@ -11,6 +11,9 @@ struct LzCard: View {
     @Bindable var workspace: LzWorkspace
     let diagram: Diagram
     let show: (LatLon) -> Void
+    /// Opens the LZ card's sheet; nil for an account without exports.
+    let makeCard: (() -> Void)?
+    let shareGrid: (LatLon, String?) -> Void
     @State private var naming = false
     @State private var typed = ""
     @State private var refusal: String?
@@ -30,6 +33,7 @@ struct LzCard: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Target \(grid). Shows it on the map")
+                        .contextMenu { Button("Share grid…", systemImage: "square.and.arrow.up", action: shareTarget) }
                     }
                 }
                 Spacer()
@@ -40,12 +44,24 @@ struct LzCard: View {
             if let tiles = workspace.summary { SummaryTiles(tiles: tiles) }
             if diagram.status == .analyzed { viewControls }
             if diagram.status == .analyzed { WeatherTiles(workspace: workspace, diagram: diagram) }
+            if diagram.target != nil {
+                BarRow {
+                    if let makeCard, diagram.status == .analyzed {
+                        BarButton(title: "LZ card", symbol: "doc.richtext", prominent: false, role: nil, action: makeCard)
+                    }
+                    BarButton(title: "Share grid", symbol: "qrcode", prominent: false, role: nil, action: shareTarget)
+                }
+            }
         }
         .padding(16)
         .background(palette.surfaceContainer, in: RoundedRectangle(cornerRadius: Metrics.radiusLG))
         .onChange(of: workspace.analysis.status) { old, new in
             if old.runningId != nil, new == .idle { workspace.analysisSettled() }
         }
+    }
+
+    private func shareTarget() {
+        if let t = diagram.target { shareGrid(LatLon(lat: t.lat, lon: t.lon), workspace.activeSaved ? diagram.name : nil) }
     }
 
     @ViewBuilder private var saveButton: some View {

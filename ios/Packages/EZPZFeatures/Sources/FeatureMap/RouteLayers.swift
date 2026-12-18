@@ -79,7 +79,7 @@ public struct RouteOverlay: View {
         let scene = store.routes
         ZStack(alignment: .topLeading) {
             ForEach(Array(scene.labelled.enumerated()), id: \.offset) { _, item in
-                if let p = store.point(of: item.pin.at) {
+                if let p = store.near(item.pin.at) {
                     let side: CGFloat = item.pin.selected ? 18 : 14
                     PinShapeView(shape: item.pin.shape, color: Color(hexRGB: item.route.color) ?? .gray, held: item.pin.selected)
                         .frame(width: side, height: side)

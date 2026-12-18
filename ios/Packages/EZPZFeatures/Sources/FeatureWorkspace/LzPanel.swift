@@ -13,16 +13,23 @@ public struct LzPanel: View {
     @Bindable var workspace: LzWorkspace
     let crosshair: () -> LatLon?
     let show: (LatLon) -> Void
+    let makeCard: (() -> Void)?
+    let shareGrid: (LatLon, String?) -> Void
     /// On an iPad the plan (tools, graphics, inspector) is the inspector's, beside the map.
     let planElsewhere: Bool
     @State private var confirmDelete: OpenLz?
     @Environment(\.palette) private var palette
 
-    public init(workspace: LzWorkspace, planElsewhere: Bool = false, crosshair: @escaping () -> LatLon?, show: @escaping (LatLon) -> Void) {
+    public init(
+        workspace: LzWorkspace, planElsewhere: Bool = false, crosshair: @escaping () -> LatLon?, makeCard: (() -> Void)? = nil,
+        shareGrid: @escaping (LatLon, String?) -> Void, show: @escaping (LatLon) -> Void
+    ) {
         self.workspace = workspace
         self.planElsewhere = planElsewhere
         self.crosshair = crosshair
         self.show = show
+        self.makeCard = makeCard
+        self.shareGrid = shareGrid
     }
 
     public var body: some View {
@@ -32,7 +39,7 @@ public struct LzPanel: View {
                 Banner(words, tone: .error) { workspace.error = nil }
             }
             if let open = workspace.session.active {
-                LzCard(workspace: workspace, diagram: open, show: show)
+                LzCard(workspace: workspace, diagram: open, show: show, makeCard: makeCard, shareGrid: shareGrid)
                 if !planElsewhere { LzPlan(workspace: workspace, crosshair: crosshair) }
             }
             let others = workspace.openList.filter { $0.id != workspace.session.activeId }

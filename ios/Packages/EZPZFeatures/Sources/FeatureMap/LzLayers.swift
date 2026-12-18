@@ -158,7 +158,7 @@ extension MapLibreMap.Coordinator {
 
     /// Hands MapLibre what changed of the scene: the vector part, the contours, the raster and its opacity, each only when it changed.
     func showLz(_ content: LzMapContent) {
-        guard let lzSource, let style = view?.style else { return }
+        guard let lzSource, let style = loadedStyle else { return }
         let previous = drawnLz
         drawnLz = content
         if previous?.scene != content.scene {

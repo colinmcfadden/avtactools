@@ -4,13 +4,15 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// What the app builds exports on: the bundled copy of the web's AMPS mission.
+/// What the app builds exports on: the bundled copies of the web's AMPS mission and the server's AMPS threat file.
 public enum ExportTemplates {
     public static func mission() -> Data? { Templates.mission() }
+    public static func threats() -> Data? { Templates.threats() }
 }
 
 /// A file made to be shared, written where the share sheet can hand it on (Android's `ShareExport`): the app's temporary
-/// `exports` folder, its name cut to a plain file name, files there older than a day cleared first. Nothing leaves the device but
+/// `exports` folder, its name cut to a plain file name, files there older than a day cleared
+/// first, and one that carries threats after an hour. Nothing leaves the device but
 /// what the person sends from the sheet.
 public enum SharedFiles {
     static func write(_ file: ExportFile) -> URL? {
@@ -33,11 +35,20 @@ public enum SharedFiles {
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appending(path: "exports"))
     }
 
+    /// Lets go of what is past keeping: asked for as the app comes to the front, and before each file is written.
+    public static func clearPast() {
+        clearOld(FileManager.default.temporaryDirectory.appending(path: "exports", directoryHint: .isDirectory))
+    }
+
+    /// The kinds that can carry threats, kept an hour; every other file is kept a day.
+    private static let short: Set<String> = ["ths", "kmz", "kml"]
+
     private static func clearOld(_ folder: URL) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey]
-        let old = Date().addingTimeInterval(-86_400)
+        let now = Date()
         for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] {
-            if let date = try? url.resourceValues(forKeys: keys).contentModificationDate, date < old {
+            let keep: TimeInterval = short.contains(url.pathExtension.lowercased()) ? 3_600 : 86_400
+            if let date = try? url.resourceValues(forKeys: keys).contentModificationDate, now.timeIntervalSince(date) > keep {
                 try? FileManager.default.removeItem(at: url)
             }
         }

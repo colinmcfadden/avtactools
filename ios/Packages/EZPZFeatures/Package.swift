@@ -36,6 +36,7 @@ let package = Package(
                 .product(name: "CoreJS", package: "EZPZCore"),
                 .product(name: "CoreSymbols", package: "EZPZData"),
                 .product(name: "CoreTemplates", package: "EZPZData"),
+                .product(name: "CoreTemplates", package: "EZPZData"),
             ]),
         // The sign-in screens, the `.mil` gate and what else stands between the person and the app (Android's feature-auth and the
         // shell's gate screens), over CoreAuth's flows.
@@ -53,6 +54,7 @@ let package = Package(
             dependencies: [
                 "DesignSystem",
                 .product(name: "CoreDocuments", package: "EZPZCore"),
+                .product(name: "CoreFormats", package: "EZPZCore"),
                 .product(name: "CoreMap", package: "EZPZCore"),
                 .product(name: "CoreModel", package: "EZPZCore"),
                 .product(name: "CorePlanning", package: "EZPZCore"),
@@ -61,6 +63,7 @@ let package = Package(
                 .product(name: "CoreSync", package: "EZPZCore"),
                 .product(name: "CoreJS", package: "EZPZCore"),
                 .product(name: "CoreSymbols", package: "EZPZData"),
+                .product(name: "CoreTemplates", package: "EZPZData"),
             ]),
     ]
 )

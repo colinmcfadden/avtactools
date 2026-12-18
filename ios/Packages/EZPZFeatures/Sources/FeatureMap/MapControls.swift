@@ -223,11 +223,8 @@ public struct MapMenu: View {
             Divider()
             ForEach(extra) { item in row(item.title, item.symbol, enabled: item.enabled) { item.action() } }
             row("Copy grid", "doc.on.doc") { store.copyGrid(at: press.at) }
-            if let mgrs = press.grid {
-                ShareLink(item: GridShare.shareText(mgrs, press.at.lat, press.at.lon)) {
-                    Label("Share grid…", systemImage: "square.and.arrow.up").rowStyle()
-                }
-                .buttonStyle(.plain)
+            if press.grid != nil {
+                row("Share grid…", "square.and.arrow.up") { store.sharingGrid = SharedGrid(at: press.at) }
             }
         }
         .frame(width: 280)

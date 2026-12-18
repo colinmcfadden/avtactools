@@ -29,6 +29,8 @@ final class AppServices {
     /// The local points: the Library's sets, this session's, and the point held.
     let points: PointsWorkspace
     let measures: MeasuresWorkspace
+    /// The threats: the sets open on the map, their masks, the form, and their files.
+    let threats: ThreatsWorkspace
     /// One undo across the LZ/PZ open and the set of routes open: the last thing done, wherever it was.
     let undo: UndoAcross
     /// The map overlays brought in for this session.
@@ -91,6 +93,18 @@ final class AppServices {
         self.points = points
         routes.localNames = { MainActor.assumeIsolated { points.names } }
         measures = MeasuresWorkspace(repository: routeRepository, mode: lz.drawing)
+        let threatStore = ThreatStore(
+            vault: SealedThreatVault(url: Self.threatFile(), key: { ThreatKey.read() }),
+            library: ThreatSetRepository(sync: records, requests: asks), open: OpenDiagrams(store: DefaultsIdList("ezpz.openThreatSets")))
+        let threatDisplay = ThreatDisplay(
+            rings: DefaultsIdList("ezpz.threatRingsOff"), masks: DefaultsIdList("ezpz.threatMasksOff"))
+        threats = ThreatsWorkspace(
+            store: threatStore, masks: ThreatMasks(api: client, store: threatStore, display: threatDisplay), display: threatDisplay,
+            api: client,
+            writeThs: { threats, now in
+                guard let template = ExportTemplates.threats() else { throw CocoaError(.fileNoSuchFile) }
+                return try ThsWriter.build(threats, now: now, template: template)
+            })
         undo = UndoAcross(
             sources: { [lz, routes] in [lz.undoSource, routes.undoSource] },
             draft: { [lz, routes] in
@@ -100,7 +114,7 @@ final class AppServices {
             })
         overlays = OverlayWorkspace()
         imports = ImportQueue()
-        mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, map: map)
+        mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, threats: threats, map: map)
         map.interaction = mapHandler
         relay.services = self
         Task { [lz] in
@@ -114,6 +128,9 @@ final class AppServices {
         }
         Task { [points] in
             for await kinds in observed.changes() where kinds.contains(.pointSet) { await points.reload() }
+        }
+        Task { [threats] in
+            for await kinds in observed.changes() where kinds.contains(.threatSet) { await threats.reload() }
         }
         joinImports(map)
     }
@@ -136,6 +153,13 @@ final class AppServices {
             return true
         }
         imports.bringPoints = { set, name, library in await points.bringIn(set, name: name, toLibrary: library) != nil }
+        let threats = threats
+        imports.threatsPlace = { threats.offered ? (threats.store.saves ? .library : .device) : nil }
+        imports.bringThreats = { brought, name in
+            guard threats.bringIn(brought, name: name) != nil else { return false }
+            if let (center, span) = Self.extent(brought) { show(center, span) }
+            return true
+        }
         imports.bringOverlay = { overlay, name in
             overlays.add(overlay, name: name)
             if let b = overlay.bounds {
@@ -145,6 +169,24 @@ final class AppServices {
             }
             return true
         }
+    }
+
+    /// Where threats lie and how much ground to show for them, in metres: their own spread and the longest of their rings.
+    nonisolated static func extent(_ threats: [Threat]) -> (LatLon, Double)? {
+        let lats = threats.map(\.lat)
+        let lons = threats.map(\.lon)
+        guard let south = lats.min(), let north = lats.max(), let west = lons.min(), let east = lons.max() else { return nil }
+        let center = LatLon(lat: (south + north) / 2, lon: (west + east) / 2)
+        let spread = max(north - south, (east - west) * cos(center.lat * .pi / 180)) * 111_320
+        let reach = threats.flatMap(\.radars).map(\.rangeNmi).max() ?? 0
+        return (center, spread + 2 * reach * 1_852)
+    }
+
+    /// Takes the map to a set of threats just opened.
+    func show(threatSet id: String, on map: MapStore) {
+        guard let set = threats.store.sets.first(where: { $0.id == id }), let (center, span) = Self.extent(set.entries.map(\.threat))
+        else { return }
+        map.fly(to: center, zoom: MapZoom.fitting(center.lat, span))
     }
 
     /// Files another app opened with this one, or the person picked or dropped: read now, while the grant lasts, and held for the review.
@@ -174,6 +216,7 @@ final class AppServices {
     /// The app came to the front: the server's word on this version may have changed, and there may be changes to bring in.
     func cameToFront() {
         shell.cameToFront()
+        SharedFiles.clearPast()
         if case .ready = shell.gate { Task { await sync() } }
     }
 
@@ -191,7 +234,29 @@ final class AppServices {
         await routes.restore()
         await measures.restore()
         await points.reload()
+        await threatsAllowed()
         await lz.aircraft.refreshQuietly()
+    }
+
+    var mayExport: Bool { shell.auth.user?.hasFeature("exports") == true }
+
+    /// The open LZ/PZ's card picture, round its target, drawn from what the map shows.
+    func cardPicture(scale: Double, of map: MapStore) async throws -> CardPicture {
+        guard let target = lz.session.active?.target else { throw CocoaError(.featureUnsupported) }
+        return try await CardCapture.picture(
+            of: map, area: CaptureArea(around: LatLon(lat: target.lat, lon: target.lon), scale: scale))
+    }
+
+    /// What the account may do with threats, for the frame to ask again when it changes.
+    var threatFeatures: [Bool] {
+        shell.auth.user.map { [$0.hasFeature("threats"), $0.hasFeature("cloud_save")] } ?? []
+    }
+
+    /// Whose threats these are, and what that account may do with them: once the person is in, and again when an admin changes it.
+    func threatsAllowed() async {
+        guard let user = shell.auth.user else { return }
+        await threats.opened(
+            account: String(user.id), threats: user.hasFeature("threats"), cloudSave: user.hasFeature("cloud_save"))
     }
 
     private func signedOut() async {
@@ -199,6 +264,7 @@ final class AppServices {
         await routes.signedOut()
         points.signedOut()
         measures.signedOut()
+        await threats.signedOut()
         overlays.signedOut()
         imports.signedOut()
         SharedFiles.clearAll()
@@ -228,6 +294,14 @@ final class AppServices {
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
         return folder.appending(path: "ezpz.sqlite").path
+    }
+
+    /// Where an account that cannot save threats keeps them, sealed (`SealedThreatVault` keeps it out of backups).
+    private static func threatFile() -> URL {
+        let folder =
+            (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? FileManager.default.temporaryDirectory
+        return folder.appending(path: "Threats", directoryHint: .isDirectory).appending(path: "threats.bin")
     }
 
     /// The charts' live build from the config, or none where it cannot be drawn (`VfrLive.of` decides).

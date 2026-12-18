@@ -36,6 +36,7 @@ struct RootView: View {
                 .frame(width: full.width, height: full.height)
                 // The dim goes over the grid's labels too (Android's order): bright pills would light a cockpit at night.
                 GridLabels(store: map).frame(width: full.width, height: full.height)
+                ThreatOverlay(store: map).frame(width: full.width, height: full.height)
                 LzOverlay(store: map).frame(width: full.width, height: full.height)
                 RouteDoghouseOverlay(store: map).frame(width: full.width, height: full.height)
                 RouteOverlay(store: map).frame(width: full.width, height: full.height)
@@ -56,6 +57,19 @@ struct RootView: View {
         }
         .task { await services.planningOpened() }
         .onChange(of: services.points.mapScene(), initial: true) { _, scene in map.points = scene }
+        .onChange(of: services.threats.mapScene(), initial: true) { _, scene in map.threats = scene }
+        // An admin may turn threats or cloud save off or on while the app is open.
+        .onChange(of: services.threatFeatures) { Task { await services.threatsAllowed() } }
+        .onChange(of: services.threats.offered) { _, offered in if !offered, frame.panel == .threats { frame.choose(.lz) } }
+        // The form is presented from the frame's own sheet on a phone: a hidden frame comes back for it.
+        .onChange(of: map.sharingGrid) { _, grid in if grid != nil { frame.hidden = false } }
+        .onChange(of: services.threats.editing != nil) { _, open in if open { frame.hidden = false } }
+        .onChange(of: services.threats.notice) { _, words in
+            if let words {
+                map.toast = words
+                services.threats.notice = nil
+            }
+        }
         .onChange(of: services.measures.mapScene(), initial: true) { _, scene in map.measures = scene }
         .onChange(of: services.measures.held) { _, held in if held != nil { frame.choose(.routes) } }
         .onChange(of: services.overlays.mapScene(), initial: true) { _, scene in map.overlays = scene }
@@ -124,11 +138,37 @@ struct ImportPresenters: ViewModifier {
             .fileImporter(isPresented: $frame.picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { services.bringIn(urls) }
             }
+            .sheet(
+                isPresented: Binding(get: { services.threats.editing != nil }, set: { if !$0 { services.threats.cancelEdit() } })
+            ) {
+                ThreatForm(threats: services.threats) { map.camera?.center }.environment(\.palette, palette)
+            }
+            .sheet(item: Binding(get: { map.sharingGrid }, set: { map.sharingGrid = $0 })) { grid in
+                GridShareSheet(store: map, grid: grid).environment(\.palette, palette).presentationDetents([.large])
+            }
+            .sheet(item: $frame.card) { card in
+                LzCardSheet(card) { scale in
+                    let picture = try await services.cardPicture(scale: scale, of: map)
+                    return (picture.jpeg, picture.map)
+                } excel: { form, jpeg in
+                    try await services.client.generateExcel(form.fields, picture: jpeg)
+                }
+                .environment(\.palette, palette)
+            }
             .sheet(item: $frame.library) { tab in
-                LibraryPage(lz: services.lz, routes: services.routes, points: services.points, measures: services.measures, tab: tab) {
-                    opened in
+                LibraryPage(
+                    lz: services.lz, routes: services.routes, points: services.points, measures: services.measures,
+                    threats: services.threats.offered && services.threats.store.saves ? services.threats : nil, tab: tab
+                ) { opened, id in
                     frame.library = nil
-                    frame.choose(opened == .lz ? .lz : opened == .routes ? .routes : .imports)
+                    switch opened {
+                    case .lz: frame.choose(.lz)
+                    case .routes: frame.choose(.routes)
+                    case .points: frame.choose(.imports)
+                    case .threats:
+                        frame.choose(.threats)
+                        services.show(threatSet: id, on: map)
+                    }
                 }
                 .environment(\.palette, palette)
             }
@@ -160,6 +200,8 @@ final class FrameState {
     var sidebar = true
     /// The system's file picker, from Import.
     var picking = false
+    /// The LZ card being made, as the open LZ/PZ was when it was asked for.
+    var card: LzCardSheet.Subject?
     /// The Library page, open at a tab.
     var library: LibraryPage.Tab?
 
@@ -168,6 +210,7 @@ final class FrameState {
         switch panel {
         case .routes: .routes
         case .imports: .points
+        case .threats: .threats
         default: .lz
         }
     }
@@ -207,30 +250,28 @@ enum Panel: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What the panel will hold, said while it holds nothing yet: the steps that bring each are in docs/IOS_PLAN.md §11.
-    var later: String {
-        switch self {
-        case .lz: ""
-        case .routes: "Sketching, planning and AMPS export arrive with routes (I6)."
-        case .threats: "Threats, their rings and terrain masks arrive with threats (I7)."
-        case .imports: ""
-        }
-    }
+    /// Those the account is offered: Threats only with the `threats` feature.
+    @MainActor static func offered(_ services: AppServices) -> [Panel] { allCases.filter { $0 != .threats || services.threats.offered } }
 }
 
-/// A panel's contents: the LZ/PZ panel (I4); the others say what comes.
+/// A panel's contents.
 struct PanelContent: View {
     let panel: Panel
     let map: MapStore
     var planElsewhere = false
     var pick: () -> Void = {}
     var openRoutes: () -> Void = {}
+    var browse: () -> Void = {}
+    var makeCard: () -> Void = {}
     @Environment(\.palette) private var palette
     @Environment(AppServices.self) private var services
 
     var body: some View {
         if panel == .lz {
-            LzPanel(workspace: services.lz, planElsewhere: planElsewhere, crosshair: { map.camera?.center }) { at in
+            LzPanel(
+                workspace: services.lz, planElsewhere: planElsewhere, crosshair: { map.camera?.center },
+                makeCard: services.mayExport ? makeCard : nil, shareGrid: { map.sharingGrid = SharedGrid(at: $0, label: $1) }
+            ) { at in
                 map.fly(to: at, zoom: 16)
             }
         } else if panel == .routes {
@@ -239,30 +280,24 @@ struct PanelContent: View {
             ImportsPanel(
                 points: services.points, overlays: services.overlays, routes: services.routes, crosshair: { map.camera?.center },
                 pick: pick, openRoutes: openRoutes)
-        } else {
-            later
+        } else if services.threats.offered {
+            ThreatsPanel(threats: services.threats, crosshair: { map.camera?.center }, pick: pick, browse: browse) { map.fly(to: $0) }
         }
-    }
-
-    private var later: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(panel.title, systemImage: panel.symbol).font(.title3.weight(.semibold))
-            Text(panel.later).font(.body).foregroundStyle(palette.onSurfaceVariant)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
     }
 }
 
-/// What the map's long press offers for the LZ/PZs: a new one there.
+/// What the map's long press offers: a new LZ/PZ there, and a threat for an account with them.
 @MainActor
 func lzMenuItems(_ services: AppServices, _ map: MapStore, _ press: MapPress) -> [MapMenuItem] {
-    [
+    var items = [
         MapMenuItem("New LZ/PZ here", symbol: "scope") {
             Task { _ = await services.lz.newAt(press.at) }
         }
     ]
+    if services.threats.offered {
+        items.append(MapMenuItem("Add threat here", symbol: "exclamationmark.triangle") { services.threats.beginAdd(at: press.at) })
+    }
+    return items
 }
 
 /// The account's menu: who is signed in, night mode, the version, sign-out (Android's `AccountButton`).

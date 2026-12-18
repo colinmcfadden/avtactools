@@ -66,6 +66,13 @@ func sam(_ name: String = "SA-6", lat: Double = 34.5, lon: Double = -84.2) -> Th
 /// Android's `ThreatStoreTest` and `ThreatStoreLibraryTest`.
 @MainActor
 @Suite struct ThreatStoreTests {
+    @Test func aCommonSymbolIsKnownWhateverItsTrailingDashes() {
+        // The presets are a character short of the fifteen AMPS writes and a new threat has.
+        #expect(ThreatWords.symbol("SHGPEWMAI------") == ThreatWords.symbol("SHGPEWMAI-----"))
+        #expect(ThreatWords.symbol("SHGPEWMAI------") != "Custom symbol")
+        #expect(ThreatWords.symbol("SHAPMFF-------") == "Custom symbol")
+    }
+
     @Test func theFirstThreatStartsASetThatSavesItselfAfterThePause() async throws {
         let r = ThreatRig()
         await r.store.attach("1", saves: true)
@@ -372,7 +379,8 @@ func sam(_ name: String = "SA-6", lat: Double = 34.5, lon: Double = -84.2) -> Th
         let key = SymmetricKey(size: .bits256)
         let vault = SealedThreatVault(url: url) { key }
         #expect(vault.load() == nil)
-        let picture = ThreatPicture(savedAtMillis: 1_765_000_000_123, entries: [ThreatEntry(id: "t", threat: sam("SECRET NAME"), visible: false)])
+        let picture = ThreatPicture(
+            savedAtMillis: 1_765_000_000_123, entries: [ThreatEntry(id: "t", threat: sam("SECRET NAME"), visible: false)])
         try vault.save(picture)
         #expect(vault.load() == picture)
         let raw = try Data(contentsOf: url)

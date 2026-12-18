@@ -6,6 +6,14 @@
 	<string>$(EZPZ_API_MAJORS)</string>
 	<key>EZPZApiURL</key>
 	<string>$(EZPZ_API_URL)</string>
+	<!-- One planning window (docs/IOS_PLAN.md §7.4): with more, opening a file made a second over the same map and documents. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict/>
+	</dict>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

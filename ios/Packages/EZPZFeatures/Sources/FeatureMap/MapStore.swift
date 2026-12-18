@@ -53,6 +53,9 @@ public final class MapStore {
     /// The local points shown, handed to MapLibre as they change.
     public var points = PointScene() { didSet { if points != oldValue { pointsChanged?(points) } } }
     @ObservationIgnored var pointsChanged: ((PointScene) -> Void)?
+    /// The threats shown: their rings and terrain masks handed to MapLibre, their symbols drawn over the map (`ThreatOverlay`).
+    public var threats = ThreatScene() { didSet { if threats != oldValue { threatsChanged?(threats) } } }
+    @ObservationIgnored var threatsChanged: ((ThreatScene) -> Void)?
     /// The overlays brought in and shown, under everything planned.
     /// The FLOTs and phase lines, drawn over the map in screen space (`MeasuresOverlay`).
     public var measures = MeasuresScene()
@@ -62,6 +65,8 @@ public final class MapStore {
     @ObservationIgnored var overlaysChanged: ((OverlayScene) -> Void)?
     /// Asked about a tap, a press and a drag before the map does anything of its own.
     @ObservationIgnored public weak var interaction: (any MapInteraction)?
+    /// A grid to share: the sheet with its QR code, for the frame to present.
+    public var sharingGrid: SharedGrid?
     /// Said once and then let go of: copied, a search refused.
     public var toast: String?
 
@@ -248,7 +253,35 @@ public final class MapStore {
     /// The map's zoom now (MapLibre's), for what is drawn to scale over it.
     public var zoom: Double {
         _ = drawn
-        return view?.zoomLevel ?? 0
+        return view?.zoomLevel ?? projection?.zoom ?? 0
+    }
+
+    /// A picture drawn once, in place of the live view: its size, its zoom and where a place is on it (`CardCapture`).
+    @ObservationIgnored private var projection: (size: CGSize, zoom: Double, point: (LatLon) -> CGPoint)?
+
+    /// A store of its own showing what `map` shows, with nothing held, for a picture drawn off the screen.
+    static func still(of map: MapStore) -> MapStore {
+        let store = MapStore()
+        store.lz = map.lz
+        store.lz.scene = map.lz.scene.unheld
+        store.routes = map.routes.unheld
+        store.points = map.points.unheld
+        store.measures = map.measures.unheld
+        store.routeDoghouses = map.routeDoghousesShown ? map.routeDoghouses : []
+        store.overlays = map.overlays
+        store.threats = map.threats.unheld
+        return store
+    }
+
+    func project(size: CGSize, zoom: Double, center: LatLon, _ point: @escaping (LatLon) -> CGPoint) {
+        projection = (size, zoom, point)
+        camera = CameraState(center: center, zoom: zoom, bearingDegrees: 0, paddingTopPx: 0, paddingBottomPx: 0, byHand: false)
+    }
+
+    /// The middle of what is drawn on, for the names nearest it.
+    var middle: CoreMap.ScreenPoint {
+        if let view { return CoreMap.ScreenPoint(x: view.bounds.midX, y: view.bounds.midY) }
+        return CoreMap.ScreenPoint(x: (projection?.size.width ?? 0) / 2, y: (projection?.size.height ?? 0) / 2)
     }
 
     /// The screen point of `at` in the map's view, as the map is drawn now (for labels over it). It reads `drawn`, so whatever asks
@@ -256,8 +289,30 @@ public final class MapStore {
     /// from such a closure without it, a leg's doghouse and the FLOTs stayed where they were first drawn (tried on the iPad mini).
     public func point(of at: LatLon) -> CGPoint? {
         _ = drawn
-        guard let view else { return nil }
+        guard let view else { return projection?.point(at) }
         return view.convert(CLLocationCoordinate2D(latitude: at.lat, longitude: at.lon), toPointTo: view)
+    }
+
+    /// `point(of:)` for a picture or words standing on a place, or nil where it is well off what is drawn. A threat 38 km from an LZ stood
+    /// ten thousand points off its card, and the whole picture of everything over the map came out empty.
+    func near(_ at: LatLon) -> CGPoint? {
+        guard let p = point(of: at), let size = view?.bounds.size ?? projection?.size else { return nil }
+        let around = CGRect(origin: .zero, size: size).insetBy(dx: -1500, dy: -1500)
+        return around.contains(p) ? p : nil
+    }
+
+    /// The two ends of a line on the map; on a picture drawn once, a far end is brought in along the line, for the same reason as `near`.
+    func line(from a: LatLon, to b: LatLon) -> (CGPoint, CGPoint)? {
+        guard let pa = point(of: a), let pb = point(of: b) else { return nil }
+        guard view == nil else { return (pa, pb) }
+        func inwards(_ far: CGPoint, _ at: CGPoint) -> CGPoint {
+            let length = hypot(far.x - at.x, far.y - at.y)
+            let kept = min(1, 4000 / max(length, 1))
+            return CGPoint(x: at.x + (far.x - at.x) * kept, y: at.y + (far.y - at.y) * kept)
+        }
+        if near(b) != nil { return (inwards(pa, pb), pb) }
+        if near(a) != nil { return (pa, inwards(pb, pa)) }
+        return nil
     }
 
     /// The last flight asked for: a new padding (the keyboard going down, the sheet moving) ends MapLibre's flight where it is,

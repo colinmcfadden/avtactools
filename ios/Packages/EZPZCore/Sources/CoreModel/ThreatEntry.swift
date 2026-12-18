@@ -6,7 +6,7 @@ import CoreJS
 ///
 /// What is saved to the Library is the web's own flat threat, read and written by `ThreatSets`; this is what the screens and the map
 /// use, and what an account that cannot save threats keeps in its sealed file on the device.
-public struct ThreatEntry: Hashable, Sendable, ModelJSONCodable {
+public struct ThreatEntry: Identifiable, Hashable, Sendable, ModelJSONCodable {
     public var id: String
     public var threat: Threat
     public var visible: Bool

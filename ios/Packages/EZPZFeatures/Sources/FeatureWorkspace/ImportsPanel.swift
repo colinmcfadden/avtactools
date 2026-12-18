@@ -383,14 +383,29 @@ public struct ImportReview: View {
             }
             if file.places.count > 1 {
                 Picker("Goes to", selection: Binding(get: { file.destination ?? .library }, set: { queue.setDestination(file.id, $0) })) {
-                    Text("Library").tag(ImportDestination.library)
-                    Text("This session").tag(ImportDestination.session)
+                    ForEach(file.places, id: \.self) { place in Text(Self.place(place)).tag(place) }
                 }
                 .pickerStyle(.segmented)
             } else if let place = file.places.first {
-                Text(place == .library ? "Goes to the Library" : "Held for this session: not saved")
+                Text(Self.goes(place))
                     .font(.caption).foregroundStyle(palette.onSurfaceVariant)
             }
+        }
+    }
+
+    private static func place(_ place: ImportDestination) -> String {
+        switch place {
+        case .library: "Library"
+        case .session: "This session"
+        case .device: "This device"
+        }
+    }
+
+    private static func goes(_ place: ImportDestination) -> String {
+        switch place {
+        case .library: "Goes to the Library"
+        case .session: "Held for this session: not saved"
+        case .device: "Joins the threats on this device only, cleared when you sign out"
         }
     }
 

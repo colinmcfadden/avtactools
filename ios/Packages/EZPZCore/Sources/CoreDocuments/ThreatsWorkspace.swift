@@ -35,7 +35,13 @@ public struct ThreatEdit: Equatable, Sendable, Identifiable {
 
 /// What is said of a threat (Android's `ThreatsViewModel`, the web's `radarText`).
 public enum ThreatWords {
-    public static func symbol(_ sidc: String) -> String { SymbolPresets.threats.first { $0.sidc == sidc }?.label ?? "Custom symbol" }
+    /// The common threat `sidc` is, or nil: the web's presets are a character short of a code's fifteen, so trailing dashes do not count.
+    public static func preset(_ sidc: String) -> SymbolPreset? {
+        func bare(_ s: String) -> String { String(s.reversed().drop { $0 == "-" }.reversed()).uppercased() }
+        return SymbolPresets.threats.first { bare($0.sidc) == bare(sidc) }
+    }
+
+    public static func symbol(_ sidc: String) -> String { preset(sidc)?.label ?? "Custom symbol" }
 
     /// `Detect 25 nm · Engage 15 nm`.
     public static func reach(_ radars: [Radar]) -> String {
@@ -318,10 +324,14 @@ public final class ThreatsWorkspace {
     /// What goes in a file: every open set with threats, or the one called `set`; for an account with no sets, the picture as one.
     public func groups(_ set: String? = nil) -> [ThreatSend.Group] {
         let sets = store.saves ? store.sets.map { ($0.id, $0.name, $0.entries) } : [("device", ThreatSets.firstSetName, store.entries)]
-        return sets.filter { (set == nil || $0.0 == set) && !$0.2.isEmpty }.map { ThreatSend.Group(name: $0.1, threats: $0.2.map(\.threat)) }
+        return sets.filter { (set == nil || $0.0 == set) && !$0.2.isEmpty }.map {
+            ThreatSend.Group(name: $0.1, threats: $0.2.map(\.threat))
+        }
     }
 
-    private func baseName(_ groups: [ThreatSend.Group], _ set: String?) -> String { set == nil ? "threats" : groups.first?.name ?? "threats" }
+    private func baseName(_ groups: [ThreatSend.Group], _ set: String?) -> String {
+        set == nil ? "threats" : groups.first?.name ?? "threats"
+    }
 
     /// The `.ths` for every open set, or one: one flat list, since AMPS keeps no folders. Built on this device; nothing is sent.
     public func ths(_ set: String? = nil, named: String? = nil) async -> ExportFile? {

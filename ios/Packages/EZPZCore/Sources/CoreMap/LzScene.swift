@@ -178,6 +178,8 @@ public struct LzScene: Equatable, Sendable {
     /// A backstop's line being drawn now, in order.
     public var backstopDraft: [LatLon] = []
     public var measure: SceneMeasure?
+    /// Whether the boundary's corners are drawn, to be held; not on a card, where nothing can be.
+    public var handles = true
     /// The zoom (Leaflet's) at which the doghouses, go-arounds and units are drawn full size (`GraphicScale.referenceZoom`).
     public var referenceZoom: Double = GraphicScale.defaultReference
 
@@ -190,7 +192,7 @@ public struct LzScene: Equatable, Sendable {
             && measure == nil
     }
 
-    public var boundaryCornersShown: Bool { boundaryShown || heldCorner?.drawn == false }
+    public var boundaryCornersShown: Bool { handles && boundaryShown || heldCorner?.drawn == false }
 
     /// Where the selection's halo sits: the held graphic's place. A backstop and the measurement line show their handles instead.
     public var selectedAt: LatLon? {
