@@ -1607,6 +1607,102 @@ paths:
         "502":
           $ref: "#/components/responses/SimpleError"
 
+  /api/threats-kmz:
+    post:
+      operationId: threatsKmz
+      summary: Threats as a KMZ (or KML) for ForeFlight, ATAK and Google Earth
+      description: |
+        One file of the threats given: a Folder for each set (`sets`), in it one for each threat, with its radars' terrain
+        masks as polygons, a band of altitude each, its range rings and a marker. `threats` is the older flat list, with no
+        folders of sets. `format: "kml"` is the same document unzipped. At most 1,000 threats a file. The masks are worked
+        out over the open Terrarium tiles while the caller waits; an area with no terrain has none, and is no error.
+        **Nothing is kept**, and an app sends threats here only when the person presses the button for it. What it answers
+        is recorded in `contracts/fixtures/threats/kmz.json`. (`GET` with a token is a QR code's download, not for the apps.)
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fileName: { type: string, description: "The file's name, and without its extension the document's title." }
+                format: { type: string, enum: [kmz, kml] }
+                sets:
+                  type: array
+                  items:
+                    type: object
+                    required: [threats]
+                    properties:
+                      name: { type: string }
+                      threats: { type: array, items: { type: object } }
+                threats: { type: array, items: { type: object } }
+      responses:
+        "200":
+          description: The file, as an attachment, never to be cached.
+          content:
+            application/vnd.google-earth.kmz:
+              schema: { type: string, format: binary }
+            application/vnd.google-earth.kml+xml:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/SimpleError"
+        "500":
+          $ref: "#/components/responses/SimpleError"
+
+  /api/generate-excel:
+    post:
+      operationId: generateExcel
+      summary: An LZ card as an Excel workbook
+      description: |
+        The unit's LZ card (`backend/lz_template.xlsx`) with the fields given written into it and `map_image` laid in its
+        picture's place, 663 by 555. Every field is text and may be left out. `weapons_control` and `weapons_status` are
+        joined, `NONE` left out; `ldg_formation` and `to_formation` each with `spacing`, `N/A` left out. Nothing is kept.
+        A heavy request: other work on the server waits for it. An app offers it only with the `exports` entitlement.
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [map_image]
+              properties:
+                map_image: { type: string, format: binary, description: "The card's picture, a JPEG or a PNG." }
+                lz_label: { type: string, description: "`LZ` or `PZ`." }
+                lz_name: { type: string }
+                objective: { type: string }
+                mgrs_grid: { type: string }
+                lat_long: { type: string }
+                elevation: { type: string }
+                call_sign: { type: string }
+                freq: { type: string }
+                ldg_formation: { type: string }
+                to_formation: { type: string }
+                spacing: { type: string }
+                land_dir: { type: string }
+                go_around: { type: string }
+                takeoff_dir: { type: string }
+                weapons_control: { type: string }
+                weapons_status: { type: string }
+                door: { type: string }
+                load: { type: string }
+                remarks: { type: string }
+      responses:
+        "200":
+          description: The workbook, as an attachment.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "400":
+          description: No picture was sent. The body is a page, not JSON.
+
   /api/elevations:
     post:
       operationId: elevations

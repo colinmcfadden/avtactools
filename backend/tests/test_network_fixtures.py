@@ -38,6 +38,7 @@ import mercantile  # noqa: E402
 import requests  # noqa: E402
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
 from rasterio.transform import from_origin  # noqa: E402
 from werkzeug.security import generate_password_hash  # noqa: E402
 
@@ -52,6 +53,7 @@ from routes.aircraft_routes import aircraft_bp  # noqa: E402
 from routes.brief_routes import brief_bp  # noqa: E402
 from routes.chart_routes import chart_bp  # noqa: E402
 from routes.config_routes import config_bp  # noqa: E402
+from routes.export_routes import export_bp  # noqa: E402
 from routes.lidar_routes import lidar_bp  # noqa: E402
 from routes.lz_routes import lz_bp  # noqa: E402
 from routes.notification_routes import notification_bp  # noqa: E402
@@ -143,7 +145,7 @@ def documented(method, path, status):
 
 class NetworkFixtureTests(NativeAuthCase):
     extra_blueprints = (config_bp, lz_bp, saved_routes_bp, point_sets_bp, aircraft_bp, sync_bp, terrain_bp, threat_bp, weather_bp,
-                        pack_bp, team_bp, brief_bp, threat_set_bp, lidar_bp, notification_bp, chart_bp)
+                        pack_bp, team_bp, brief_bp, threat_set_bp, lidar_bp, notification_bp, chart_bp, export_bp)
 
     def setUp(self):
         super().setUp()
@@ -455,6 +457,28 @@ class NetworkFixtureTests(NativeAuthCase):
             self.rec("threat-mask: no longitude", self.client.post("/api/threat-mask", headers=head, json={"lat": 34.55, "radars": [radar(0, 2.0)]}))
         with patch("routes.threat_routes.fetch_dem", return_value=(None, None)):
             self.rec("threat-mask: no terrain for the area", self.client.post("/api/threat-mask", headers=head, json={**place, "radars": [radar(0, 2.0)]}))
+        self.files(head)
+
+    def files(self, head):
+        """The files an app asks for: how each comes (its media type), and the refusals. What is in a threats file is
+        contracts/fixtures/threats/kmz.json; a workbook's bytes hold the time it was made, so they are not recorded."""
+        sam = {"name": "SA-6", "lat": 34.55, "lon": -84.57, "milstdId": "SHGPEWMAI------", "information": "", "radars": []}
+        ask = {"fileName": "OP DK.kmz", "format": "kmz", "sets": [{"name": "OP DK", "threats": [sam]}]}
+        with patch("routes.threat_routes.fetch_dem", return_value=(None, None)):
+            self.rec("threats-kmz", self.client.post("/api/threats-kmz", headers=head, json=ask), "Content-Type", "Cache-Control")
+            self.rec("threats-kmz: as kml", self.client.post("/api/threats-kmz", headers=head, json={**ask, "format": "kml"}), "Content-Type")
+            self.rec("threats-kmz: no threats", self.client.post("/api/threats-kmz", headers=head, json={**ask, "sets": []}))
+            self.rec("threats-kmz: too many for one file",
+                     self.client.post("/api/threats-kmz", headers=head, json={**ask, "sets": [{"name": "OP DK", "threats": [sam] * 1001}]}))
+        picture = cv2.imencode(".jpg", np.full((555, 663, 3), 90, np.uint8))[1].tobytes()
+        card = {"lz_label": "LZ", "lz_name": "HAWK", "mgrs_grid": "16S GD 3120 5881", "weapons_control": "HOLD", "weapons_status": "NONE"}
+        with patch("routes.export_routes.load_workbook", lambda path: load_workbook(BACKEND_DIR / path)):
+            answer = self.rec("generate-excel", self.client.post("/api/generate-excel", headers=head, content_type="multipart/form-data",
+                              data={**card, "map_image": (io.BytesIO(picture), "map_capture.jpg")}), "Content-Type")
+        sheet = load_workbook(io.BytesIO(answer.get_data())).active
+        self.assertEqual([sheet["A1"].value, sheet["B1"].value, sheet["D3"].value], ["LZ", "HAWK", "16S GD 3120 5881"])
+        self.assertEqual(len(sheet._images), 1)
+        self.rec("generate-excel: no picture", self.client.post("/api/generate-excel", headers=head, content_type="multipart/form-data", data=card))
 
     def planning(self):
         """Planning a route: ground elevations and the wind at each point. The elevation tiles and the weather service are other people's, so
