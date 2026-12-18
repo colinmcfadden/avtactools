@@ -2,7 +2,7 @@ import { useCallback, useMemo, useReducer, useRef, useState } from "react";
 import { nextRouteColor, ROUTE_COLORS } from "./colorPalette";
 import { buildSketchMsnx } from "./createMsnx";
 import { defaultRoutePlan, ensureRoutePlan, fetchPointElevationsFt } from "./routeCalc";
-import { combineRoutes, withRouteColor } from "./routeSetOps";
+import { combineRoutes, withRouteColor, withRouteName } from "./routeSetOps";
 import { fetchForecastWinds, mergeWindsIntoPlan } from "./routeWinds";
 import {
   appendAmpsPoint,
@@ -367,6 +367,11 @@ export const useRouteSketch = ({ aircraftProfile = null, notify = null } = {}) =
     dispatch({ type: "visible", routeId, setKey: keyOfSet(setId) });
   };
 
+  /** A route's name, in capitals; a blank one changes nothing. */
+  const renameSketchRoute = (routeId, name, setId = undefined) => {
+    editRoute(routeId, "Rename route", (route) => withRouteName(route, name), null, setId);
+  };
+
   /** One of the route colours (routeSetOps.js); anything else changes nothing. */
   const setSketchRouteColor = (routeId, color, setId = undefined) => {
     editRoute(routeId, "Change route colour", (route) => withRouteColor(route, color), null, setId);
@@ -451,6 +456,7 @@ export const useRouteSketch = ({ aircraftProfile = null, notify = null } = {}) =
     openSavedRoutes,
     removeSketchRoute,
     toggleSketchVisibility,
+    renameSketchRoute,
     setSketchRouteColor,
     combineSketchRoutes,
     moveSketchRoute,

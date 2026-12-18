@@ -655,6 +655,7 @@ function App() {
     removeRouteSet,
     removeSketchRoute,
     toggleSketchVisibility,
+    renameSketchRoute,
     setSketchRouteColor,
     combineSketchRoutes,
     moveSketchRoute,
@@ -2624,6 +2625,7 @@ function App() {
                       newSet: askNewRouteSet,
                       moveRoute: moveRouteToSet,
                       combineRoutes: combineRoutesOfSet,
+                      renameRoute: (set, id, name) => renameSketchRoute(id, name, setIdOfRouteSet(set)),
                       recolor: (set, id, color) => (set.kind === "mission" ? setRouteColor(id, color) : setSketchRouteColor(id, color, setIdOfRouteSet(set))),
                     }
                   : {}),

@@ -1,5 +1,5 @@
 import { ROUTE_COLORS } from "./colorPalette";
-import { ROUTE_COLOR_CHOICES, combineRoutes, isRouteColorChoice, routeColorName, routesMeet, whyNotCombined, withRouteColor } from "./routeSetOps";
+import { ROUTE_COLOR_CHOICES, combineRoutes, isRouteColorChoice, routeColorName, routesMeet, whyNotCombined, withRouteColor, withRouteName } from "./routeSetOps";
 import { computeRoutePlan, defaultRoutePlan, planPoints } from "./routeCalc";
 
 const amps = (id, lat, lon, name, ptType = "turn", role = "waypoint") => ({ id, lat, lon, ele: null, role, kind: "amps", ptType, name });
@@ -168,6 +168,14 @@ describe("what cannot be joined", () => {
     expect(whyNotCombined(A, A)).toBe("A route cannot be joined to itself.");
     expect(whyNotCombined(A, null)).toBe("That route is no longer here.");
     expect(whyNotCombined(undefined, B)).toBe("That route is no longer here.");
+  });
+});
+
+describe("a route's name", () => {
+  it("is another in capitals, with everything else of the route as it was", () => {
+    expect(withRouteName(A, " chalk 1 ")).toEqual({ ...A, name: "CHALK 1" });
+    // Its own name, or none, is the same route: no step to undo.
+    [A.name, A.name.toLowerCase(), "", "   ", null, undefined].forEach((name) => expect(withRouteName(A, name)).toBe(A));
   });
 });
 

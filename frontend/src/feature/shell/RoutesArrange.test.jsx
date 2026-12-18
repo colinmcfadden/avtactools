@@ -22,7 +22,7 @@ const NAMES = { "set-1": "SERIAL 1", "set-2": "SERIAL 2", "msnxfile-1": "GOAT SU
 const actionsWith = (extra = {}) => ({
   save: vi.fn(), saveAs: vi.fn(), rename: vi.fn(), close: vi.fn(), export: vi.fn(), share: vi.fn(), shareSet: vi.fn(),
   toggleVisibility: vi.fn(), removeRoute: vi.fn(),
-  recolor: vi.fn(), combineRoutes: vi.fn(), moveRoute: vi.fn(), newSet: vi.fn(), sketchInto: vi.fn(),
+  renameRoute: vi.fn(), recolor: vi.fn(), combineRoutes: vi.fn(), moveRoute: vi.fn(), newSet: vi.fn(), sketchInto: vi.fn(),
   ...extra,
 });
 
@@ -90,15 +90,79 @@ describe("a route's colour", () => {
   });
 });
 
+describe("a route's name", () => {
+  const rename = (name) => {
+    fireEvent.click(within(routeMenu(name)).getByRole("menuitem", { name: "Rename" }));
+    return screen.getByRole("textbox", { name: `Name of the route ${name}` });
+  };
+
+  it("is typed in its row from its menu, starting from the name it has, and goes in capitals on Enter", () => {
+    const { actions } = panel();
+    const field = rename("CARGO");
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("CARGO");
+    fireEvent.change(field, { target: { value: "  chalk 1 ingress " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(actions.renameRoute.mock.calls).toEqual([[SERIAL_1, "c", "CHALK 1 INGRESS"]]);
+    expect(actions.rename).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("is kept when the field is left, as a set's is", () => {
+    const { actions } = panel();
+    const field = rename("DELTA");
+    fireEvent.change(field, { target: { value: "EGRESS" } });
+    fireEvent.blur(field);
+    expect(actions.renameRoute.mock.calls).toEqual([[SERIAL_2, "d", "EGRESS"]]);
+  });
+
+  it("stays as it was on Escape, left blank, or left as it is", () => {
+    const { actions } = panel();
+    let field = rename("ARIEL");
+    fireEvent.change(field, { target: { value: "OTHER" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    field = rename("ARIEL");
+    expect(field).toHaveValue("ARIEL");
+    fireEvent.change(field, { target: { value: "   " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    field = rename("ARIEL");
+    fireEvent.blur(field);
+    expect(actions.renameRoute).not.toHaveBeenCalled();
+    expect(screen.getByText("ARIEL")).toBeInTheDocument();
+  });
+
+  it("someone else changed while the field was open and untouched is not put back", () => {
+    const { actions, rerender } = panel();
+    const field = rename("ARIEL");
+    rerender(view({ sets: [{ ...SERIAL_1, routes: [{ ...ARIEL, name: "THEIRS" }, CARGO, BEEMIN] }, SERIAL_2], actions }));
+    fireEvent.blur(field);
+    expect(actions.renameRoute).not.toHaveBeenCalled();
+    expect(screen.getByText("THEIRS")).toBeInTheDocument();
+  });
+
+  it("is not left half typed by a pack that is finished, nor taken up again when it is reopened", () => {
+    const inPack = (finished) => ({ ...SERIAL_1, key: "uuid-1", pack: { finished, target: false } });
+    const pack = (readOnly) => ({ name: "OP DK", finished: readOnly, readOnly });
+    const { actions, rerender } = panel({ sets: [inPack(false)], pack: pack(false) });
+    fireEvent.change(rename("ARIEL"), { target: { value: "OTHER" } });
+    rerender(view({ sets: [inPack(true)], pack: pack(true), actions }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    rerender(view({ sets: [inPack(false)], pack: pack(false), actions }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(actions.renameRoute).not.toHaveBeenCalled();
+  });
+});
+
 describe("a route's menu", () => {
-  it("has the route's colour, combining and moving, between sending and removing", () => {
+  it("has the route's name, its colour, combining and moving, between sending and removing", () => {
     panel();
-    expect(itemsOf(routeMenu("ARIEL"))).toEqual(["Send to ForeFlight", "Colour…", "Combine with…", "Move to another set…", "Remove route"]);
+    expect(itemsOf(routeMenu("ARIEL"))).toEqual(["Send to ForeFlight", "Rename", "Colour…", "Combine with…", "Move to another set…", "Remove route"]);
   });
 
   it("offers no combining where the set has one route: there is nothing to join it to", () => {
     panel();
-    expect(itemsOf(routeMenu("DELTA"))).toEqual(["Send to ForeFlight", "Colour…", "Move to another set…", "Remove route"]);
+    expect(itemsOf(routeMenu("DELTA"))).toEqual(["Send to ForeFlight", "Rename", "Colour…", "Move to another set…", "Remove route"]);
   });
 
   it("in a read-only pack sends and nothing else, and the dot is no button", () => {
@@ -110,7 +174,7 @@ describe("a route's menu", () => {
   });
 
   it("offers none of it where the panel is given no way to do it", () => {
-    panel({ actions: actionsWith({ recolor: undefined, combineRoutes: undefined, moveRoute: undefined, newSet: undefined }) });
+    panel({ actions: actionsWith({ renameRoute: undefined, recolor: undefined, combineRoutes: undefined, moveRoute: undefined, newSet: undefined }) });
     expect(screen.queryByRole("button", { name: /^Colour of ARIEL/ })).toBeNull();
     expect(itemsOf(routeMenu("ARIEL"))).toEqual(["Send to ForeFlight", "Remove route"]);
     expect(screen.queryByRole("button", { name: "New route set" })).toBeNull();
