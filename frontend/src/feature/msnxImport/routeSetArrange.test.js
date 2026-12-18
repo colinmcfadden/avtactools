@@ -378,6 +378,32 @@ describe("two routes of a set made one", () => {
   });
 });
 
+describe("a route's name", () => {
+  it("changes as one step, for that route alone, and Undo gives it back", () => {
+    const { result } = renderHook(() => useRouteSketch());
+    draw(result, "ROUTE 1");
+    const two = draw(result, "ROUTE 2");
+    act(() => result.current.renameSketchRoute(two.id, "chalk 1"));
+    act(() => result.current.renameSketchRoute(two.id, "  "));
+    act(() => result.current.renameSketchRoute(two.id, "CHALK 1"));
+    expect(setsNow(result)).toEqual([[null, ["ROUTE 1", "CHALK 1"]]]);
+    expect(undo(result)).toBe("Rename route");
+    expect(setsNow(result)).toEqual([[null, ["ROUTE 1", "ROUTE 2"]]]);
+    // The two that changed nothing were no steps.
+    expect(redo(result)).toBe("Rename route");
+    expect(setsNow(result)).toEqual([[null, ["ROUTE 1", "CHALK 1"]]]);
+  });
+
+  it("where two sets hold a route of one id, changes in the set named", () => {
+    const { result } = renderHook(() => useRouteSketch());
+    const route = { id: "x", name: "MOON", points: [{ id: "p1", lat: 1, lon: 1 }, { id: "p2", lat: 2, lon: 2 }] };
+    act(() => result.current.loadSketchRoutes([route], { setId: "set-a" }));
+    act(() => result.current.loadSketchRoutes([route], { setId: "set-b" }));
+    act(() => result.current.renameSketchRoute("x", "SUN", "set-b"));
+    expect(result.current.sketchedRoutes.map((r) => [r.setId, r.name])).toEqual([["set-a", "MOON"], ["set-b", "SUN"]]);
+  });
+});
+
 describe("a route's colour", () => {
   it("changes to one of the choices as a step, and to nothing else", () => {
     const { result } = renderHook(() => useRouteSketch());

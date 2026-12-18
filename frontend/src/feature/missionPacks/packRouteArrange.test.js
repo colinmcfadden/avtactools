@@ -179,6 +179,21 @@ describe("two routes of a pack's set made one", () => {
   });
 });
 
+describe("a route's name in a pack", () => {
+  it("is everyone's: one change, said as a rename, and Undo sends the old name back", () => {
+    const { result } = opened();
+    act(() => result.current.sketch.renameSketchRoute("r-2", "chalk 1", ID_1));
+    settle();
+    expect(routeNames(result, "rt-1")).toEqual(["RED 1", "CHALK 1"]);
+    expect(routeNames(result, "rt-2")).toEqual(["GREEN 1"]);
+    expect(result.current.pack.sent.current.flat()).toHaveLength(1);
+    expect(sentences(result)).toEqual(["Colin M. renamed the route BLUE 1 to CHALK 1."]);
+    act(() => result.current.sketch.undoSketch(ID_1));
+    settle();
+    expect(routeNames(result, "rt-1")).toEqual(["RED 1", "BLUE 1"]);
+  });
+});
+
 describe("a route's colour in a pack", () => {
   it("is everyone's: one change, said as a colour", () => {
     const { result } = opened();

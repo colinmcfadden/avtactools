@@ -28,10 +28,10 @@ import "./shell.css";
  * A route is sent to ForeFlight from its row, and a whole set from its title row, beside the pencil:
  * the same export screen for both. Sending changes nothing, so both stay in a read-only pack.
  *
- * A route's colour is changed from its dot; from its menu it is joined onto another route of its set
+ * A route's colour is changed from its dot; from its menu it is renamed, in its row, joined onto another route of its set
  * (Combine with…) or moved to another set, or a new one (Move to another set…). New route set, at the
  * foot, makes an empty set that the next sketches go into. None of these in a read-only pack, and an
- * imported mission's routes only change colour: which routes it has is its file's.
+ * imported mission's routes only change colour: which routes it has, and their names, are its file's.
  *
  * Control measures (FLOTs, phase lines) are graphics of their own, in no route set (the owner, 2026-11-15): they have a
  * section of their own under the route sets, a card for each set of them (`measures: true`: this session's, one opened
@@ -49,11 +49,24 @@ const routeMeta = (route) => {
 
 const sameColor = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
 
-const RouteRow = ({ route, expanded, onToggle, onShare, onToggleVisibility, onRemove, onColor, onCombine, onMove, readOnly }) => {
+const RouteRow = ({ route, expanded, onToggle, onShare, onToggleVisibility, onRemove, onRename, onColor, onCombine, onMove, readOnly }) => {
   const meta = useMemo(() => routeMeta(route), [route]);
   const colors = useMenu();
   const colorName = routeColorName(route.color);
   const hidden = route.visible === false;
+  // The name the route had when its field was opened (null: not being renamed), and what is typed. Compared with that name and
+  // not with the route's now, so a field left untouched never puts back a name someone else changed under it in a pack.
+  const [renamingFrom, setRenamingFrom] = useState(null);
+  const [draft, setDraft] = useState("");
+  const canRename = Boolean(onRename);
+  useEffect(() => {
+    if (!canRename) setRenamingFrom(null);
+  }, [canRename]);
+  const commitRename = () => {
+    setRenamingFrom(null);
+    const next = draft.trim().toUpperCase();
+    if (next && next !== renamingFrom) onRename(route.id, next);
+  };
   return (
     <div className={`shell-route${hidden ? " shell-route--hidden" : ""}`}>
       <button
@@ -100,7 +113,30 @@ const RouteRow = ({ route, expanded, onToggle, onShare, onToggleVisibility, onRe
         <span className="shell-route__swatch" style={{ background: route.color }} />
       )}
       <div className="shell-route__main">
-        <div className="shell-route__name">{route.name}</div>
+        {renamingFrom !== null && canRename ? (
+          <input
+            className="ui-input shell-route__name-input"
+            value={draft}
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            aria-label={`Name of the route ${renamingFrom}`}
+            maxLength={100}
+            autoComplete="off"
+            spellCheck={false}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitRename();
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setRenamingFrom(null);
+              }
+            }}
+          />
+        ) : (
+          <div className="shell-route__name">{route.name}</div>
+        )}
         <div className="shell-route__meta">{meta}</div>
       </div>
       {onShare && (
@@ -121,6 +157,15 @@ const RouteRow = ({ route, expanded, onToggle, onShare, onToggleVisibility, onRe
         label={`More actions for ${route.name}`}
         items={[
           { icon: "send", title: "Send to ForeFlight", onSelect: () => onShare?.(route), hidden: !onShare },
+          {
+            icon: "pencil",
+            title: "Rename",
+            onSelect: () => {
+              setDraft(route.name ?? "");
+              setRenamingFrom(route.name ?? "");
+            },
+            hidden: !canRename,
+          },
           { icon: "dot", title: "Colour…", onSelect: colors.toggle, hidden: !onColor },
           { icon: "route", title: "Combine with…", onSelect: () => onCombine?.(route), hidden: !onCombine },
           { icon: "layers", title: "Move to another set…", onSelect: () => onMove?.(route), hidden: !onMove },
@@ -359,6 +404,7 @@ const SetCard = ({ set, state, threatCount, expanded, onToggleRoute, actions, pl
             onShare={actions.share}
             onToggleVisibility={(id) => actions.toggleVisibility(set, id)}
             onRemove={(id) => actions.removeRoute(set, id)}
+            onRename={!readOnly && sketched && actions.renameRoute ? (id, next) => actions.renameRoute(set, id, next) : undefined}
             onColor={!readOnly && actions.recolor ? (id, color) => actions.recolor(set, id, color) : undefined}
             onCombine={!readOnly && sketched && actions.combineRoutes && set.routes.length > 1 ? (r) => onAsk({ type: "combine", setKey: set.key, routeId: r.id }) : undefined}
             onMove={!readOnly && sketched && actions.moveRoute ? (r) => onAsk({ type: "move", setKey: set.key, routeId: r.id }) : undefined}
@@ -491,7 +537,7 @@ const MeasuresCard = ({ set, state, actions, attached = false }) => {
  * `sets`: [{ key, kind, fileName, routes, flots?, phaseLines?, measures?, pack? }]; `stateOf(key)` from useRouteSaves (in a
  * pack: a stand-in with the name). A set with `measures: true` is control measures and no route set. `actions`: save, saveAs, rename, close, export, share (a route), shareSet
  * (`(set, name)`, the whole set), toggleVisibility, removeRoute, addToPack, flipFlot, removeFlot,
- * renamePhaseLine `(id)`, removePhaseLine `(id)`, keepLinesOnTheirOwn `(set)` (a route set's lines, out of it), and for arranging routes: recolor `(set, routeId, color)`,
+ * renamePhaseLine `(id)`, removePhaseLine `(id)`, keepLinesOnTheirOwn `(set)` (a route set's lines, out of it), and for arranging routes: renameRoute `(set, routeId, name)`, recolor `(set, routeId, color)`,
  * combineRoutes `(set, firstId, secondId)`, moveRoute `(set, routeId, { key } | { newName })`, newSet `()`,
  * sketchInto `(set)`. A set of this session with `target: true` is where new sketches go. `plan(set)`: the
  * plan-editing calls for that set's routes. `pointSearch`: what the plan's add-a-point field searches.

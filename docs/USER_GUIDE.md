@@ -181,7 +181,7 @@ Routes are listed in the dock's **Routes** panel, one card per *route set*: the 
   ![An MSL altitude below the ground, raised](images/43-msl-below-ground.jpg)
 
 - The **coloured dot** beside a route's name changes its colour.
-- **⋯** on a route also has **Combine with…** and **Move to another set…** (below).
+- **⋯** on a route has **Rename**: type the name in its row and press Enter (Esc leaves it as it was). It also has **Combine with…** and **Move to another set…** (below).
 - Beside the set's name: the **pencil** renames it, and the **paper plane** sends the whole set to ForeFlight (below).
 - **⋯** on a set: **Send to ForeFlight**, **Sketch a route into this set**, **Save as…** (a copy under a new name) and **Close** (asks first if there are unsaved changes).
 - **Sketch a route**, **Import .msnx** and **New route set** are at the foot of the panel. The **FLOT** and **phase lines** are drawn from the left panel's Routes card (on a phone, from the map's route tool) and listed below the route sets, under **Control measures**.
@@ -226,7 +226,7 @@ A tick is a short black bar across the line, with its time on the left of the wa
   Every point keeps its type and name, so look at the points where the two were joined: a target in the middle of the longer route is probably not what you want, and its type is changed in the plan as for any point. The plan is this route's; the legs that came from the other route keep the altitude, speed and wind they were planned with. To join routes of two sets, move one first. To put the other route first, start from that route.
 - **Colour**: click the dot beside a route's name, or **⋯** → **Colour…**, and pick one of twelve.
 
-Each of these is one **Undo**. In a Mission Pack they are shared like any other change and appear in the pack's history. The routes of an imported `.msnx` can change colour but cannot be moved or combined: which routes a mission has is its file's.
+Each of these, and a rename, is one **Undo**. In a Mission Pack they are shared like any other change and appear in the pack's history. The routes of an imported `.msnx` can change colour but cannot be renamed, moved or combined: which routes a mission has, and what they are called, is its file's.
 
 ### Sending routes to ForeFlight and other apps
 

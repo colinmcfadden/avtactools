@@ -1,8 +1,8 @@
 import { ROUTE_COLORS } from "./colorPalette";
 
 /*
- * What can be done to the routes of a set beyond editing one route: joining two into one, and the
- * colours a route can be given. Pure functions, as sketchOps.js's are: a route in, a route out.
+ * What can be done to the routes of a set beyond editing one route: joining two into one, a route's
+ * name, and the colours it can be given. Pure functions, as sketchOps.js's are: a route in, a route out.
  *
  * Moving a route to another set is not here: which set a route is filed under is the sketch's own
  * business (`setId`, routeSketchReducer.js's `move`), never part of the route as it is saved.
@@ -37,6 +37,13 @@ export const withRouteColor = (route, color) => {
   const choice = ROUTE_COLOR_CHOICES.find((c) => sameColor(c.color, color));
   if (!choice || sameColor(route.color, choice.color)) return route;
   return { ...route, color: choice.color };
+};
+
+/** The route under another name, trimmed and in capitals as every route's is (the same route when that is its name already, or is no name). */
+export const withRouteName = (route, name) => {
+  const next = String(name ?? "").trim().toUpperCase();
+  if (!next || next === route.name) return route;
+  return { ...route, name: next };
 };
 
 // About a metre: two points put on the same local point, or one snapped onto the other, not two clicks near each other.
