@@ -1,3 +1,9 @@
+## [1.12.2](https://github.com/colinmcfadden/avtactools/compare/v1.12.1...v1.12.2) (2026-12-18)
+
+### Bug Fixes
+
+* rename a single route, not only its route set ([60a58ac](https://github.com/colinmcfadden/avtactools/commit/60a58ac68c40eecd891907a85e764e6e56d7f30d))
+
 ## [1.12.1](https://github.com/colinmcfadden/avtactools/compare/v1.12.0...v1.12.1) (2026-12-08)
 
 ### Bug Fixes
