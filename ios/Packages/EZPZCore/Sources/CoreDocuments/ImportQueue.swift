@@ -9,6 +9,8 @@ public enum ImportDestination: String, Sendable, CaseIterable {
     case library
     /// Held in memory for now only: never saved, gone at sign-out.
     case session
+    /// In the sealed file on this device, gone at sign-out: where an account that cannot save threats keeps them.
+    case device
 }
 
 /// One file waiting in the review: what it is, the name it would be brought in under (the person may change it), and where it goes.
@@ -45,8 +47,10 @@ public final class ImportQueue {
     @ObservationIgnored public var bringRoutes: (_ file: RouteFiles.RouteFile, _ name: String) async -> Bool = { _, _ in false }
     @ObservationIgnored public var bringPoints: (_ set: LocalPointSet, _ name: String, _ library: Bool) async -> Bool = { _, _, _ in false }
     @ObservationIgnored public var bringOverlay: (_ overlay: Overlay, _ name: String) -> Bool = { _, _ in false }
-    /// Whether threats may be brought in on this account and build.
-    @ObservationIgnored public var threatsOffered: () -> Bool = { false }
+    /// Brings a `.ths` in as a set of its own called `name`.
+    @ObservationIgnored public var bringThreats: (_ threats: [Threat], _ name: String) -> Bool = { _, _ in false }
+    /// Where threats go on this account: its Library, only this device for one that saves nothing, or nil for an account without threats.
+    @ObservationIgnored public var threatsPlace: () -> ImportDestination? = { nil }
 
     public static let maxFiles = 5
     public static let maxBytes = 32 * 1024 * 1024
@@ -74,30 +78,38 @@ public final class ImportQueue {
         for file in kept {
             let detected = await Task.detached { ImportDetect.detect(fileName: file.name, bytes: file.bytes) }.value
             guard generation == started else { return }
-            let places = Self.places(detected.found)
+            let threats = threatsPlace()
+            let places = Self.places(detected.found, threats: threats)
             waiting.append(
                 WaitingFile(
-                    id: nextId, fileName: file.name, size: file.bytes.count, detected: Self.offered(detected, threats: threatsOffered()),
+                    id: nextId, fileName: file.name, size: file.bytes.count, detected: Self.offered(detected, threats: threats),
                     name: detected.name, destination: places.first, places: places, bytes: file.bytes))
             nextId += 1
         }
     }
 
-    static func places(_ found: ImportDetect.Found?) -> [ImportDestination] {
+    static func places(_ found: ImportDetect.Found?, threats: ImportDestination?) -> [ImportDestination] {
         switch found {
         case .points: [.library, .session]
         case .mission, .routes: [.library]
         case .overlay: [.session]
-        case .threats, nil: []
+        case .threats: threats.map { [$0] } ?? []
+        case nil: []
         }
     }
 
-    /// Threats are not brought in on iOS yet (I6): a threat file says so rather than offering a place.
-    static func offered(_ detected: ImportDetect.Detected, threats: Bool) -> ImportDetect.Detected {
-        guard case .threats = detected.found else { return detected }
+    /// A threat file an account without threats, or any account, cannot bring in is refused in words.
+    static func offered(_ detected: ImportDetect.Detected, threats: ImportDestination?) -> ImportDetect.Detected {
+        guard case .threats(let found) = detected.found else { return detected }
         var refused = detected
         refused.found = nil
-        refused.error = "Threats (\(detected.summary)) arrive in a later build: bring this file in on the web for now."
+        if threats == nil {
+            refused.error = "Threats are turned off for this account, so this file cannot be brought in."
+        } else if found.count > ThreatsWorkspace.maxImport {
+            refused.error = "This file holds \(found.count.formatted(.number.locale(Locale(identifier: "en_US")))) threats; the most it can import is 1,000."
+        } else {
+            return detected
+        }
         return refused
     }
 
@@ -133,7 +145,7 @@ public final class ImportQueue {
             case .routes(let routes): ok = await bringRoutes(routes, name)
             case .points(let set): ok = await bringPoints(set, name, file.destination == .library)
             case .overlay(let overlay): ok = bringOverlay(overlay, name)
-            case .threats: ok = false
+            case .threats(let threats): ok = bringThreats(threats, name)
             }
             said.append(ok ? "Brought in \(file.fileName)." : "\(file.fileName) was not brought in.")
         }

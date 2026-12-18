@@ -11,6 +11,7 @@ struct ContractRouteTests {
             "/api/auth/sessions", "/api/auth/register", "/api/auth/verify-email", "/api/auth/resend-verification",
             "/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/mil/request", "/api/auth/mil/verify", "/api/lz",
             "/api/routes", "/api/pointsets", "/api/briefs", "/api/threatsets", "/api/aircraft-profiles", "/api/sync/changes",
+            "/api/threat-mask", "/api/threats-kmz", "/api/generate-excel",
         ] {
             #expect(spec.contains("\n  \(path):"), "\(path) is not in contracts/openapi.yaml")
         }

@@ -113,7 +113,7 @@ func pointsRig() -> (sync: SyncRepository, points: PointsWorkspace, views: InMem
         #expect(q.importable == 2)
         #expect(brought.isEmpty)
         // Threats are said to arrive later, not offered.
-        #expect(q.waiting[2].detected.error?.contains("later build") == true)
+        #expect(q.waiting[2].detected.error?.contains("turned off for this account") == true)
         let points = q.waiting[0]
         #expect(points.places == [.library, .session])
         q.setDestination(points.id, .session)

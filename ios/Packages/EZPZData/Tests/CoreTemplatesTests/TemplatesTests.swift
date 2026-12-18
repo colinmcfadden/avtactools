@@ -7,4 +7,8 @@ import Testing
     @Test func theMissionTemplateIsTheWebs() throws {
         #expect(Templates.mission() == (try Fixtures.repositoryBytes("frontend/public/msnx_template.msnx")))
     }
+
+    @Test func theThreatTemplateIsTheBackends() throws {
+        #expect(Templates.threats() == (try Fixtures.repositoryBytes("backend/threat_template.ths")))
+    }
 }

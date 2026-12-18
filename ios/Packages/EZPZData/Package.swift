@@ -20,7 +20,8 @@ let package = Package(
             name: "CoreDatabase",
             dependencies: [
                 .product(name: "GRDB", package: "GRDB.swift"), .product(name: "CoreSync", package: "EZPZCore"),
-                .product(name: "CoreJS", package: "EZPZCore"),
+                .product(name: "CoreJS", package: "EZPZCore"), .product(name: "CoreFormats", package: "EZPZCore"),
+                .product(name: "CoreModel", package: "EZPZCore"),
             ]),
         // MIL-STD-2525C symbols (Android's core-symbols): the presets the web pre-rendered, milsymbol itself in JavaScriptCore for the
         // rest, and the SVG drawn by SwiftDraw (owner-approved, docs/IOS_PLAN.md §4).
@@ -44,6 +45,7 @@ let package = Package(
                 "CoreDatabase", .product(name: "GRDB", package: "GRDB.swift"), .product(name: "CoreSync", package: "EZPZCore"),
                 .product(name: "CoreSyncTesting", package: "EZPZCore"), .product(name: "CoreTesting", package: "EZPZCore"),
                 .product(name: "CoreJS", package: "EZPZCore"), .product(name: "CoreNetwork", package: "EZPZCore"),
+                .product(name: "CoreFormats", package: "EZPZCore"), .product(name: "CoreModel", package: "EZPZCore"), "CoreTemplates",
             ]),
     ],
     swiftLanguageModes: [.v6]
