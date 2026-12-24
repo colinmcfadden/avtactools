@@ -34,7 +34,10 @@ public struct ForeFlightSheet: View {
             ),
             (
                 \.threats, "Threats",
-                threats > 0 ? "\(Self.plural(threats, "threat")) with their terrain masks (made by the server)" : "No threats are open",
+                threats > 0
+                    ? threats == 1
+                        ? "1 threat with its terrain mask (made by the server)"
+                        : "\(threats) threats with their terrain masks (made by the server)" : "No threats are open",
                 threats > 0
             ),
             (\.pack.grid, "MGRS grid", "Lines over the mission's area", c.routes + c.lzs + c.points > 0),
@@ -61,6 +64,9 @@ public struct ForeFlightSheet: View {
     public var body: some View {
         NavigationStack {
             Form {
+                if let leftOut = workspace.leftOut {
+                    Section { Label(leftOut, systemImage: "exclamationmark.circle").foregroundStyle(palette.onSurface) }
+                }
                 Section {
                     TextField("Name", text: $name).textInputAutocapitalization(.characters).autocorrectionDisabled()
                 } header: {
@@ -111,7 +117,8 @@ public struct ForeFlightSheet: View {
                 }
             }
             .task { await workspace.refresh() }
-            .sheet(item: $sharing, onDismiss: { dismiss() }) { shared in
+            // Once shared the sheet goes, unless something was left out of the pack, which it stays to say.
+            .sheet(item: $sharing, onDismiss: { if workspace.leftOut == nil { dismiss() } }) { shared in
                 ShareSheet(url: shared.url).presentationDetents([.medium, .large])
             }
         }

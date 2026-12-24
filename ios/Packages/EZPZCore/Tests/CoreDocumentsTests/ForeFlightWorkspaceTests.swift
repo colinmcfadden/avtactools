@@ -40,6 +40,7 @@ import ZIPFoundation
         await ff.refresh()
         #expect(ff.contents.lzs == 1 && ff.contents.routes == 1)
 
+        ff.choices.pack.grid = true
         let file = try #require(await ff.send(name: "OP DK"))
         #expect(file.fileName == "OP DK.zip")
         let archive = try Archive(data: file.bytes, accessMode: .read)
@@ -47,8 +48,9 @@ import ZIPFoundation
         #expect(
             paths.contains("OP DK/manifest.json") && paths.contains("OP DK/layers/OP DK Routes.kml")
                 && paths.contains("OP DK/layers/OP DK LZs.kml"))
-        #expect(paths.contains("OP DK/navdata/user_waypoints.csv"))
+        #expect(paths.contains("OP DK/navdata/user_waypoints.csv") && paths.contains("OP DK/layers/MGRS 16S.kml"))
         #expect(defaults.integer(forKey: "ezpz.foreflightPack.version.OP DK") == 1)
+        #expect(ff.leftOut == nil)
         _ = await ff.send(name: "OP DK")
         #expect(ff.nextVersion("OP DK") == 3)
     }
@@ -71,5 +73,17 @@ import ZIPFoundation
             threats: nil, defaults: defaults)
         #expect(again.choices.pack == ContentPack.Choices())
         #expect(!again.choices.threats)
+    }
+
+    @Test func aGridOverTooLargeAnAreaIsSaidToBeLeftOut() async throws {
+        let lz = try await workspace()
+        _ = await lz.newAt(LatLon(lat: 34.6, lon: -84.2))
+        _ = await lz.newAt(LatLon(lat: 47.6, lon: -122.3))  // Georgia to Seattle
+        let (ff, _) = hub(lz, routeWorkspace())
+        ff.choices.pack.grid = true
+        let file = try #require(await ff.send(name: "WIDE"))
+        let archive = try Archive(data: file.bytes, accessMode: .read)
+        #expect(!archive.contains { $0.path.contains("/layers/MGRS") })
+        #expect(ff.leftOut?.contains("MGRS grid") == true)
     }
 }

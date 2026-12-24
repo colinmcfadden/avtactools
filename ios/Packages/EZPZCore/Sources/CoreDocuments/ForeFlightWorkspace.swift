@@ -26,7 +26,8 @@ public final class ForeFlightWorkspace {
     public private(set) var contents = ContentPack.Contents(routes: 0, routePoints: 0, lzs: 0, lines: 0, points: 0)
     public private(set) var building = false
     public var error: String?
-    public var notice: String?
+    /// What the last pack made had to leave out, in words (the grid over too large an area, a threat file the server would not draw).
+    public private(set) var leftOut: String?
 
     @ObservationIgnored let lz: LzWorkspace
     @ObservationIgnored let routes: RouteWorkspace
@@ -111,6 +112,7 @@ public final class ForeFlightWorkspace {
         building = true
         defer { building = false }
         error = nil
+        leftOut = nil
         let mission = await mission(name: name)
         var threatsKml: String?
         if choices.threats, let threats, threatCount > 0 {
@@ -136,9 +138,7 @@ public final class ForeFlightWorkspace {
             return nil
         }
         defaults.set(version, forKey: Self.versionKey(name))
-        notice =
-            pack.skipped.isEmpty
-            ? "Content pack made. Share it to ForeFlight." : "Content pack made. Left out: \(pack.skipped.joined(separator: "; "))."
+        leftOut = pack.skipped.isEmpty ? nil : "Left out of the pack: \(pack.skipped.joined(separator: "; "))."
         return ExportFile(fileName: "\(pack.root).zip", bytes: zip)
     }
 }
