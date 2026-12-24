@@ -86,4 +86,71 @@ import ZIPFoundation
         #expect(!archive.contains { $0.path.contains("/layers/MGRS") })
         #expect(ff.leftOut?.contains("MGRS grid") == true)
     }
+
+    @Test func eachAnalysedLzTakesItsCardOnItsWaypoint() async throws {
+        let lz = try await workspace()
+        _ = await lz.newAt(LatLon(lat: 34.7, lon: -84.3))  // not analysed: no card
+        _ = await lz.newAt(LatLon(lat: 34.6, lon: -84.2))
+        lz.analyze()
+        await settle { lz.analysis.status == .idle }
+        #expect(lz.rename("LZ HAWK") == nil)
+        let (ff, _) = hub(lz, routeWorkspace())
+        await ff.refresh()
+        #expect(ff.cardCount == 0)  // nobody to draw one
+        var drawn: [String] = []
+        ff.drawCard = { diagram, form in
+            drawn.append(diagram.name)
+            return Data("%PDF \(form.label) \(form.name)".utf8)
+        }
+        await ff.refresh()
+        #expect(ff.cardCount == 1)
+        let file = try #require(await ff.send(name: "OP DK"))
+        #expect(drawn == ["LZ HAWK"] && ff.leftOut == nil && ff.doing == nil)
+        let archive = try Archive(data: file.bytes, accessMode: .read)
+        let card = try #require(archive.first { $0.path.hasSuffix(".PDF") })
+        var bytes = Data()
+        _ = try archive.extract(card) { bytes.append($0) }
+        #expect(String(decoding: bytes, as: UTF8.self) == "%PDF LZ HAWK")
+        // Its name begins with its waypoint's, which is how ForeFlight attaches it.
+        let mission = await ff.mission(name: "OP DK")
+        let waypoint = try #require(ContentPack.waypoints(mission, lzs: true, routes: true, points: true).first { $0.lz == 1 })
+        #expect(card.path == "OP DK/navdata/\(waypoint.name)LZ card.PDF")
+
+        // Without the LZ/PZs there is no waypoint to put it on, and nothing is drawn.
+        ff.choices.pack.lzs = false
+        _ = await ff.send(name: "OP DK")
+        #expect(drawn.count == 1)
+    }
+
+    @Test func aCardThatCannotBeDrawnIsLeftOutAndSaid() async throws {
+        let lz = try await workspace()
+        _ = await lz.newAt(LatLon(lat: 34.6, lon: -84.2))
+        lz.analyze()
+        await settle { lz.analysis.status == .idle }
+        let (ff, _) = hub(lz, routeWorkspace())
+        ff.retryAfter = .zero
+        var asked = 0
+        ff.drawCard = { _, _ in
+            asked += 1
+            throw CocoaError(.fileReadUnknown)
+        }
+        let file = try #require(await ff.send(name: "OP DK"))
+        #expect(ff.leftOut == "Left out of the pack: LZ/PZ 1's card: its map could not be drawn.")
+        #expect(asked == 3)
+        #expect(try !Archive(data: file.bytes, accessMode: .read).contains { $0.path.hasSuffix(".PDF") })
+        // A refusal that passes costs nothing.
+        ff.drawCard = { _, _ in
+            asked += 1
+            if asked < 5 { throw CocoaError(.fileReadUnknown) }
+            return Data("%PDF".utf8)
+        }
+        _ = await ff.send(name: "OP DK")
+        #expect(ff.leftOut == nil && asked == 5)
+    }
+
+    @Test func choicesKeptBeforeCardsWereOfferedKeepTheRest() throws {
+        let old = Data(#"{"pack":{"routes":false,"lzs":true,"measures":true,"grid":true,"points":false},"threats":false}"#.utf8)
+        let read = try JSONDecoder().decode(ForeFlightWorkspace.Choices.self, from: old)
+        #expect(read.cards && !read.threats && read.pack.grid && !read.pack.routes)
+    }
 }

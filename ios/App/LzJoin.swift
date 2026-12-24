@@ -291,14 +291,24 @@ extension OverlayWorkspace {
 }
 
 extension LzWorkspace {
-    /// What the map draws now: the open LZ/PZ, its slope raster and contours, the graphic or corner held, a boundary being drawn.
-    func mapContent() -> LzMapContent {
-        let open = session.active
-        let slope = open.flatMap { analysis.slope(for: $0) }.map { a in
+    /// An LZ/PZ as its card draws it, whichever is open: its slope while it is measured, nothing held.
+    func cardContent(of diagram: Diagram) -> LzMapContent {
+        let scene = LzScene.of(diagram, slope: slopeImage(of: diagram), profiles: aircraft.profiles, active: aircraft.active)
+        return LzMapContent(scene: scene, slopeShown: slopeShown, slopeOpacity: slopeOpacity)
+    }
+
+    private func slopeImage(of diagram: Diagram) -> SlopeImage? {
+        analysis.slope(for: diagram).map { a in
             SlopeImage(
                 south: a.bounds.first?.first ?? 0, west: a.bounds.first?.last ?? 0, north: a.bounds.last?.first ?? 0,
                 east: a.bounds.last?.last ?? 0, dataUri: a.overlay, contours: Self.pieces(a.contours))
         }
+    }
+
+    /// What the map draws now: the open LZ/PZ, its slope raster and contours, the graphic or corner held, a boundary being drawn.
+    func mapContent() -> LzMapContent {
+        let open = session.active
+        let slope = open.flatMap { slopeImage(of: $0) }
         let draft = boundary.draft.flatMap { $0.diagramId == open?.id ? $0.points : nil } ?? []
         let line = backstop.draft.flatMap { $0.diagramId == open?.id ? $0.points : nil } ?? []
         let scene = LzScene.of(

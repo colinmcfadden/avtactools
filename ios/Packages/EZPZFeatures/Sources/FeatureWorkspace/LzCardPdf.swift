@@ -3,7 +3,7 @@ import UIKit
 
 /// The LZ card as a page, drawn on the device: the workbook's own layout (`backend/lz_template.xlsx`: its cells, words, colours and rows),
 /// on US Letter. The places below are the template's, its column and row sizes to scale.
-enum LzCardPdf {
+public enum LzCardPdf {
     /// The template's columns A to J in characters, and its rows 1 to 28 in points.
     private static let columns: [CGFloat] = [7.73, 7.73, 11.82, 11.73, 6.54, 6.54, 6.54, 7.73, 7.73, 16.27]
     private static let rows: [CGFloat] =
@@ -16,6 +16,9 @@ enum LzCardPdf {
     private static let yellow = UIColor(red: 1, green: 1, blue: 0x99 / 255, alpha: 1)
 
     private enum Place { case left, middle, right }
+
+    /// The page of `form` round a picture as `CardCapture` drew it; nil when the picture cannot be read.
+    public static func draw(_ form: LzCardForm, jpeg: Data) -> Data? { UIImage(data: jpeg).map { draw(form, picture: $0) } }
 
     static func draw(_ form: LzCardForm, picture: UIImage) -> Data {
         let format = UIGraphicsPDFRendererFormat()

@@ -118,6 +118,15 @@ final class AppServices {
             })
         overlays = OverlayWorkspace()
         foreFlight = ForeFlightWorkspace(lz: lz, routes: routes, measures: measures, points: points, threats: threats)
+        foreFlight.drawCard = { [lz] diagram, form in
+            guard let t = diagram.target else { throw CocoaError(.featureUnsupported) }
+            let target = LatLon(lat: t.lat, lon: t.lon)
+            let area = CaptureArea(
+                around: target, scale: CaptureArea.scale(around: target, holding: DiagramGeometry.boundary(diagram)))
+            let picture = try await CardCapture.picture(of: map, area: area, lz: lz.cardContent(of: diagram))
+            guard let page = LzCardPdf.draw(form, jpeg: picture.jpeg) else { throw CocoaError(.fileReadCorruptFile) }
+            return page
+        }
         missionOverlay = MissionOverlayMaker(api: client)
         imports = ImportQueue()
         mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, threats: threats, map: map)

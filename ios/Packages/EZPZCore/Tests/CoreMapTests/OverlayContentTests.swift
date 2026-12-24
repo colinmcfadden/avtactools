@@ -52,6 +52,24 @@ import Testing
         #expect(p.x > -256 && p.x < 1280)
     }
 
+    @Test func onlyAPictureInThePieceIsLaidOnIt() {
+        let plan = plan(OverlayBox(south: 34.5, west: -84.5, north: 34.9, east: -84.0))
+        let piece = plan.box(of: .init(column: 0, row: 0))
+        #expect(plan.box(of: .init(column: 1, row: 0)).west == piece.east && piece.north > piece.south)
+        func scene(_ boxes: [OverlayBox]) -> OverlayScene {
+            var scene = OverlayScene()
+            scene.pictures = boxes.enumerated().map { .init(id: "\($0)", box: $1, opacity: 1, bytes: Data()) }
+            return scene
+        }
+        func beside(_ by: Double) -> OverlayBox {
+            OverlayBox(south: piece.south, west: piece.west + by, north: piece.north, east: piece.east + by)
+        }
+        let width = piece.east - piece.west
+        // Its own ground, the same a world away, half over it; not the next piece's, nor one hundreds of miles off.
+        let kept = scene([beside(0), beside(360), beside(width / 2), beside(width), beside(8)]).pictured(in: piece).pictures
+        #expect(kept.count == 3)
+    }
+
     @Test func everythingOnTheMapButAnLzIsInIt() {
         let ring = ThreatScene.Ring(threatId: "t", type: Radars.detection, at: at, rangeNmi: 10)
         let content = OverlayContent(

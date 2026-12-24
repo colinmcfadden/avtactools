@@ -1,3 +1,4 @@
+import CoreFormats
 import CoreMap
 import CoreModel
 import CoreSymbols
@@ -25,14 +26,18 @@ public enum CardCapture {
     /// Pixels to the point: 1,989 by 1,665, sharp on a printed page.
     static let scale = 3.0
 
-    /// `map` is where the scenes and the base map are read; nothing of it is changed.
-    public static func picture(of map: MapStore, area: CaptureArea) async throws -> CardPicture {
+    /// `map` is where the scenes and the base map are read; nothing of it is changed. `lz` is the LZ/PZ drawn in place of the open one.
+    public static func picture(of map: MapStore, area: CaptureArea, lz: LzMapContent? = nil) async throws -> CardPicture {
         let size = CGSize(width: CaptureArea.width, height: CaptureArea.height)
         let base = PrintBase.of(map.style, box: area.box, width: size.width * scale, height: size.height * scale)
         let naip: UIImage? = if let url = base.naip { await image(at: url) } else { nil }
         let words = naip == nil ? base.words : base.wordsWithNaip ?? base.words
 
         let still = MapStore.still(of: map)
+        if let lz { still.lz = lz }
+        let ground = OverlayBox(south: area.box.south, west: area.box.west, north: area.box.north, east: area.box.east)
+        still.threats = still.threats.pictured(in: ground)
+        still.overlays = still.overlays.pictured(in: ground)
         let style = FileManager.default.temporaryDirectory.appending(path: "ezpz-card-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: style) }
         try Data(MapStyles.styleJson(base.style, density: scale).utf8).write(to: style, options: .atomic)

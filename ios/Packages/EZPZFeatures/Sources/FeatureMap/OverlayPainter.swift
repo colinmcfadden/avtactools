@@ -1,3 +1,4 @@
+import CoreFormats
 import CoreMap
 import CoreModel
 import CorePlanning
@@ -14,6 +15,8 @@ import UIKit
 public final class OverlayPainter {
     public let content: OverlayContent
     private let still: MapStore
+    private let threats: ThreatScene
+    private let overlays: OverlayScene
     private let style: URL
     private var symbols: [SymbolSpec: RenderedSymbol]?
     private var named: OverlayPlan?
@@ -22,6 +25,7 @@ public final class OverlayPainter {
     public init(_ map: MapStore) throws {
         still = MapStore.still(of: map)
         still.lz = LzMapContent()
+        (threats, overlays) = (still.threats, still.overlays)
         still.leastDoghouse = RouteDoghouses.minExportScale
         content = OverlayContent(
             routes: still.routes, doghouses: still.routeDoghousesShown ? still.routeDoghouses : [], measures: still.measures,
@@ -46,6 +50,9 @@ public final class OverlayPainter {
             still.namedPoints = still.points.labelled(zoom: plan.mapZoom, middle: middle, most: .max) { plan.point($0) }.map(\.pin)
             named = plan
         }
+        let ground = plan.box(of: piece)
+        still.threats = threats.pictured(in: ground)
+        still.overlays = overlays.pictured(in: ground)
         let center = plan.center(of: piece)
         let options = MLNMapSnapshotOptions(styleURL: style, camera: MLNMapCamera(), size: size)
         options.camera = MLNMapCamera(

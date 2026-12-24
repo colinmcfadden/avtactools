@@ -143,12 +143,20 @@ extension OverlayPlan {
     public var mapZoom: Double { zoom - 2 }
 
     /// The place at a piece's middle.
-    public func center(of piece: OverlayContent.Piece) -> LatLon {
+    public func center(of piece: OverlayContent.Piece) -> LatLon { place(Double(piece.column) + 0.5, Double(piece.row) + 0.5) }
+
+    /// The ground a piece covers.
+    public func box(of piece: OverlayContent.Piece) -> OverlayBox {
+        let nw = place(Double(piece.column), Double(piece.row))
+        let se = place(Double(piece.column + 1), Double(piece.row + 1))
+        return OverlayBox(south: se.lat, west: nw.lon, north: nw.lat, east: se.lon)
+    }
+
+    private func place(_ column: Double, _ row: Double) -> LatLon {
         let scale = pow(2, zoom)
-        let x = (left + (Double(piece.column) + 0.5) * Self.piece) / scale
-        let y = (top + (Double(piece.row) + 0.5) * Self.piece) / scale
-        let n = Double.pi * (1 - 2 * y / 256)
-        return LatLon(lat: atan(sinh(n)) * 180 / .pi, lon: x / 256 * 360 - 180)
+        let x = (left + column * Self.piece) / scale
+        let y = (top + row * Self.piece) / scale
+        return LatLon(lat: atan(sinh(Double.pi * (1 - 2 * y / 256))) * 180 / .pi, lon: x / 256 * 360 - 180)
     }
 
     /// Where a place is on a piece, in points from its top left; the nearer of the world's copies.

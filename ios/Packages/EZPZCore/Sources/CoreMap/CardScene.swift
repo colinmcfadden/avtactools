@@ -1,3 +1,4 @@
+import CoreFormats
 import CoreModel
 import Foundation
 
@@ -55,6 +56,36 @@ extension ThreatScene {
     public var unheld: ThreatScene {
         var scene = self
         for i in scene.pins.indices { scene.pins[i].held = false }
+        return scene
+    }
+}
+
+/// Pictures laid on the ground (terrain masks, imported images) kept only where they are in a picture drawn off the screen. MapLibre never
+/// counts an image source wholly out of view as loaded, so its snapshotter waited for ever: a threat hundreds of miles from an LZ/PZ left
+/// it with no card (found on the simulator, 2026-12-24).
+extension OverlayBox {
+    /// Whether two boxes share more than a sliver, either side of the antimeridian.
+    func shares(_ other: OverlayBox) -> Bool {
+        let (h, w) = ((north - south) / 1000, (east - west) / 1000)
+        guard other.north > south + h, other.south < north - h else { return false }
+        return [-360.0, 0, 360].contains { other.east + $0 > west + w && other.west + $0 < east - w }
+    }
+}
+
+extension ThreatScene {
+    public func pictured(in box: OverlayBox) -> ThreatScene {
+        var scene = self
+        scene.masks = masks.filter {
+            box.shares(OverlayBox(south: $0.image.south, west: $0.image.west, north: $0.image.north, east: $0.image.east))
+        }
+        return scene
+    }
+}
+
+extension OverlayScene {
+    public func pictured(in box: OverlayBox) -> OverlayScene {
+        var scene = self
+        scene.pictures = pictures.filter { box.shares($0.box) }
         return scene
     }
 }

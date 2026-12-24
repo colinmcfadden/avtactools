@@ -33,6 +33,12 @@ public struct ForeFlightSheet: View {
             ),
             (\.pack.lzs, "LZ/PZs", c.lzs > 0 ? "\(Self.plural(c.lzs, "LZ/PZ")) with their graphics and backstops" : "No LZ/PZs", c.lzs > 0),
             (
+                \.cards, "LZ cards",
+                workspace.cardCount > 0
+                    ? "\(Self.plural(workspace.cardCount, "card")), each a PDF on its waypoint" : "No analysed LZ/PZs",
+                workspace.cardCount > 0 && workspace.choices.pack.lzs
+            ),
+            (
                 \.pack.measures, "Control measures",
                 c.lines > 0 ? "\(Self.plural(c.lines, "line")): FLOTs and phase lines" : "No FLOTs or phase lines", c.lines > 0
             ),
@@ -63,11 +69,15 @@ public struct ForeFlightSheet: View {
     }
 
     /// What is sent: only what is chosen and there to send.
-    private var sendable: Bool { rows.contains { $0.available && workspace.choices[keyPath: $0.key] } }
+    private var sendable: Bool { rows.contains { $0.available && $0.key != \.cards && workspace.choices[keyPath: $0.key] } }
 
     public var body: some View {
         NavigationStack {
             Form {
+                if let doing = workspace.doing { Section { ProgressView(doing).frame(maxWidth: .infinity) } }
+                if let error = workspace.error {
+                    Section { Text(error).foregroundStyle(palette.error) }
+                }
                 if let leftOut = workspace.leftOut {
                     Section { Label(leftOut, systemImage: "exclamationmark.circle").foregroundStyle(palette.onSurface) }
                 }
@@ -89,9 +99,6 @@ public struct ForeFlightSheet: View {
                         .disabled(!row.available || workspace.building)
                     }
                 }
-                if let error = workspace.error {
-                    Section { Text(error).foregroundStyle(palette.error) }
-                }
                 Section {
                     Button("Make one picture instead…", systemImage: "square.3.layers.3d", action: overlay).disabled(workspace.building)
                 } footer: {
@@ -99,7 +106,7 @@ public struct ForeFlightSheet: View {
                 }
                 Section {
                     Text(
-                        "Not authorised for CUI or classified information. Only the threats go to the server, to have their masks drawn; nothing is kept. Open the pack in ForeFlight from the share sheet, or AirDrop it to the iPad that runs it."
+                        "Not authorised for CUI or classified information. Only the threats go to the server, to have their masks drawn; nothing is kept. A card's map comes from USGS or the FAA. Open the pack in ForeFlight from the share sheet, or AirDrop it to the iPad that runs it."
                     )
                     .font(.footnote).foregroundStyle(palette.onSurfaceVariant)
                 }
