@@ -17,7 +17,9 @@ import app.ezpztac.data.PointSetViewStore
 import app.ezpztac.data.PointSetViews
 import app.ezpztac.data.RouteExport
 import app.ezpztac.data.RouteHandoffExport
+import app.ezpztac.data.MoveTo
 import app.ezpztac.data.RouteHeld
+import app.ezpztac.data.RouteMoves
 import app.ezpztac.data.RoutePlanning
 import app.ezpztac.data.RouteRepository
 import app.ezpztac.data.RouteSelection
@@ -129,6 +131,7 @@ class RoutesViewModelTest {
         val model = RoutesViewModel(
             repository, session, selection, sketching, resolver ?: ConflictResolver { kind, uuid, how -> resolutions += Triple(kind, uuid, how) },
             RoutePlanning(api, session), RouteExport { template() }, RouteHandoffExport(), LocalPoints(pointSets, pointViews), openSets, pack,
+            moves = RouteMoves(session, repository, openSets, pack, selection),
         ).also { it.worker = StandardTestDispatcher(scope.testScheduler) }
         val shared = mutableListOf<ExportFile>()
         val notices = mutableListOf<String>()
@@ -149,6 +152,108 @@ class RoutesViewModelTest {
         val add: (String, String) -> Unit = { _, _ -> }
         assertSame(add, actionsOf(r.model, addToPack = add).addToPack)
         assertNull(actionsOf(r.model).addToPack)
+    }
+
+    // -- Moving a route to another set ------------------------------------------------------------------------------------------
+
+    @Test
+    fun `a route can be moved to the other sets open now that take routes, or a new one named ROUTES n`() = runTest(dispatcher) {
+        val r = rig()
+        val mission = r.repository.createMission(app.ezpztac.model.RouteSet(id = "m-1", name = "GOAT", routes = emptyList()), "GOAT.msnx", byteArrayOf(1))
+        r.openSets.add(mission.id)
+        val other = r.repository.create("SERIAL 2")
+        r.model.openSet(other.id)
+        advanceUntilIdle()
+        val mine = r.repository.create("SERIAL 1")
+        r.model.openSet(mine.id)
+        advanceUntilIdle()
+        r.model.startDrawing()
+        r.model.addAtCrosshair(a); r.model.addAtCrosshair(b)
+        r.model.finishDrawing()
+        advanceUntilIdle()
+        val open = r.state.open!!
+        assertTrue(open.canMove)
+        assertEquals("an AMPS mission takes no route", listOf(MoveTargetUi(other.id, "SERIAL 2", "0 routes · 0 points")), open.moveTargets)
+        assertEquals("the sets shown and the open one, then the next", "ROUTES 4", open.newSetName)
+    }
+
+    @Test
+    fun `a move is said in a toast, and the route leaves the set on the map`() = runTest(dispatcher) {
+        val r = rig()
+        val other = r.repository.create("SERIAL 2")
+        r.model.openSet(other.id)
+        advanceUntilIdle()
+        r.model.startDrawing()
+        r.model.addAtCrosshair(a); r.model.addAtCrosshair(b)
+        r.model.finishDrawing()
+        r.model.startDrawing()
+        r.model.addAtCrosshair(b); r.model.addAtCrosshair(c)
+        r.model.finishDrawing()
+        advanceUntilIdle()
+        val set = r.session.active.value!!
+        val first = set.routes.first()
+        val others = r.repository.create("SERIAL 3")
+        r.openSets.add(others.id)
+        advanceUntilIdle()
+
+        r.model.moveRoute(first.id, MoveTo.Into(others.id))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Moved ${first.name} to SERIAL 3."), r.notices)
+        assertEquals(listOf(set.routes[1].id), r.session.active.value!!.routes.map { it.id })
+        assertEquals(listOf(first.id), r.repository.open(others.id)!!.routes.map { it.id })
+        assertEquals("SERIAL 3 now holds it", "1 route", r.state.alsoOpen.single { it.uuid == others.id }.summary.substringBefore(" ·"))
+    }
+
+    @Test
+    fun `nothing is moved while a route is drawn, nor from a read-only pack, which offers no move`() = runTest(dispatcher) {
+        val r = rig()
+        val other = r.repository.create("SERIAL 2")
+        r.model.openSet(other.id)
+        advanceUntilIdle()
+        r.model.startDrawing()
+        r.model.addAtCrosshair(a); r.model.addAtCrosshair(b)
+        r.model.finishDrawing()
+        advanceUntilIdle()
+        val route = r.session.active.value!!.routes.single()
+        r.model.startDrawing()
+        r.model.moveRoute(route.id, MoveTo.New("EXFIL"))
+        advanceUntilIdle()
+        assertEquals(RoutesViewModel.FINISH_DRAWING_FIRST, r.state.error)
+        assertEquals(listOf(route.id), r.session.active.value!!.routes.map { it.id })
+        r.model.cancelDrawing()
+        advanceUntilIdle()
+
+        r.pack.state.value = FakeOpenPack.open(
+            listOf(FakeOpenPack.routes("rt-1", "OP DK INGRESS", routes = 2), FakeOpenPack.routes("rt-2", "OP DK EGRESS", routes = 1)),
+            session = FakeOpenPack.finished(),
+        )
+        r.pack.opener = { r.session.open(it) }
+        r.model.openSet("pack:p:rt-1")
+        advanceUntilIdle()
+        val open = r.state.open!!
+        assertFalse(open.canMove)
+        assertTrue(open.moveTargets.isEmpty())
+        r.model.moveRoute(open.routes.first().id, MoveTo.Into("pack:p:rt-2"))
+        advanceUntilIdle()
+        assertEquals(open.locked, r.state.error)
+        assertTrue(r.notices.isEmpty())
+    }
+
+    @Test
+    fun `in a pack a route moves among the pack's route sets, never into its control measures`() = runTest(dispatcher) {
+        val r = rig()
+        r.pack.state.value = FakeOpenPack.open(
+            listOf(
+                FakeOpenPack.routes("rt-1", "OP DK INGRESS", routes = 2), FakeOpenPack.routes("rt-2", "OP DK EGRESS", routes = 1),
+                FakeOpenPack.routes("rt-cm", "CONTROL MEASURES", routes = 0),
+            ),
+        )
+        r.model.openSet("pack:p:rt-1")
+        advanceUntilIdle()
+        val open = r.state.open!!
+        assertEquals(listOf(MoveTargetUi("pack:p:rt-2", "OP DK EGRESS", "1 route · 3 points")), open.moveTargets)
+        assertEquals("ROUTES 3", open.newSetName)
     }
 
     // -- In a Mission Pack (P2b) ------------------------------------------------------------------------------------------------
@@ -406,6 +511,31 @@ class RoutesViewModelTest {
         advanceUntilIdle()
         assertEquals("the draft took no more", 1, r.sketching.draft.value?.points?.size)
         assertEquals(1, r.session.active.value!!.routes.size)
+    }
+
+    @Test
+    fun `a pack's set with nothing in it closes out of the pack, one with a route or a line does not, and a read-only pack's never`() = runTest {
+        val r = rig()
+        val flot = FakeOpenPack.routes("rt-3", "LINES", routes = 0).let { item ->
+            item.copy(data = kotlinx.serialization.json.JsonObject((item.data as kotlinx.serialization.json.JsonObject) + ("flots" to kotlinx.serialization.json.Json.parseToJsonElement("[{\"id\": \"flot-1\", \"points\": []}]"))))
+        }
+        val items = listOf(FakeOpenPack.routes("rt-1", "SERIAL 1", routes = 1), FakeOpenPack.routes("rt-2", "SERIAL 2", routes = 0), flot)
+        r.pack.state.value = FakeOpenPack.open(items)
+        advanceUntilIdle()
+        r.model.openSet("pack:p:rt-2")
+        advanceUntilIdle()
+        assertTrue(r.state.open!!.closesEmpty)
+        r.model.openSet("pack:p:rt-1")
+        advanceUntilIdle()
+        assertFalse(r.state.open!!.closesEmpty)
+        r.model.openSet("pack:p:rt-3")
+        advanceUntilIdle()
+        assertFalse("its lines are something", r.state.open!!.closesEmpty)
+        r.model.openSet("pack:p:rt-2")
+        advanceUntilIdle()
+        r.pack.state.value = FakeOpenPack.open(items, session = FakeOpenPack.session(readOnly = true, status = "finished"))
+        advanceUntilIdle()
+        assertFalse(r.state.open!!.closesEmpty)
     }
 
     @Test

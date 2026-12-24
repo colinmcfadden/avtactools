@@ -110,7 +110,7 @@ public final class ForeFlightWorkspace {
         var out: [ContentPack.Attachment] = []
         var silent = false
         for (i, diagram) in await diagrams().enumerated() where Self.hasCard(diagram) {
-            let form = LzCardForm(diagram, named: !LzNames.isMadeUp(diagram.name))
+            let form = LzCardForm(lz.flown(diagram), named: !LzNames.isMadeUp(diagram.name))
             var page: Data?
             for attempt in 0..<3 where page == nil && !silent {
                 doing = "Drawing \(diagram.name)'s card…"

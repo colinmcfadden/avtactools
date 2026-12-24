@@ -50,7 +50,9 @@ class CopiesTest {
     val compose = createComposeRule()
 
     private val log = mutableListOf<String>()
-    private val actions = AddToPackActions(choose = { log += "choose $it" }, add = { log += "add" }, retry = { log += "retry" }, dismiss = { log += "cancel" })
+    private val actions = AddToPackActions(
+        choose = { log += "choose $it" }, add = { log += "add" }, retry = { log += "retry" }, dismiss = { log += "cancel" }, chooseInto = { log += "into $it" },
+    )
 
     private val packs = listOf(
         PackChoice("dk", "OP DK", "4 members · you can edit", usable = true, finished = false),
@@ -93,6 +95,42 @@ class CopiesTest {
         compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
         assertEquals(listOf("choose bco", "add", "cancel"), log)
         compose.onRoot().captureRoboImage("build/screenshots/add-to-pack.png")
+    }
+
+    private val routeSet = AddToPackUi(
+        RecordKind.ROUTE, "u2", "RED", "rt-a", packs = packs, chosen = "dk",
+        sets = listOf(app.ezpztac.missionpacks.PackRoutes.RouteSetChoice("s1", "SERIAL 1", 2), app.ezpztac.missionpacks.PackRoutes.RouteSetChoice("s2", "SERIAL 2", 0)),
+        setsFor = "dk",
+    )
+
+    @Test
+    fun `a route set is asked where its routes go, a set of its own first, and into a set it adds routes`() {
+        show(routeSet)
+        compose.onNodeWithText("The routes go").assertExists()
+        compose.onNode(radio and hasText("Into a route set of its own", substring = true)).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        compose.onNodeWithText("As it is in your Library, under its own name").assertExists()
+        compose.onNodeWithText("Beside its 2 routes").assertExists()
+        compose.onNodeWithText("It has no routes yet").assertExists()
+        compose.onNodeWithText(PackCopyViewModel.NOTE).assertExists()
+        compose.onNode(radio and hasText("Into SERIAL 1", substring = true)).performClick()
+        show(routeSet.copy(into = "s1"))
+        compose.onNode(radio and hasText("Into SERIAL 1", substring = true)).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        compose.onNodeWithText(PackCopyViewModel.NOTE_INTO).assertExists()
+        compose.onNode(hasText("Add routes") and hasClickAction()).performClick()
+        compose.onNode(radio and hasText("Into a route set of its own", substring = true)).performClick()
+        assertEquals(listOf("into s1", "add", "into null"), log)
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Where the routes go"))).assertExists()
+        compose.onRoot().captureRoboImage("build/screenshots/add-to-pack-routes-into.png")
+    }
+
+    @Test
+    fun `while the chosen pack's route sets are looked up it says so and cannot be added, and with none nothing is asked`() {
+        show(routeSet.copy(chosen = "bco"))
+        compose.onNodeWithText(PackCopyViewModel.LOOKING).assertExists()
+        compose.onNode(hasText("Add copy") and hasClickAction()).assertIsNotEnabled()
+        show(routeSet.copy(chosen = "bco", sets = emptyList(), setsFor = "bco"))
+        compose.onNodeWithText("The routes go").assertDoesNotExist()
+        compose.onNode(hasText("Add copy") and hasClickAction()).assertIsEnabled()
     }
 
     @Test

@@ -23,7 +23,7 @@ describe("the survey's fields", () => {
     expect([...FIELD_KEYS].sort()).toEqual(Object.keys(DONOVAN.field).sort());
     expect(new Set(FIELD_KEYS).size).toBe(FIELD_KEYS.length);
     expect(FIELD_SECTIONS.map((s) => s.title)).toEqual([
-      "Location", "Approach and capacity", "Ground", "Hazards and notes", "Survey profile", "Surveyed",
+      "Landing", "Location", "Approach and capacity", "Ground", "Hazards and notes", "Survey profile", "Surveyed",
     ]);
   });
 

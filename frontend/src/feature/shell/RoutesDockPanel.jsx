@@ -7,6 +7,7 @@ import { flotLengthKm } from "../flot/flots";
 import { phaseLineLabel, phaseLineLengthKm } from "../phaseLines/phaseLines";
 import { PHASE_LINE_CASING, PHASE_LINE_COLOR } from "../phaseLines/phaseLineStyle";
 import { lineCount } from "../setLines/setLines";
+import { CLOSING_EMPTY, holdsNothing } from "../missionPacks/packRoutes";
 import { defaultSetName, routeTotals, setSummary } from "../saveDialog/useRouteSaves";
 import Avatar, { shortName } from "../ui/Avatar";
 import Chip from "../ui/Chip";
@@ -282,7 +283,13 @@ const SetCard = ({ set, state, threatCount, expanded, onToggleRoute, actions, pl
             { icon: "copy", title: set.pack ? "Save a copy to Library…" : "Save as…", onSelect: () => actions.saveAs(set) },
             { icon: "layers", title: "Add to Mission Pack…", onSelect: () => actions.addToPack?.(set, state.link), hidden: Boolean(set.pack) || !actions.addToPack || set.kind === "mission", disabled: !state.link, text: state.link ? undefined : "Save it first" },
             { divider: true },
-            { icon: "x", title: set.pack ? "Close here" : "Close", text: set.pack ? "It stays in the pack" : "Takes these routes out of this session", onSelect: () => actions.close(set) },
+            {
+              icon: "x",
+              // A pack's set with nothing in it leaves the pack when it is closed (usePackWorkspace's closeItem), and says so.
+              title: !set.pack ? "Close" : !readOnly && holdsNothing(set) ? CLOSING_EMPTY : "Close here",
+              text: set.pack ? "It stays in the pack" : "Takes these routes out of this session",
+              onSelect: () => actions.close(set),
+            },
           ]}
         />
       </div>
@@ -341,8 +348,9 @@ const SetCard = ({ set, state, threatCount, expanded, onToggleRoute, actions, pl
           {readOnly ? "No routes in this set." : "No routes in this set yet. Sketch one, or move one here from another set."}
         </div>
       )}
-      {set.routes.map((route) => (
-        <React.Fragment key={route.id}>
+      {set.routes.map((route, index) => (
+        // A set an older version wrote with one route twice shows both, each a row of its own.
+        <React.Fragment key={`${route.id}#${set.routes.slice(0, index).filter((r) => r.id === route.id).length}`}>
           <RouteRow
             route={route}
             readOnly={readOnly}

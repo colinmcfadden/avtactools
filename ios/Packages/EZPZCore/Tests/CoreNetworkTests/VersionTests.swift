@@ -66,7 +66,7 @@ struct PriorityTests {
         #expect(file["heavyPaths"]!.arrayValue!.compactMap(\.stringValue) == PriorityPaths.heavy)
         for item in file["cases"]!.arrayValue! {
             let url = item["url"]!.stringValue!
-            #expect(PriorityPaths.isHeavy(url) == item["heavy"]!.boolValue!, "\(url)")
+            #expect(PriorityPaths.isHeavy(url, method: item["method"]?.stringValue ?? "GET") == item["heavy"]!.boolValue!, "\(url)")
         }
     }
 

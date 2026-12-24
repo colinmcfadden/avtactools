@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import app.ezpztac.data.MoveTo
 import app.ezpztac.designsystem.EzpzTheme
 import app.ezpztac.designsystem.ThemeMode
 import app.ezpztac.sync.SyncEngine
@@ -52,6 +53,7 @@ class RoutesScreenTest {
             finishDrawing = { log += "finish" }, cancelDrawing = { log += "cancelDrawing" }, exportSet = { log += "exportSet:$it" },
             exportRoute = { id, threats -> log += "exportRoute:$id:$threats" }, shareRoute = { id, format -> log += "share:$id:${format.extension}" },
             dismissExportWarning = { log += "dismissWarning" }, includeThreats = { log += "threats:$it" },
+            moveRoute = { id, to -> log += "move:$id:$to" },
         )
     }
 
@@ -76,6 +78,55 @@ class RoutesScreenTest {
 
     private fun row(uuid: String, name: String, open: Boolean = false, mission: Boolean = false, sync: SyncStatus = SyncStatus.SYNCED, conflictOf: String? = null) =
         RouteSetRow(uuid, name, 2, sync, conflictOf, open, mission, pointCount = if (mission) null else 9, chips = routeSetChips(sync, conflictOf, mission))
+
+    // -- Moving a route to another set ----------------------------------------------------------------------------------
+
+    private val egress = MoveTargetUi("s2", "EGRESS", "2 routes · 9 points")
+
+    @Test
+    fun `a route's menu moves it to another set, the first one chosen, and Move files it there`() {
+        val r = home(RoutesUiState(open = open(one).copy(moveTargets = listOf(egress), newSetName = "ROUTES 3")))
+        compose.onNodeWithContentDescription("More actions for ROUTE 1").performClick()
+        compose.onNodeWithText("Move to another set…").performClick()
+        compose.onNodeWithText("Move ROUTE 1").assertIsDisplayed()
+        compose.onNodeWithText("It leaves SKETCHED ROUTES and keeps its points, its plan and its colour.").assertIsDisplayed()
+        compose.onNodeWithText("2 routes · 9 points").assertIsDisplayed()
+        compose.onNodeWithText("Move").performClick()
+        assertEquals(listOf("move:r1:Into(id=s2)"), r.log)
+        assertEquals("the dialog closes", 0, count("Move ROUTE 1"))
+    }
+
+    @Test
+    fun `a new set for it is named, in capitals, and a blank name is refused at the field`() {
+        val moved = mutableListOf<MoveTo>()
+        compose.setContent {
+            EzpzTheme(ThemeMode.Dark) { MoveRouteContent("ROUTE 1", MoveOffer("SKETCHED ROUTES", listOf(egress), "ROUTES 3"), onMove = { moved += it }) }
+        }
+        compose.onNodeWithText("A new route set").performClick()
+        compose.onNodeWithText("ROUTES 3").assertIsDisplayed()
+        compose.onNodeWithText("ROUTES 3").performTextClearance()
+        compose.onNodeWithText("Move").performClick()
+        compose.onNodeWithText("Give the new set a name.").assertIsDisplayed()
+        assertEquals(emptyList<MoveTo>(), moved)
+        compose.onNodeWithText("Name of the new set").performTextInput(" exfil ")
+        compose.onNodeWithText("Move").performClick()
+        assertEquals(listOf<MoveTo>(MoveTo.New("EXFIL")), moved)
+    }
+
+    @Test
+    fun `with no other set open, the only choice is a new one`() {
+        val moved = mutableListOf<MoveTo>()
+        compose.setContent { EzpzTheme(ThemeMode.Dark) { MoveRouteContent("ROUTE 1", MoveOffer("SKETCHED ROUTES", emptyList(), "ROUTES 2"), onMove = { moved += it }) } }
+        compose.onNodeWithText("Move").performClick()
+        assertEquals(listOf<MoveTo>(MoveTo.New("ROUTES 2")), moved)
+    }
+
+    @Test
+    fun `a mission's routes and a read-only pack's offer no move`() {
+        home(RoutesUiState(open = open(one, name = "GOAT SUCKER", madeUp = false, mission = true).copy(moveTargets = listOf(egress))))
+        compose.onNodeWithContentDescription("More actions for ROUTE 1").performClick()
+        assertEquals(0, count("Move to another set…"))
+    }
 
     // -- The set on the map ---------------------------------------------------------------------------------------------
 

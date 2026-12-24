@@ -1,8 +1,7 @@
 import { computeRoutePlan, defaultRoutePlan } from "../msnxImport/routeCalc";
-import { project0 } from "../missionOverlay/overlayPlan";
 import {
   courseText,
-  FULL_LEG_PX,
+  FULL_ZOOM,
   GAP_PX,
   HALF_LENGTH_PX,
   HALF_WIDTH_PX,
@@ -63,9 +62,6 @@ describe("a route's doghouses", () => {
     // Bent near its start, its second.
     const [late] = routeDoghouses([bentAt(-84.48)]);
     expect(late.lon).toBeCloseTo(-84.44, 6);
-    // Its length is the whole leg's, both stretches.
-    const [sp, s1, cp1] = [project0(34.6, -84.5), project0(34.62, -84.48), project0(34.6, -84.4)];
-    expect(late.lengthPx0).toBeCloseTo(Math.hypot(s1.x - sp.x, s1.y - sp.y) + Math.hypot(cp1.x - s1.x, cp1.y - s1.y), 9);
   });
 
   it("stands clear of the line, on the right of the way it is flown", () => {
@@ -86,23 +82,23 @@ describe("a route's doghouses", () => {
     expect(first.offset.y).not.toBe(0);
   });
 
-  it("is drawn smaller where its leg is too short on the screen to hold it, and never put away", () => {
-    const [, second] = routeDoghouses([ROUTE]);
-    // Whole from the zoom at which the leg is FULL_LEG_PX on the screen, and in proportion to it below.
-    const full = Math.log2(FULL_LEG_PX / second.lengthPx0);
-    expect(scaleAt(second, full)).toBe(1);
-    expect(scaleAt(second, full + 3)).toBe(1);
-    expect(scaleAt(second, full - 0.5)).toBe(0.71);
-    expect(scaleAt(second, full - 1)).toBe(0.5);
-    // Down to a floor, however far out: a mark of the leg's doghouse, still there.
-    expect(scaleAt(second, full - 2)).toBe(MIN_SCALE);
-    expect(scaleAt(second, full - 12)).toBe(MIN_SCALE);
+  it("is drawn the same size as every other at a zoom, smaller as the map zooms out, and never put away", () => {
+    // Nothing about a leg goes into its size.
+    for (const doghouse of routeDoghouses([ROUTE])) expect(Object.keys(doghouse)).not.toContain("lengthPx0");
+    // Whole at FULL_ZOOM and nearer; half the size two levels out, as the square root of the map's scale.
+    expect(scaleAt(FULL_ZOOM)).toBe(1);
+    expect(scaleAt(FULL_ZOOM + 3)).toBe(1);
+    expect(scaleAt(FULL_ZOOM - 1)).toBe(0.71);
+    expect(scaleAt(FULL_ZOOM - 2)).toBe(0.5);
+    expect(scaleAt(FULL_ZOOM - 4)).toBe(0.25);
+    // Down to a mark, however far out: still there, not meant to be read.
+    expect(scaleAt(FULL_ZOOM - 7)).toBe(MIN_SCALE);
+    expect(scaleAt(0)).toBe(MIN_SCALE);
     // A mission overlay's floor is higher, so it reads in the file.
-    expect(scaleAt(second, full - 1, MIN_EXPORT_SCALE)).toBe(MIN_EXPORT_SCALE);
-    expect(scaleAt(second, full - 12, MIN_EXPORT_SCALE)).toBe(MIN_EXPORT_SCALE);
-    expect(scaleAt(second, full - 0.2, MIN_EXPORT_SCALE)).toBe(0.87);
+    expect(scaleAt(FULL_ZOOM - 2, MIN_EXPORT_SCALE)).toBe(MIN_EXPORT_SCALE);
+    expect(scaleAt(FULL_ZOOM - 0.5, MIN_EXPORT_SCALE)).toBe(0.84);
     // With no zoom to go by, whole.
-    expect(scaleAt(second, undefined)).toBe(1);
+    expect(scaleAt(undefined)).toBe(1);
   });
 
   it("has none for a route hidden, one of a single route point, or one with a place that is not one", () => {

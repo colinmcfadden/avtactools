@@ -91,3 +91,63 @@ describe("the Library", () => {
     expect(screen.getByRole("menuitem", { name: /Add to Mission Pack/ })).toBeInTheDocument();
   });
 });
+
+describe("the Library's documents", () => {
+  const opord = { id: 4, name: "OPORD 24-03", pages: 14, source_type: "docx", has_text: true, updated_at: "2026-11-20T12:00:00Z" };
+
+  it("lists each with its pages and source, uploads from the tab, and offers a new version and the PDF but no duplicate", () => {
+    const upload = vi.fn();
+    const newVersion = vi.fn();
+    const download = vi.fn();
+    const documents = source({
+      entries: [opord],
+      action: { icon: "upload", label: "Upload document", onClick: upload },
+      menu: (entry) => [
+        { icon: "upload", title: "New version…", onSelect: () => newVersion(entry) },
+        { icon: "download", title: "Download PDF", onSelect: () => download(entry) },
+      ],
+      duplicable: false,
+    });
+    show({ documents }, { initialTab: "documents" });
+    expect(screen.getByText("OPORD 24-03")).toBeInTheDocument();
+    expect(screen.getByText(/14 pages · from Word/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Upload document" }));
+    expect(upload).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /More actions for OPORD 24-03/ }));
+    const titles = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(titles.some((t) => t.includes("Duplicate"))).toBe(false);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New version…" }));
+    expect(newVersion).toHaveBeenCalledWith(opord);
+  });
+
+  it("says what to do when there are none yet", () => {
+    show({ documents: source() }, { initialTab: "documents" });
+    expect(screen.getByText(/No documents yet\. Upload an OPORD or any other paper/)).toBeInTheDocument();
+  });
+});
+
+describe("the Library's map layers", () => {
+  const topo = { id: 9, name: "ELLIJAY 1-50K", data: { tiles: { sha256: "a".repeat(64), source: "geotiff", minzoom: 5, maxzoom: 14, bytes: 104_000 } }, updated_at: "2026-12-06T19:15:00Z" };
+
+  it("keeps Show offered for a layer already on the map, so it goes to the layer", async () => {
+    const onOpen = vi.fn();
+    const onClose = vi.fn();
+    const maplayers = source({ entries: [topo], openIds: new Set([9]), openWords: "On the map", openLabel: "Show", reopens: true, onOpen, duplicable: false });
+    show({ maplayers }, { initialTab: "maplayers", onClose });
+    expect(screen.getByText("On the map")).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Show ELLIJAY 1-50K" });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await screen.findByRole("button", { name: "Show ELLIJAY 1-50K" });
+    expect(onOpen).toHaveBeenCalledWith(topo);
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("still holds Open back for anything else already open", () => {
+    const routes = source({ entries: [{ id: 7, name: "ROUTE ALPHA", kind: "sketch", updated_at: "2026-10-01T12:00:00Z" }], openIds: new Set([7]) });
+    show({ routes }, { initialTab: "routes" });
+    expect(screen.getByRole("button", { name: "Open ROUTE ALPHA" })).toBeDisabled();
+  });
+});

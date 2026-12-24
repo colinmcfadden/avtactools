@@ -17,10 +17,14 @@ const OPTIONS = [
   { key: "iimc", label: "IIMC card", text: "Appendix, when the IIMC procedure is set" },
   { key: "writeIns", label: "Write-in lines for blanks", text: "Off leaves blank fields out" },
 ];
-const MAPS = [["satellite", "Satellite"], ["topo", "Topo"], ["sectional", "Sectional"]];
+// Every map printed is public domain, drawn by the PDF's server (backend/brief/figures.py): USGS's topographic map, USDA's NAIP
+// imagery (still "satellite" in a brief's options, which was Mapbox's until its terms were read: they allow no printed copy) and
+// the FAA's charts. Topo is the default (the owner, 2026-12-06).
+const MAPS = [["topo", "Topo"], ["satellite", "Imagery"], ["sectional", "Sectional"]];
 const PAPERS = [["letter", "Letter"], ["a4", "A4"]];
 // The strip charts' own map and scale: topo shows the ground a low-level route is flown over; the PDF's server reads the map.
-const STRIP_MAPS = [["topo", "Topo"], ["sectional", "Sectional"], ["satellite", "Satellite"]];
+const STRIP_MAPS = [["topo", "Topo"], ["sectional", "Sectional"], ["satellite", "Imagery"]];
+const MAP_SOURCES = "Topo is USGS's, imagery USDA's NAIP, the sectional the FAA's.";
 const STRIP_SCALES = [[100000, "1:100,000"], [250000, "1:250,000"]];
 
 const pageTitle = (page, steps) => {
@@ -37,7 +41,7 @@ const ReviewStep = ({ model, doc, setDoc, coverTitle }) => {
   const step = page && (page.kind === "cover" || page.kind === "step") ? model.steps.find((s) => s.id === page.stepId) : null;
   const options = model.options;
   const setOption = (key, value) => setDoc((d) => ({ ...d, options: { ...(d.options || {}), [key]: value } }));
-  const figureMap = doc.options?.figureMap ?? "satellite";
+  const figureMap = doc.options?.figureMap ?? "topo";
   const paper = doc.options?.paper ?? "letter";
   const stripMap = doc.options?.stripMap ?? "topo";
   const stripScale = model.strips?.[0]?.scale ?? doc.options?.stripScale ?? 100000;
@@ -119,6 +123,7 @@ const ReviewStep = ({ model, doc, setDoc, coverTitle }) => {
               <button key={id} type="button" role="radio" aria-checked={figureMap === id} className="brief-seg__opt" onClick={() => setOption("figureMap", id)}>{label}</button>
             ))}
           </div>
+          <p className="brief-hint">{MAP_SOURCES}</p>
           {options.strips && (
             <>
               <h3 className="brief-h3">Strip charts</h3>

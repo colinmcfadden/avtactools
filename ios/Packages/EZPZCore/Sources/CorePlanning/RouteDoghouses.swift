@@ -5,13 +5,14 @@ import Foundation
 /// A doghouse on each leg of a route, between two of its route points, as a crew draws them on a strip map: in the roof the point the
 /// leg flies to, then the leg's true course, its time, its length in km and its planned airspeed, from the route's plan
 /// (`RouteCalc.computeRoutePlan`). It stands at the middle of the leg's longest straight stretch, clear of the line on the right of
-/// the way it is flown, turned to that way, and is drawn smaller where the leg is too short on the screen to hold it, never put away.
+/// the way it is flown, turned to that way. Every one is drawn the same size at a zoom, whatever its leg, smaller as the map zooms out
+/// (the owner, 2026-12-07), down to a mark that is not meant to be read, never put away.
 /// The web's `routeDoghouses.js`, held to contracts/fixtures/routes/doghouses.json.
 public enum RouteDoghouses {
-    /// The leg on the screen, in points, that holds its doghouse at full size.
-    public static let fullLegPt = 160.0
+    /// The zoom (Leaflet's) at which, and nearer, a doghouse is drawn at full size.
+    public static let fullZoom = 13.0
     /// The smallest it is drawn on the screen.
-    public static let minScale = 0.4
+    public static let minScale = 0.1
     /// In a mission overlay's file: what is written in one still reads when ForeFlight is zoomed in on it.
     public static let minExportScale = 0.75
     /// The box's half-length along the leg and half-width across it, in points, and the gap kept between it and the line.
@@ -31,7 +32,7 @@ public enum RouteDoghouses {
     }
 
     /// One leg's doghouse: where it stands, which way it is turned (the leg's true course), how far from the line its middle stands in
-    /// its own frame (x across to the right, y along it backwards), the leg's length at zoom 0, and what it says.
+    /// its own frame (x across to the right, y along it backwards), and what it says.
     public struct Doghouse: Hashable, Sendable {
         public var key: String
         public var lat: Double
@@ -39,7 +40,6 @@ public enum RouteDoghouses {
         public var rotation: Double
         public var offsetX: Double
         public var offsetY: Double
-        public var lengthPx0: Double
         public var box: Box
     }
 
@@ -124,7 +124,7 @@ public enum RouteDoghouses {
                 doghouses.append(
                     Doghouse(
                         key: "\(route.id):\(i):\(leg.fromId ?? "undefined"):\(leg.toId ?? "undefined")",
-                        lat: lat, lon: lon, rotation: rotation, offsetX: offset.x, offsetY: offset.y, lengthPx0: placed.length,
+                        lat: lat, lon: lon, rotation: rotation, offsetX: offset.x, offsetY: offset.y,
                         box: Box(
                             id: roof.isEmpty ? roofName(leg.toName) : roof,
                             heading: courseText(leg.courseTrueDeg),
@@ -136,11 +136,10 @@ public enum RouteDoghouses {
         return doghouses
     }
 
-    /// How large a leg's doghouse is drawn at a map zoom (Leaflet's: MapLibre's plus one), from 1 down to `min`, to a hundredth. No
-    /// zoom draws it whole.
-    public static func scale(lengthPx0: Double, zoom: Double?, min: Double = minScale) -> Double {
+    /// How large every leg's doghouse is drawn at a map zoom (Leaflet's: MapLibre's plus one): 1 at `fullZoom` and nearer, half that two
+    /// levels out, never below `min`; to a hundredth. No zoom draws it whole.
+    public static func scale(zoom: Double?, min: Double = minScale) -> Double {
         guard let zoom, zoom.isFinite else { return 1 }
-        let room = lengthPx0 * pow(2, zoom) / fullLegPt
-        return Js.round(Swift.min(1, Swift.max(min, room)) * 100) / 100
+        return Js.round(Swift.min(1, Swift.max(min, pow(2, (zoom - fullZoom) / 2))) * 100) / 100
     }
 }

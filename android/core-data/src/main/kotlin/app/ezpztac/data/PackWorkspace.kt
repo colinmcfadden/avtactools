@@ -6,6 +6,7 @@ import app.ezpztac.missionpacks.PackKeeper
 import app.ezpztac.missionpacks.PackLz
 import app.ezpztac.missionpacks.PackNotice
 import app.ezpztac.missionpacks.PackRef
+import app.ezpztac.missionpacks.PackRoutes
 import app.ezpztac.missionpacks.PackSentences
 import app.ezpztac.missionpacks.PackState
 import app.ezpztac.missionpacks.PackStatus
@@ -14,6 +15,7 @@ import app.ezpztac.model.DiagramJson
 import app.ezpztac.model.DiagramNormalizer
 import app.ezpztac.model.DiagramTarget
 import app.ezpztac.model.RouteSet
+import app.ezpztac.planning.SetLines
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -52,6 +54,8 @@ class PackWorkspace @Inject constructor(
     private val routeItems: PackItemStore<RouteSet>,
     private val threats: PackThreatSync,
     private val keeper: PackKeeper,
+    /** The control measures' session (a pack's FLOTs and phase lines are one item of their own); none where nothing draws them. */
+    private val measures: MeasuresSession? = null,
 ) : OpenPack {
     // The thread that edits, where the editors' sessions are changed and their pack items' baselines kept.
     private val main = lzItems.main
@@ -66,9 +70,11 @@ class PackWorkspace @Inject constructor(
     val notices: Flow<PackNotice> = merge(engine.notices, editors)
 
     /** The items of the open pack open now (an LZ/PZ in the diagram session, a route set in the route session, the sets of threats on the map), by uuid. */
-    val openItems: Flow<Set<String>> = combine(engine.open, diagrams.active, routes.active, threats.onMap) { state, diagram, set, onMap ->
+    val openItems: Flow<Set<String>> = combine(
+        engine.open, diagrams.active, routes.active, threats.onMap, measures?.active ?: kotlinx.coroutines.flow.flowOf(null),
+    ) { state, diagram, set, onMap, held ->
         val pack = state?.uuid ?: return@combine emptySet()
-        (listOfNotNull(diagram?.id, set?.id) + onMap).mapNotNull(PackRef::parse).filter { it.pack == pack }.map { it.item }.toSet()
+        (listOfNotNull(diagram?.id, set?.id, held?.id) + onMap).mapNotNull(PackRef::parse).filter { it.pack == pack }.map { it.item }.toSet()
     }.distinctUntilChanged()
 
     /** Joins the editors to whichever pack is open, from now on. Once is enough; again changes nothing. */
@@ -76,6 +82,7 @@ class PackWorkspace @Inject constructor(
         if (!started.compareAndSet(false, true)) return
         PackEditorSync(diagrams, lzItems, engine, keeper, presence = true, tell = ::tell).start(scope)
         PackEditorSync(routes, routeItems, engine, keeper, presence = false, tell = ::tell).start(scope)
+        measures?.let { m -> m.items?.let { PackEditorSync(m, it, engine, keeper, presence = false, tell = ::tell).start(scope) } }
         threats.start(scope, ::tell)
     }
 
@@ -124,7 +131,12 @@ class PackWorkspace @Inject constructor(
         val localId = PackRef.localId(state.uuid, itemUuid)
         when (item.kind) {
             "lz" -> diagrams.active.value?.id == localId || diagrams.open(localId)
-            "route" -> routes.active.value?.id == localId || routes.open(localId)
+            "route" -> if (measures != null && SetLines.isMeasures(item.data, item.name == SetLines.MEASURES_NAME)) {
+                // The pack's control measures open beside its route sets, as the web lists them apart (AGENTS.md §4, *Control measures*).
+                measures.active.value?.id == localId || measures.open(localId)
+            } else {
+                routes.active.value?.id == localId || routes.open(localId)
+            }
             "threatset" -> threats.show(localId)
             else -> false
         }
@@ -152,14 +164,44 @@ class PackWorkspace @Inject constructor(
      * blank. Its local id; null when no pack is open, or when the pack would not take it (and the person is told why).
      */
     override suspend fun createRouteSet(name: String?): String? = withContext(main) {
-        val state = engine.open.value ?: return@withContext null
+        newRouteSet(name)?.also { routes.open(it) }
+    }
+
+    /** A new, empty route set called [name], left closed (usePackRoutes' `createItem` before a route is moved into it). */
+    override suspend fun makeRouteSet(name: String): String? = withContext(main) { newRouteSet(name) }
+
+    // A new, empty route set in the open pack, named [name] or "ROUTES n": its local id, or null when no pack is open or it would not take it (and the person is told).
+    private suspend fun newRouteSet(name: String?): String? {
+        val state = engine.open.value ?: return null
         val uuid = PackSentences.packItemId("route", UUID.randomUUID().toString())
         val localId = PackRef.localId(state.uuid, uuid)
         val data = JsonObject(linkedMapOf("version" to JsonPrimitive(1), "routes" to JsonArray(emptyList())))
         val count = state.items.count { it.kind == "route" }
         val op = PackSentences.newItemOp("route", uuid, name, count, data, engine.me.value?.name)
+        return localId.takeIf { made(state.uuid, op) }
+    }
+
+    /**
+     * The pack's control measures, opened in their session: the item already there (`packMeasuresFor`: one with no routes, with lines or called
+     * [SetLines.MEASURES_NAME], so one emptied is used again), else a new one, made with the web's history sentence (*started the pack's control measures*).
+     * Its local id; null when no pack is open or the pack would not take it (and the person is told why).
+     */
+    override suspend fun openMeasures(): String? = withContext(main) {
+        val session = measures ?: return@withContext null
+        val state = engine.open.value ?: return@withContext null
+        session.active.value?.id?.takeIf { PackRef.parse(it)?.pack == state.uuid }?.let { return@withContext it }
+        state.items.firstOrNull { it.kind == "route" && SetLines.isMeasures(it.data, it.name == SetLines.MEASURES_NAME) }?.let { item ->
+            val localId = PackRef.localId(state.uuid, item.uuid)
+            return@withContext localId.takeIf { session.open(it) }
+        }
+        val uuid = PackSentences.packItemId("route", UUID.randomUUID().toString())
+        val localId = PackRef.localId(state.uuid, uuid)
+        val data = JsonObject(linkedMapOf("version" to JsonPrimitive(1), "routes" to JsonArray(emptyList())))
+        val count = state.items.count { it.kind == "route" }
+        val create = PackSentences.newItemOp("route", uuid, SetLines.MEASURES_NAME, count, data, engine.me.value?.name)
+        val op = JsonObject(LinkedHashMap(create).apply { put("summary", JsonPrimitive(PackSentences.measuresCreateSummary(engine.me.value?.name, SetLines.MEASURES_NAME))) })
         if (!made(state.uuid, op)) return@withContext null
-        routes.open(localId)
+        session.open(localId)
         localId
     }
 
@@ -173,8 +215,29 @@ class PackWorkspace @Inject constructor(
             val localId = PackRef.localId(pack, itemUuid)
             diagrams.closeIfOpen(localId)
             routes.closeIfOpen(localId)
+            measures?.closeIfOpen(localId)
             threats.hide(localId)
         }
+    }
+
+    /**
+     * *Close here* (the web's `usePackWorkspace.closeItem`): item [itemUuid] closed in its editor, its last change sent first ([closeItem]), and a route set
+     * with nothing in it then taken out of the pack for everyone, with the history's sentence ([PackSentences.emptySetOp]: *removed the empty route set*): an
+     * empty set is nobody's work (the owner's call of 2026-12-06). Whether it is empty is asked of what this person sees ([seenData]: the editor's document
+     * while it is open in one), and again of the pack once it is closed. Never in a pack that would refuse it (read-only, still loading, paused, gone):
+     * there it is only closed. Whether it left the pack; a removal the pack would not take is told ([PackNotice.Refused]) and it stays, closed here.
+     */
+    override suspend fun closeHere(itemUuid: String): Boolean = withContext(main) {
+        val state = engine.open.value ?: return@withContext false
+        val item = state.item(itemUuid)
+        val removable = item != null && item.kind == "route" && state.session != null && !state.readOnly &&
+            state.status != PackStatus.PAUSED && state.status != PackStatus.GONE && PackRoutes.holdsNothing(seenData(itemUuid))
+        closeItem(itemUuid)
+        if (!removable) return@withContext false
+        // What it sent as it closed may be something after all; so may what someone else did meanwhile.
+        val now = engine.open.value?.takeIf { it.uuid == state.uuid }?.item(itemUuid) ?: return@withContext false
+        if (!PackRoutes.holdsNothing(now.data)) return@withContext false
+        made(state.uuid, PackSentences.emptySetOp(itemUuid, now.name, engine.me.value?.name))
     }
 
     /**
@@ -208,6 +271,7 @@ class PackWorkspace @Inject constructor(
         val pack = engine.open.value?.uuid ?: return@withContext
         if (diagrams.active.value?.id?.let(PackRef::parse)?.pack == pack) diagrams.flush()
         if (routes.active.value?.id?.let(PackRef::parse)?.pack == pack) routes.flush()
+        if (measures?.active?.value?.id?.let(PackRef::parse)?.pack == pack) measures.flush()
         threats.flush()
     }
 
@@ -220,7 +284,8 @@ class PackWorkspace @Inject constructor(
         val state = engine.open.value ?: return@withContext null
         val item = state.item(itemUuid) ?: return@withContext null
         val localId = PackRef.localId(state.uuid, itemUuid)
-        shown(diagrams, lzItems, localId, item) ?: shown(routes, routeItems, localId, item) ?: threats.shown(localId, item) ?: item.data
+        shown(diagrams, lzItems, localId, item) ?: shown(routes, routeItems, localId, item)
+            ?: measures?.items?.let { shown(measures, it, localId, item) } ?: threats.shown(localId, item) ?: item.data
     }
 
     private fun <D : Any> shown(session: DocumentSession<D>, items: PackItemStore<D>, localId: String, item: PackItemView): JsonElement? {
@@ -271,6 +336,7 @@ class PackWorkspace @Inject constructor(
         }
         close(diagrams.active.value?.id, diagrams)
         close(routes.active.value?.id, routes)
+        measures?.let { close(it.active.value?.id, it) }
         try {
             threats.leaving(staying)
         } catch (e: CancellationException) {

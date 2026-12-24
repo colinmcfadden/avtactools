@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { typedAngle } from "./Disagreements";
-import Obstacles, { descentWords, obstacleWords, spotWords } from "./Obstacles";
+import Obstacles, { descentWords, obstacleWords, passedWords, spotWords } from "./Obstacles";
 import SurveyMap from "./SurveyMap";
 
 vi.mock("react-leaflet", () => ({
@@ -40,11 +40,12 @@ const MEASURED = {
   trees: [{ ...SPOT, heightFt: 39.4 }],
   heightMap: { overlay: "data:image/png;base64,AAAA", bounds: [[34.59, -84.13], [34.6, -84.12]] },
 };
-// The approach as the server plans it (survey/flightpath.py): at 30°, flown along the ground 100 ft above the tallest in the lane
-// (here nothing stands in it).
+// The approach as the server plans it (survey/flightpath.py): at the shallowest angle that passes 25 ft over what stands (the 98 ft
+// tree's 8.5° with no margin, 10.7° with it), flown 50 ft over the treetops until its descent.
 const PLAN = {
-  angleDeg: 30, minimumDeg: 8.5, typed: false, steep: false, heightFt: 100, tallestFt: null, aboveGroundFt: 100,
-  descent: { fromTargetM: 52.8, groundFt: 2200 },
+  angleDeg: 10.7, minimumDeg: 8.5, clearedDeg: 10.7, clearByFt: 25, typed: false, raised: false, heightFt: 50, tallestFt: 98.4,
+  aboveGroundFt: 146.9, obstacle: MEASURED.approach.clearance.obstacle,
+  descent: { fromTargetM: 236.9, groundFt: 2200, heightFt: 2346.9 },
 };
 const APPROACH_ROW = {
   key: "approach", label: "Approach angle", field: "8.7° (100 ft at 200 m)", computed: "8.5° (LiDAR: 98 ft tree 200 m out)",
@@ -59,10 +60,11 @@ describe("what the LiDAR found", () => {
       .toEqual(["Way", "Planned", "Descent", "Shallowest clear"]);
     const approach = within(group).getByRole("row", { name: /Approach 090°/ });
     expect(within(approach).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
-      "30.0°", "From 100 ft AHO: 53 m out, 100 ft above the ground", "8.5°: 98 ft tree 200 m out, 4 m left of the track"]);
+      "10.7°25 ft over 98 ft tree 200 m out, 4 m left of the track", "50 ft over the trees: 237 m out, 147 ft above the ground",
+      "8.5°: 98 ft tree 200 m out, 4 m left of the track"]);
     expect(within(group).getAllByRole("row")).toHaveLength(2);                 // the heading and the approach: no exit, though measured
     expect(within(group).queryByText(/Exit/)).toBeNull();
-    expect(within(group).queryByText(/Steeper than/)).toBeNull();
+    expect(within(group).queryByText(/Nothing clears less/)).toBeNull();
     expect(within(group).getByText("39 ft tree, 36 m at 034°")).toBeInTheDocument();
     expect(within(group).getByText("50 m outside the boundary")).toBeInTheDocument();
     expect(within(group).getByText("1,234 LiDAR points")).toBeInTheDocument();
@@ -70,37 +72,46 @@ describe("what the LiDAR found", () => {
     expect(within(group).getByText(/wires and poles seldom show in it/)).toBeInTheDocument();
   });
 
-  it("says where the descent from the survey's height above the tallest in the lane begins, and how high above the ground that is", () => {
-    const canopy = { ...PLAN, tallestFt: 98.4, aboveGroundFt: 198.4, descent: { fromTargetM: 104.7, groundFt: 2200 } };
-    expect(descentWords(canopy)).toBe("From 100 ft AHO: 105 m out, 198 ft above the ground");      // 100 ft over a 98 ft tree
-    expect(descentWords({ ...canopy, heightFt: 140, aboveGroundFt: 238.4, descent: { fromTargetM: 125.9, groundFt: 2200 } }))
-      .toBe("From 140 ft AHO: 126 m out, 238 ft above the ground");                               // the survey's own 140 ft
-    expect(descentWords({ ...canopy, aboveGroundFt: undefined })).toBe("From 100 ft AHO: 105 m out");
-    expect(descentWords({ ...canopy, descent: { fromTargetM: null, pastM: 310 } })).toBe("From 100 ft AHO: past 310 m");
+  it("says what the plan passes 25 ft over, the ground with no margin, and nothing for a raised or typed angle", () => {
+    expect(passedWords(PLAN)).toBe("25 ft over 98 ft tree 200 m out, 4 m left of the track");
+    const ridge = { kind: "terrain", fromTargetM: 360, riseFt: 65.6 };
+    expect(passedWords({ ...PLAN, obstacle: ridge })).toBe("Clears the ground 360 m out, 66 ft above the touchdown point");
+    expect(passedWords({ ...PLAN, clearByFt: 0 })).toBe("Clears 98 ft tree 200 m out, 4 m left of the track");
+    expect(passedWords({ ...PLAN, raised: true })).toBeNull();
+    expect(passedWords({ ...PLAN, typed: true })).toBeNull();
+    expect(passedWords({ ...PLAN, obstacle: null })).toBeNull();
+    expect(passedWords(null)).toBeNull();
+  });
+
+  it("says where the descent from about 50 ft over the trees begins, and how high above the ground that is", () => {
+    const canopy = { ...PLAN, tallestFt: 98.4, aboveGroundFt: 148.4, descent: { fromTargetM: 104.7, groundFt: 2200 } };
+    expect(descentWords(canopy)).toBe("50 ft over the trees: 105 m out, 148 ft above the ground");   // 50 ft over a 98 ft tree
+    expect(descentWords({ ...canopy, aboveGroundFt: undefined })).toBe("50 ft over the trees: 105 m out");
+    // Over a line that loosely follows the treetops, the height at the descent itself where the server sends it.
+    expect(descentWords({ ...canopy, descent: { fromTargetM: 104.7, groundFt: 2200, heightFt: 2337.5 } }))
+      .toBe("50 ft over the trees: 105 m out, 138 ft above the ground");
+    expect(descentWords({ ...canopy, descent: { fromTargetM: null, pastM: 310 } })).toBe("50 ft over the trees: past 310 m");
     expect(descentWords({ ...canopy, descent: null })).toBe("—");
     expect(descentWords(null)).toBe("—");
   });
 
-  it("says an approach planned steeper than 30°, and one at the editor's angle", () => {
-    const steep = { ...PLAN, angleDeg: 41, minimumDeg: 41, steep: true };
-    const { rerender } = render(<Obstacles obstacles={MEASURED} plan={steep} />);
+  it("says an approach raised to the least planned, and one at the editor's angle", () => {
+    const open = { ...PLAN, angleDeg: 3, minimumDeg: 0, raised: true };
+    const { rerender } = render(<Obstacles obstacles={MEASURED} plan={open} />);
     const approach = screen.getByRole("row", { name: /Approach 090°/ });
-    expect(within(approach).getAllByRole("cell")[0]).toHaveTextContent("41.0°Steeper than 30°: nothing less clears it");
-    expect(within(approach).getByText("Steeper than 30°: nothing less clears it")).toHaveClass("survey-state--warn");
+    expect(within(approach).getAllByRole("cell")[0]).toHaveTextContent("3.0°Nothing clears less: planned at 3°");
     rerender(<Obstacles obstacles={MEASURED} plan={{ ...PLAN, angleDeg: 12, typed: true }} />);
     expect(within(screen.getByRole("row", { name: /Approach 090°/ })).getAllByRole("cell")[0]).toHaveTextContent("12.0°Yours");
-    expect(screen.queryByText(/Steeper than/)).toBeNull();
+    expect(screen.queryByText(/Nothing clears less/)).toBeNull();
   });
 
-  it("says a descent past the lane, a plan not yet sent, a height not yet saved, and a lane measured by an earlier EZ/PZ", () => {
+  it("says a descent past the lane, a plan not yet sent, and a lane measured by an earlier EZ/PZ", () => {
     const past = { ...PLAN, descent: { fromTargetM: null, pastM: 1000 } };
     const { rerender } = render(<Obstacles obstacles={MEASURED} plan={past} />);
-    expect(screen.getByRole("row", { name: /Approach 090°/ })).toHaveTextContent("From 100 ft AHO: past 1,000 m");
-    expect(screen.queryByText(/Save to plan/)).toBeNull();
-    rerender(<Obstacles obstacles={MEASURED} heightDirty />);
+    expect(screen.getByRole("row", { name: /Approach 090°/ })).toHaveTextContent("50 ft over the trees: past 1,000 m");
+    rerender(<Obstacles obstacles={MEASURED} />);
     expect(within(screen.getByRole("row", { name: /Approach 090°/ })).getAllByRole("cell").map((cell) => cell.textContent))
       .toEqual(["—", "—", "8.5°: 98 ft tree 200 m out, 4 m left of the track"]);
-    expect(screen.getByText("Save to plan the approach from the height you have typed.")).toBeInTheDocument();
     const { start: _start, ...earlier } = MEASURED.approach;
     rerender(<Obstacles obstacles={{ ...MEASURED, approach: earlier }} plan={PLAN} />);
     expect(screen.getByRole("row", { name: /Approach 090°/ })).toHaveTextContent("Measured by an earlier EZ/PZ: measure the LZ again.");
@@ -139,7 +150,7 @@ describe("what the LiDAR found", () => {
       <Obstacles obstacles={MEASURED} plan={PLAN} approach={APPROACH_ROW} onDecide={onDecide} onUndecide={onUndecide} />);
     fireEvent.click(screen.getByRole("button", { name: "Type the approach's angle…" }));
     const dialog = screen.getByRole("dialog", { name: "Type the approach's angle" });
-    expect(dialog).toHaveTextContent("Planned at 30.0°. Shallowest clear: 8.5° (LiDAR: 98 ft tree 200 m out)");
+    expect(dialog).toHaveTextContent("Planned at 10.7°, 25 ft over what stands. Shallowest clear: 8.5° (LiDAR: 98 ft tree 200 m out)");
     fireEvent.change(within(dialog).getByLabelText("Angle (°)"), { target: { value: "90" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Print this angle" }));
     expect(within(dialog).getByText(/over 0 and under 90/)).toBeInTheDocument();

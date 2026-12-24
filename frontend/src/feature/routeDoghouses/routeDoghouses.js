@@ -4,17 +4,20 @@
  * panel shows (routeCalc.computeRoutePlan): in the roof the point the leg flies to, then the leg's true course, its time
  * as minutes+seconds, its length in km and its planned airspeed. It stands at the middle of the leg's longest straight
  * stretch (a leg bent by shaping points has more than one), clear of the line on the right of the way it is flown, and is turned to that way, as an
- * LZ's doghouses are turned to their heading. It is never put away as the map zooms out: where the leg is too short on
- * the screen to hold it, it is drawn smaller, down to a floor (a larger one in a mission overlay, so it reads in the file).
+ * LZ's doghouses are turned to their heading. Every one is drawn the same size at a zoom, whatever the length of its
+ * leg, smaller as the map zooms out (the owner, 2026-12-07: they were sized by their legs, so a route's doghouses were all
+ * different sizes), down to a mark that is not meant to be read; never put away (a larger floor in a mission overlay, so
+ * it reads in the file).
  */
 import { computeRoutePlan, defaultRoutePlan, planPoints } from "../msnxImport/routeCalc";
 import { project0 } from "../missionOverlay/overlayPlan";
 
-// The leg on the screen, in CSS pixels, that holds its doghouse at full size (the box is 115 px along it); a shorter one
-// has it smaller, in proportion, so it stays beside its own leg.
-export const FULL_LEG_PX = 160;
-// The smallest it is drawn on the screen: about 24 by 46 px, still a doghouse where the map is zoomed far out.
-export const MIN_SCALE = 0.4;
+// The zoom (Leaflet's) at which, and nearer, a doghouse is drawn at full size: there the box, 115 px along its leg, covers
+// about 1.8 km. Further out it shrinks as the square root of the map's scale, half its size two levels out, as the LZ/PZ's
+// graphics shrink (graphicScale/scaleRule.js).
+export const FULL_ZOOM = 13;
+// The smallest it is drawn on the screen: about 6 by 12 px, a mark where the route's legs are, not meant to be read.
+export const MIN_SCALE = 0.1;
 // The smallest it is drawn in a mission overlay: its 12 px text is then 18 of the file's pixels (two a CSS pixel), which
 // reads when ForeFlight is zoomed in on the route.
 export const MIN_EXPORT_SCALE = 0.75;
@@ -86,8 +89,7 @@ export const sideOffset = (courseDeg, stretchDeg) => {
 
 /**
  * Each leg's doghouse for the routes shown (a route hidden on the map has none): its place, which way it is turned
- * (the leg's true course, a screen's own on the conformal map), the leg's length on the screen at zoom 0 (`lengthPx0`,
- * doubled each zoom), and what it says.
+ * (the leg's true course, a screen's own on the conformal map), how far off the line it stands, and what it says.
  */
 export const routeDoghouses = (routes = []) => {
   const doghouses = [];
@@ -112,7 +114,6 @@ export const routeDoghouses = (routes = []) => {
         lon,
         rotation,
         offset: sideOffset(rotation, bearing),
-        lengthPx0: length,
         box: {
           id: roofName(amps[i + 1].name) || roofName(leg.toName),
           heading: courseText(leg.courseTrueDeg),
@@ -127,11 +128,10 @@ export const routeDoghouses = (routes = []) => {
 };
 
 /**
- * How large a leg's doghouse is drawn at a map zoom, from 1 (its leg holds it) down to `min`, to a hundredth so a pan does
- * not set it again. A zoom that is no number draws it whole.
+ * How large every leg's doghouse is drawn at a map zoom (Leaflet's): 1 at FULL_ZOOM and nearer, half that two levels out,
+ * never below `min`; to a hundredth, so a pan does not set it again. A zoom that is no number draws it whole.
  */
-export const scaleAt = (doghouse, zoom, min = MIN_SCALE) => {
+export const scaleAt = (zoom, min = MIN_SCALE) => {
   if (!finite(zoom)) return 1;
-  const room = (doghouse.lengthPx0 * 2 ** zoom) / FULL_LEG_PX;
-  return Math.round(Math.min(1, Math.max(min, room)) * 100) / 100;
+  return Math.round(Math.min(1, Math.max(min, 2 ** ((zoom - FULL_ZOOM) / 2))) * 100) / 100;
 };

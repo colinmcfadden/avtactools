@@ -2,8 +2,8 @@ import CorePlanning
 import SwiftUI
 
 /// A doghouse on each leg of the routes shown (the web's `RouteDoghouseLayer`, `RouteDoghouses` held to its fixture): turned to the
-/// leg's true course, standing clear of the line on the right of the way it is flown, and drawn smaller where the leg is too short on
-/// the screen to hold it, down to a floor, never put away. It takes no touch: the route's line and points under it keep theirs.
+/// leg's true course, standing clear of the line on the right of the way it is flown, every one the same size at a zoom and smaller as
+/// the map zooms out, down to a floor, never put away. It takes no touch: the route's line and points under it keep theirs.
 public struct RouteDoghouseOverlay: View {
     let store: MapStore
 
@@ -13,7 +13,7 @@ public struct RouteDoghouseOverlay: View {
         let _ = store.drawn
         let bearing = store.camera?.bearingDegrees ?? 0
         // The fixture's zooms are Leaflet's: MapLibre's plus one.
-        let zoom = store.zoom + 1
+        let scale = RouteDoghouses.scale(zoom: store.zoom + 1, min: store.leastDoghouse)
         ZStack(alignment: .topLeading) {
             if store.routeDoghousesShown {
                 ForEach(store.routeDoghouses, id: \.key) { d in
@@ -21,7 +21,7 @@ public struct RouteDoghouseOverlay: View {
                         RouteDoghouseBox(box: d.box)
                             .offset(x: d.offsetX, y: d.offsetY)
                             .rotationEffect(.degrees(d.rotation - bearing))
-                            .scaleEffect(RouteDoghouses.scale(lengthPx0: d.lengthPx0, zoom: zoom, min: store.leastDoghouse))
+                            .scaleEffect(scale)
                             .position(p)
                     }
                 }

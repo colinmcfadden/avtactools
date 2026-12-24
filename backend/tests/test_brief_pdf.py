@@ -307,6 +307,7 @@ def test_a_strip_says_its_checkpoints_legs_and_grid_course_up():
 
 def test_strip_pages_lay_out_three_strips_each_on_the_strip_map():
     model = _with_grids(MODEL, FIXTURE['cases'][0]['name'])
+    model['options'] = {**model['options'], 'stripMap': 'satellite'}
     calls = []
     with mock.patch.object(figures, '_fetch_tile', side_effect=lambda source, *a: calls.append(source) or _tile()):
         html, _h, _f, files, _paper = pages.build(model)
@@ -315,8 +316,8 @@ def test_strip_pages_lay_out_three_strips_each_on_the_strip_map():
     assert html.count('class="strip"') == len(model['strips']) == 12
     assert '031° · 1:100,000 · 1/6</b> ALDERAAN' in html
     assert 'MGRS 16S GC → 16S GD · eastings left, northings right, others marked E or N' in html
-    # The figures on the brief's own map (satellite here), the strips on the strip map (topo unless asked).
-    assert set(calls) == {'satellite', 'topo'}
+    # The figures on the brief's own map (topo unless asked), the strips on the strip map (imagery here).
+    assert set(calls) == {'topo', 'satellite'}
     strip_files = [name for name in files if Image.open(io.BytesIO(files[name])).size == (433, 1693)]
     assert len(strip_files) == 12
 

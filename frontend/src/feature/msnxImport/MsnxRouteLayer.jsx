@@ -176,7 +176,9 @@ const MsnxRouteLayer = ({
         const positions = route.points.map((p) => [p.lat, p.lon]);
 
         return (
-          <React.Fragment key={route.id}>
+          // A route's id is its own within its set only: a mission pack can hold one id in two sets (a record copied in twice), and
+          // keyed by the id alone, React loses track of the first and its line stays on the map for good when it goes.
+          <React.Fragment key={`${route.setId ?? route.fileId ?? ""}|${route.id}`}>
             <RouteLine route={route} positions={positions} onInsertPoint={onInsertPoint} drawing={drawing} />
             {route.points.map((point, pointIndex) => {
               const showLabel = point.kind ? point.kind === "amps" : point.role !== "waypoint";
@@ -196,7 +198,7 @@ const MsnxRouteLayer = ({
                     marker.setLatLng([lat, lng]);
                     if (typeof snap.elevationFt === "number") chartElevationFt = snap.elevationFt;
                   }
-                  onUpdatePosition(route.id, point.id, lat, lng, chartElevationFt);
+                  onUpdatePosition(route.id, point.id, lat, lng, chartElevationFt, route.setId ?? null);
                 },
               };
               if (onPointContextMenu) {

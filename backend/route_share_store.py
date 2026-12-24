@@ -4,8 +4,11 @@ When a route has too many points to fit ForeFlight's deep link inside a QR code,
 the app stores the route's GPX + Garmin FPL server-side and the QR encodes only
 an opaque token URL. Scanning it opens a small landing page offering both files.
 
-A whole route set is shared the same way, as its one GPX file and no flight plan
-(a Garmin FPL holds one route), so a share's `fpl` may be None.
+A whole route set is shared with no flight plan (a Garmin FPL holds one route), so a
+share's `fpl` may be None: as a GPX file for each of its routes (`routes`, each a name
+and its file), beside its one GPX of every route. ForeFlight joins the routes of one
+GPX into one flight plan, so a route has to reach it in a file of its own; a share
+made before that has the one file alone, and `routes` empty.
 
 Unlike the threat download store, a share is fetched several times per token (the
 landing page plus each file download), so entries are TTL-bounded rather than
@@ -21,7 +24,7 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,8 @@ class RouteShare:
     name: str
     gpx: bytes
     fpl: Optional[bytes]
+    # A route set's routes, in order, each (name, its own GPX).
+    routes: Tuple[Tuple[str, bytes], ...] = ()
 
 
 @dataclass
@@ -46,7 +51,7 @@ class RouteShareStore:
         *,
         ttl_seconds: int = 1800,
         max_entries: int = 256,
-        max_entry_bytes: int = 1024 * 1024,
+        max_entry_bytes: int = 2 * 1024 * 1024,
         max_total_bytes: int = 32 * 1024 * 1024,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -80,10 +85,17 @@ class RouteShareStore:
         for key in [k for k, e in self._entries.items() if e.expires_at <= now]:
             self._remove(key)
 
-    def create(self, name: str, gpx: bytes, fpl: Optional[bytes] = None) -> str:
+    def create(
+        self,
+        name: str,
+        gpx: bytes,
+        fpl: Optional[bytes] = None,
+        routes: Iterable[Tuple[str, bytes]] = (),
+    ) -> str:
         gpx = bytes(gpx)
         fpl = None if fpl is None else bytes(fpl)
-        size = len(gpx) + len(fpl or b"")
+        routes = tuple((str(route_name), bytes(data)) for route_name, data in routes)
+        size = len(gpx) + len(fpl or b"") + sum(len(data) for _, data in routes)
         if size > self.max_entry_bytes:
             raise ValueError("Route share exceeds the per-link storage limit")
         token = secrets.token_urlsafe(24)
@@ -97,7 +109,7 @@ class RouteShareStore:
             ):
                 self._remove(next(iter(self._entries)))
             self._entries[key] = _StoredShare(
-                share=RouteShare(name=name, gpx=gpx, fpl=fpl),
+                share=RouteShare(name=name, gpx=gpx, fpl=fpl, routes=routes),
                 expires_at=now + self.ttl_seconds,
                 size=size,
             )

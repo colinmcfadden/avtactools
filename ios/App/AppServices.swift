@@ -91,6 +91,7 @@ final class AppServices {
         routes = RouteWorkspace(
             repository: routeRepository, session: routeSession, open: OpenRouteSets(store: DefaultsIdList("ezpz.openRouteSets")),
             planning: RoutePlanning(api: client, session: routeSession), aircraft: lz.aircraft, drawing: lz.drawing)
+        lz.shownRoutes = { [routes] in routes.session.active?.routes ?? [] }
         routes.missionTemplate = { ExportTemplates.mission() }
         let points = PointsWorkspace(
             repository: PointSetRepository(sync: records, requests: asks), views: DefaultsPointViewStore("ezpz.pointSetViews"))

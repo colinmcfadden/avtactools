@@ -6,6 +6,7 @@ import MapStyleSwitcher from "./MapStyleSwitcher";
 import { MAP_STYLES } from "./mapStyles";
 import useMgrsGrid, { MGRS_GRID_STORAGE_KEY } from "../mgrsGrid/useMgrsGrid";
 import useRouteDoghouses, { ROUTE_DOGHOUSES_STORAGE_KEY } from "../routeDoghouses/useRouteDoghouses";
+import useRouteTicks, { ROUTE_TICK_INTERVAL_STORAGE_KEY, ROUTE_TICKS_STORAGE_KEY } from "../routeTicks/useRouteTicks";
 
 // The switcher as App composes it: the base map in state, the grid from its hook.
 const Harness = ({ initialStyle = "satellite" }) => {
@@ -197,5 +198,73 @@ describe("the Layers control's route doghouses switch", () => {
     render(<MapStyleSwitcher mapStyle="satellite" setMapStyle={() => {}} />);
     openLayers();
     expect(screen.queryByRole("switch", { name: "Route doghouses" })).toBeNull();
+  });
+});
+
+describe("the Layers control's route ticks switch and interval", () => {
+  const TickHarness = () => {
+    const { showRouteTicks, setShowRouteTicks, routeTickInterval, setRouteTickInterval } = useRouteTicks();
+    return (
+      <>
+        <MapStyleSwitcher
+          mapStyle="satellite"
+          setMapStyle={() => {}}
+          showRouteTicks={showRouteTicks}
+          setShowRouteTicks={setShowRouteTicks}
+          routeTickInterval={routeTickInterval}
+          setRouteTickInterval={setRouteTickInterval}
+        />
+        <output data-testid="ticks">{`${showRouteTicks ? "on" : "off"} ${routeTickInterval}`}</output>
+      </>
+    );
+  };
+  const tickSwitch = () => screen.getByRole("switch", { name: "Route ticks" });
+  const intervals = () => screen.queryByRole("group", { name: "Route tick interval" });
+  const choice = (name) => screen.getByRole("button", { name });
+
+  it("starts on at 30 s, offers the five intervals while on, and stays open as one is chosen", () => {
+    render(<TickHarness />);
+    openLayers();
+    expect(tickSwitch()).toHaveAttribute("aria-checked", "true");
+    expect([...intervals().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["15 s", "30 s", "1 min", "2 min", "5 min"]);
+    expect(choice("30 s")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(choice("2 min"));
+    expect(choice("2 min")).toHaveAttribute("aria-pressed", "true");
+    expect(choice("30 s")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("ticks")).toHaveTextContent("on 120");
+    fireEvent.click(tickSwitch());
+    expect(tickSwitch()).toHaveAttribute("aria-checked", "false");
+    expect(intervals()).toBeNull();
+  });
+
+  it("remembers off and the interval across a reload, and forgets the defaults", () => {
+    const first = render(<TickHarness />);
+    openLayers();
+    fireEvent.click(choice("5 min"));
+    fireEvent.click(tickSwitch());
+    expect(window.localStorage.getItem(ROUTE_TICKS_STORAGE_KEY)).toBe("off");
+    expect(window.localStorage.getItem(ROUTE_TICK_INTERVAL_STORAGE_KEY)).toBe("300");
+    first.unmount();
+
+    render(<TickHarness />);
+    expect(screen.getByTestId("ticks")).toHaveTextContent("off 300");
+    openLayers();
+    fireEvent.click(tickSwitch());
+    fireEvent.click(choice("30 s"));
+    expect(window.localStorage.getItem(ROUTE_TICKS_STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(ROUTE_TICK_INTERVAL_STORAGE_KEY)).toBeNull();
+  });
+
+  it("takes no interval it does not offer, from storage or anywhere", () => {
+    window.localStorage.setItem(ROUTE_TICK_INTERVAL_STORAGE_KEY, "45");
+    render(<TickHarness />);
+    expect(screen.getByTestId("ticks")).toHaveTextContent("on 30");
+  });
+
+  it("is not offered without a way to change it (an account without routes)", () => {
+    render(<MapStyleSwitcher mapStyle="satellite" setMapStyle={() => {}} />);
+    openLayers();
+    expect(screen.queryByRole("switch", { name: "Route ticks" })).toBeNull();
+    expect(intervals()).toBeNull();
   });
 });

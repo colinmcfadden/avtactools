@@ -292,3 +292,32 @@ describe("a new route set", () => {
     expect(screen.queryByRole("menuitem", { name: "Sketch a route into this set" })).toBeNull();
   });
 });
+
+describe("Close here on a pack's route set", () => {
+  const packSet = (routes, extra = {}) => ({ key: "uuid-1", kind: "sketch", routes, pack: { finished: false }, ...extra });
+  const pack = { name: "OP DK", memberCount: 2, role: "editor", finished: false, readOnly: false };
+  const closeItem = (menu) => within(menu).getAllByRole("menuitem").find((item) => item.textContent.startsWith("Close"));
+
+  it("only closes a set with routes here", () => {
+    panel({ sets: [packSet([DELTA])], pack });
+    expect(closeItem(routeMenu("PACK ROUTES")).textContent).toBe("Close here");
+  });
+
+  it("says a set with nothing in it leaves the pack", () => {
+    const { actions } = panel({ sets: [packSet([])], pack });
+    const item = closeItem(routeMenu("PACK ROUTES"));
+    expect(item.textContent).toBe("Close and remove from pack");
+    fireEvent.click(item);
+    expect(actions.close).toHaveBeenCalledWith(expect.objectContaining({ key: "uuid-1" }));
+  });
+
+  it("only closes a set with a FLOT in it", () => {
+    panel({ sets: [packSet([], { flots: [{ id: "f-1", points: [{ lat: 34, lon: -84 }, { lat: 34.1, lon: -84.1 }] }] })], pack });
+    expect(closeItem(routeMenu("PACK ROUTES")).textContent).toBe("Close here");
+  });
+
+  it("only closes in a pack this person cannot change", () => {
+    panel({ sets: [packSet([], { pack: { finished: true } })], pack: { ...pack, finished: true, readOnly: true } });
+    expect(closeItem(routeMenu("PACK ROUTES")).textContent).toBe("Close here");
+  });
+});

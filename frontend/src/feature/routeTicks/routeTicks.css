@@ -1,0 +1,43 @@
+/*
+ * A route's tick mark (RouteTickLayer.jsx): a point with no size of its own, turned about it to the line. The bar crosses the
+ * line; the label stands off its left end. Black on white, as a phase line is, so it reads over satellite, topo and the VFR
+ * chart alike. In a mission overlay its far edge must stay inside the reach the overlay gives a line
+ * (missionOverlay/captureOverlay.js, PATH_REACH): about 72 px from the line for "00:00:00".
+ */
+.route-tick {
+  pointer-events: none;
+}
+
+.route-tick__turn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.route-tick__bar {
+  position: absolute;
+  left: -8px;
+  top: -1.5px;
+  width: 16px;
+  height: 3px;
+  border-radius: 1px;
+  background: #0b0f14;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+
+.route-tick__label {
+  position: absolute;
+  right: 11px;
+  top: 0;
+  transform: translateY(-50%);
+  padding: 1px 4px;
+  border: 1px solid #0b0f14;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0b0f14;
+  font: 700 11px/1.25 sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

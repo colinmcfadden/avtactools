@@ -1,3 +1,5 @@
+import { SCREEN_ONLY_CLASS } from "../export/captureFilter";
+
 const MAPBOX_TOKEN =
   "pk.eyJ1IjoiY21jZmFkZGVuOSIsImEiOiJjbWxvNGhhYWIwNmpmM2VvbTJ5YjJ3MmZxIn0.zxZ__KSBdP8KuLN0rzULlw";
 
@@ -9,11 +11,17 @@ const mapboxTiles = (styleId) =>
 
 // Mapbox serves 512px tiles, which Leaflet renders at the right scale with
 // this pair; standard 256px OSM-style servers need neither.
+//
+// Mapbox's maps are for the screen only: its Product Terms (§1.7) allow no
+// printed or static digital copy, so its layers are left out of every capture
+// (SCREEN_ONLY_CLASS), and an LZ card is drawn on the public-domain map
+// `printAs` names in their place (feature/export/printBase.js).
 const MAPBOX_TILE_OPTIONS = {
   attribution: MAPBOX_ATTRIBUTION,
   tileSize: 512,
   zoomOffset: -1,
   maxZoom: 20,
+  className: SCREEN_ONLY_CLASS,
 };
 
 /**
@@ -57,7 +65,7 @@ export const MAP_STYLES = [
     id: "satellite",
     label: "Satellite",
     url: mapboxTiles("satellite-v9"),
-    options: MAPBOX_TILE_OPTIONS,
+    options: { ...MAPBOX_TILE_OPTIONS, printAs: "imagery" },
   },
   {
     // USGS The National Map's topo base map, the one the admin's Data tab
@@ -79,7 +87,7 @@ export const MAP_STYLES = [
     id: "topo",
     label: "Topo",
     url: mapboxTiles("outdoors-v12"),
-    options: MAPBOX_TILE_OPTIONS,
+    options: { ...MAPBOX_TILE_OPTIONS, printAs: "topo" },
   },
   {
     id: "vfr-sectional",

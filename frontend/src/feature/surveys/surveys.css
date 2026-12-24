@@ -37,6 +37,9 @@
 .survey-state--info { color: #9fd0ee; }
 .survey-state--muted { color: var(--ff-text-muted); font-weight: 500; }
 
+.survey-check { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; min-height: 36px; }
+.survey-check input { width: 18px; height: 18px; margin: 0; accent-color: #b3121f; }
+.survey-chip--unauthorized { background: #b3121f; border-color: #b3121f; color: #fff; font-weight: 700; }
 .survey-banner {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border-radius: 6px;
   font-size: 13px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12);

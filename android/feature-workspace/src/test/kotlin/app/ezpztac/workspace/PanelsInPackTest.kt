@@ -230,6 +230,19 @@ class PanelsInPackTest {
         assertEquals(listOf("open pack:p:rt-2", "close pack:p:rt-1"), log)
     }
 
+    @Test
+    fun `a pack's set with nothing in it is closed and removed from the pack, and says so`() {
+        val log = mutableListOf<String>()
+        val empty = routesState.copy(open = routesState.open!!.copy(routes = emptyList(), closesEmpty = true))
+        show { RoutesHomeContent(empty, RoutesActions(close = { log += "close $it" })) }
+        compose.onNodeWithContentDescription("More actions for OP DK INGRESS").performClick()
+        compose.onNodeWithText("Close here").assertDoesNotExist()
+        compose.onNodeWithText("It stays in the pack").assertDoesNotExist()
+        compose.onNodeWithText("Nothing is in it, so it leaves the pack for everyone").assertIsDisplayed()
+        compose.onNodeWithText("Close and remove from pack").performClick()
+        assertEquals(listOf("close pack:p:rt-1"), log)
+    }
+
     // -- A finished pack (P2c) ------------------------------------------------------------------------------------------------------
 
     private val finished = InPackUi("OP DK", "Finished by Sam B. on Oct 5 at 14:20", null, readOnly = true, lock = app.ezpztac.data.PackLock("p", "OP DK", "OP DK is finished: nothing in it can be changed.", "Off in a finished pack", true))

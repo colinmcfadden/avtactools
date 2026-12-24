@@ -13,6 +13,12 @@ import { EMPTY_HISTORY, patchHistory, recordStep, redoStep, topRedo, topUndo, un
  * at once. A half is never taken alone, which would leave the route in both sets or in neither: when
  * one set's half is lost (its history dropped, the set closed), the other set's half goes too, with
  * what is older than it there, since those versions are of the set as it was before the route moved.
+ *
+ * A route's id is its own within its set only: two sets can hold a route of one id (a mission pack with one Library
+ * record copied in twice, or two records that share a route). So what is done to a route is done in one set (`setKey`
+ * names it; without it, the set of the first route of that id), and a route moved into a set that holds its id
+ * already goes in under another (`newId`), or the set would hold one id twice and anything done to one would be done
+ * to both (DEC DRILL, 2026-12-04).
  */
 
 export const SKETCHES = "sketches";
@@ -33,6 +39,9 @@ const withoutHistory = (state, key) => {
   const { [key]: _gone, ...history } = state.history;
   return { ...state, history };
 };
+
+/** The route `id` of the set `setKey` (any set: the first). */
+const findRouteBy = (keyOf) => (routes, id, setKey) => routes.find((r) => r.id === id && (setKey === undefined || keyOf(r) === setKey));
 
 export const INITIAL_SKETCH_STATE = Object.freeze({ routes: [], history: Object.freeze({}) });
 
@@ -80,6 +89,7 @@ export const withoutOrphans = (state) => {
  */
 export const makeRouteReducer = (keyOf, fileUnder = (route) => route) => {
   const routesOfSet = (routes, key) => routes.filter((route) => keyOf(route) === key);
+  const findRoute = findRouteBy(keyOf);
 
   /** `next` in place of the routes of set `key`, where the set sits in the list. */
   const placeRoutes = (routes, key, next) => {
@@ -93,13 +103,15 @@ export const makeRouteReducer = (keyOf, fileUnder = (route) => route) => {
   const reduce = (state, action) => {
     switch (action.type) {
       case "edit": {
-        const route = action.routeId !== undefined ? state.routes.find((r) => r.id === action.routeId) : null;
+        // `update` is given the routes of one set and answers them as they are now.
+        const route = action.routeId !== undefined ? findRoute(state.routes, action.routeId, action.setKey) : null;
+        if (action.routeId !== undefined && !route) return state;
         const key = route ? keyOf(route) : action.setKey;
         if (key === undefined) return state;
-        const routes = action.update(state.routes);
+        const before = routesOfSet(state.routes, key);
+        const routes = placeRoutes(state.routes, key, action.update(before));
         const history = historyOf(state, key);
         const top = history.undo[history.undo.length - 1];
-        const before = routesOfSet(state.routes, key);
         return withHistory(
           { ...state, routes },
           key,
@@ -118,22 +130,26 @@ export const makeRouteReducer = (keyOf, fileUnder = (route) => route) => {
       }
 
       case "quiet": {
-        const route = state.routes.find((r) => r.id === action.routeId);
+        const route = findRoute(state.routes, action.routeId, action.setKey);
         if (!route) return state;
         const key = keyOf(route);
         const change = (r) => (r.id === action.routeId ? action.change(r) : r);
         return withHistory(
-          { ...state, routes: state.routes.map(change) },
+          { ...state, routes: state.routes.map((r) => (keyOf(r) === key ? change(r) : r)) },
           key,
           patchHistory(historyOf(state, key), (version) => version.map(change), sameRoutes),
         );
       }
 
-      case "visible":
+      case "visible": {
+        const route = findRoute(state.routes, action.routeId, action.setKey);
+        if (!route) return state;
+        const key = keyOf(route);
         return {
           ...state,
-          routes: state.routes.map((route) => (route.id === action.routeId ? { ...route, visible: !route.visible } : route)),
+          routes: state.routes.map((r) => (r.id === action.routeId && keyOf(r) === key ? { ...r, visible: !r.visible } : r)),
         };
+      }
 
       // New routes opened into a set: what could be undone there was about what was there before.
       case "append": {
@@ -160,7 +176,10 @@ export const makeRouteReducer = (keyOf, fileUnder = (route) => route) => {
         const fromKey = keyOf(route);
         const toKey = action.toKey;
         if (fromKey === toKey) return state;
-        const moved = fileUnder(route, toKey);
+        const clash = routesOfSet(state.routes, toKey).some((r) => r.id === route.id);
+        const newId = clash ? action.newId ?? `${route.id}-${action.step.seq}` : route.id;
+        const renamed = clash ? { from: route.id, to: newId } : null;
+        const moved = fileUnder(clash ? { ...route, id: newId } : route, toKey);
         // After the routes the set already has, where the set sits in the list; a new set goes last.
         const rest = state.routes.filter((r) => r !== route);
         const last = rest.reduce((at, r, index) => (keyOf(r) === toKey ? index : at), -1);
@@ -174,7 +193,14 @@ export const makeRouteReducer = (keyOf, fileUnder = (route) => route) => {
             key,
             recordStep(
               history,
-              { label: action.step.label, before: top && sameRoutes(top.after, before) ? top.after : before, after: routesOfSet(routes, key), seq: action.step.seq, link: action.step.seq },
+              {
+                label: action.step.label,
+                before: top && sameRoutes(top.after, before) ? top.after : before,
+                after: routesOfSet(routes, key),
+                seq: action.step.seq,
+                link: action.step.seq,
+                renamed,
+              },
               sameRoutes,
             ),
           );
@@ -203,6 +229,9 @@ export const makeRouteReducer = (keyOf, fileUnder = (route) => route) => {
         const keys = step.link === undefined ? [action.setKey] : Object.keys(state.history).filter((key) => topOf(key)?.link === step.link);
         if (step.link !== undefined && keys.length !== 2) return state;
         const live = new Map(keys.map((key) => [key, new Map(routesOfSet(state.routes, key).map((route) => [route.id, route]))]));
+        // A route that took another id where it was moved to is found in the other set by that id, and comes back under its own.
+        const { renamed } = step;
+        const otherId = (id) => (!renamed ? id : id === renamed.from ? renamed.to : id === renamed.to ? renamed.from : id);
         return keys.reduce((current, key) => {
           const moved = (isUndo ? undoStep : redoStep)(historyOf(current, key), action.seq);
           const version = (isUndo ? moved.step.before : moved.step.after).map((route) => {
@@ -211,8 +240,8 @@ export const makeRouteReducer = (keyOf, fileUnder = (route) => route) => {
             if (here) return { ...route, visible: here.visible };
             // The route coming back from the other set comes as it is there now: what was done to it since it
             // moved (someone else's change in a pack, fetched winds) is in that set's versions, not this one's.
-            const there = keys.map((other) => (other === key ? undefined : live.get(other).get(route.id))).find(Boolean);
-            return there ? fileUnder(there, key) : route;
+            const there = keys.map((other) => (other === key ? undefined : live.get(other).get(otherId(route.id)))).find(Boolean);
+            return there ? fileUnder({ ...there, id: route.id }, key) : route;
           });
           return withHistory({ ...current, routes: placeRoutes(current.routes, key, version) }, key, moved.history);
         }, state);

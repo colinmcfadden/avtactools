@@ -5,6 +5,7 @@ import app.ezpztac.missionpacks.PackFixtures.name
 import app.ezpztac.missionpacks.PackFixtures.text
 import app.ezpztac.missionpacks.PackFixtures.webBug
 import app.ezpztac.testing.Fixtures
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.api.assertThrows
 
 /**
  * Every case of `contracts/fixtures/packs/describe.json`, which the web wrote: the sentence a client sends with each change for the
@@ -137,9 +139,45 @@ class PackDescribeFixtureTest {
                     (case["pointCount"] as? JsonPrimitive)?.int,
                 ),
             )
+            "measuresCreateSummary" -> assertEquals(
+                case.getValue("summary").jsonPrimitive.content,
+                PackSentences.measuresCreateSummary(actor, case.getValue("itemName").jsonPrimitive.content),
+            )
             "updateFromOriginalSummary" -> assertEquals(
                 case.getValue("summary").jsonPrimitive.content,
                 PackSentences.updateFromOriginalSummary(actor, case.getValue("itemName").jsonPrimitive.content),
+            )
+            "emptySetOp" -> assertValue(
+                case.getValue("op"),
+                PackSentences.emptySetOp(case.getValue("uuid").jsonPrimitive.content, case.getValue("itemName").jsonPrimitive.content, actor),
+                name(case),
+            )
+            "routesIntoSummary" -> assertEquals(
+                case.getValue("summary").jsonPrimitive.content,
+                PackSentences.routesIntoSummary(actor, text(case["recordName"]), case.getValue("setName").jsonPrimitive.content),
+            )
+            "linesIntoSummary" -> assertEquals(
+                case.getValue("summary").jsonPrimitive.content,
+                PackSentences.linesIntoSummary(actor, text(case["recordName"]), case.getValue("setName").jsonPrimitive.content),
+            )
+            "routesIntoSetOps" -> {
+                var taken = 0
+                val into = case.getValue("into").jsonObject
+                val ops = PackRoutes.routesIntoSetOps(
+                    data = case["data"],
+                    recordName = text(case["recordName"]),
+                    into = PackRoutes.RouteSetChoice(into.getValue("uuid").jsonPrimitive.content, into.getValue("name").jsonPrimitive.content, 0),
+                    items = case.getValue("items").jsonArray.map { it.jsonObject },
+                    actor = actor,
+                ) { prefix -> "$prefix-new-${++taken}" }
+                assertValue(case.getValue("ops"), JsonArray(ops), name(case))
+            }
+            "packRouteSetsOf" -> assertEquals(
+                case.getValue("sets").jsonArray.map {
+                    val set = it.jsonObject
+                    PackRoutes.RouteSetChoice(set.getValue("uuid").jsonPrimitive.content, set.getValue("name").jsonPrimitive.content, set.getValue("routeCount").jsonPrimitive.int)
+                },
+                PackRoutes.routeSetsOf(case.getValue("items").jsonArray.map { it.jsonObject }),
             )
             else -> throw AssertionError("a helper this port does not know: $helper")
         }
@@ -149,10 +187,25 @@ class PackDescribeFixtureTest {
     fun `every helper the web has is here, and every case of each is replayed`() {
         val helpers = cases("summaries").map { it.getValue("helper").jsonPrimitive.content }.toSet()
         assertEquals(
-            setOf("renameSummary", "deleteItemOp", "copyFromLibrary", "actorName", "newItemOp", "newPointSetOp", "createSummary", "updateFromOriginalSummary"),
+            setOf(
+                "renameSummary", "deleteItemOp", "copyFromLibrary", "actorName", "newItemOp", "newPointSetOp", "createSummary", "updateFromOriginalSummary",
+                "measuresCreateSummary", "emptySetOp", "routesIntoSummary", "linesIntoSummary", "routesIntoSetOps", "packRouteSetsOf",
+            ),
             helpers,
         )
         assertEquals(2, summaries("newPointSetOp").count { it.getValue("made").jsonObject["refused"] is JsonPrimitive && text(it.getValue("made").jsonObject["refused"]) != null })
         sentences.keys.forEach { assertTrue(cases(it).size > 20, it) }
+    }
+
+    // describe.json has no document: the server makes a document's item (docs/DOCUMENTS.md §7), and a client only names it, so an
+    // upload asked again is the same item, and copies one from the Library. Each answer is the web's packSentences.js in Node.
+    @Test
+    fun `a document's item is named doc- and called a document, and has no default name or sentence of its own`() {
+        assertEquals("doc-u-1", PackSentences.packItemId("document", "u-1"))
+        assertEquals("Sam B. added \"DOCUMENT\" (a copy from their library).", PackSentences.copySummary("Sam B.", "document", ""))
+        assertEquals("Sam B. added \"ANNEX C\" (a copy from their library).", PackSentences.copySummary("Sam B.", "document", "ANNEX C"))
+        // The web throws for a blank name too: no client makes a document with item.create.
+        assertThrows<IllegalArgumentException> { PackSentences.newItemName("document", " ", 0) }
+        assertEquals("ANNEX C", PackSentences.newItemName("document", " ANNEX C ", 0))
     }
 }

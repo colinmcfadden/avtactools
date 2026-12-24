@@ -138,7 +138,7 @@ const SurveyPhotos = ({ assets = [], onUpload, onUpdate, onRemove, defaultTakenO
                 </label>
                 <CommitField label="Caption" value={asset.caption} onCommit={(caption) => update(asset.id, { caption })} />
                 <CommitField
-                  label="Looking (° true)"
+                  label="Heading (° true)"
                   value={headingText(asset.heading_deg)}
                   inputMode="numeric"
                   width={120}

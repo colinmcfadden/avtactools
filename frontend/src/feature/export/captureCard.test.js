@@ -1,6 +1,8 @@
 import L from "leaflet";
 import * as htmlToImage from "html-to-image";
 import { CARD_MAP, PIXEL_RATIO, captureCard } from "./captureCard";
+import { MAP_STYLES } from "../mapStyles/mapStyles";
+import { CARD_MAP_WORDS, USGS_IMAGERY_TILES } from "./printBase";
 
 vi.mock("html-to-image", () => ({ toCanvas: vi.fn() }));
 
@@ -120,5 +122,59 @@ describe("drawing the LZ card's picture", () => {
     expect(htmlToImage.toCanvas).not.toHaveBeenCalled();
     expect(element.getAttribute("style")).toBe(style);
     expect(map.getZoom()).toBe(18);
+  });
+
+  it("never prints Mapbox's satellite: NAIP's imagery is laid under the card for the capture and taken off after", async () => {
+    makeSizedMap();
+    const satellite = MAP_STYLES.find((s) => s.id === "satellite");
+    L.tileLayer(satellite.url, { ...satellite.options }).addTo(map);
+    URL.createObjectURL = vi.fn(() => "blob:naip");
+    URL.revokeObjectURL = vi.fn();
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      headers: new Headers({ "content-type": "image/jpeg" }),
+      blob: async () => new Blob(["jpeg"]),
+    }));
+    const urls = () => {
+      const found = [];
+      map.eachLayer((layer) => layer instanceof L.TileLayer && found.push(layer._url));
+      return found;
+    };
+    let atDrawing = null;
+    htmlToImage.toCanvas.mockImplementation(async (node, options) => {
+      const mapbox = node.querySelector(".leaflet-layer");
+      atDrawing = {
+        tiles: urls(),
+        naip: node.querySelector("img.leaflet-image-layer")?.getAttribute("src"),
+        mapboxKept: options.filter(mapbox),
+      };
+      return { width: options.width * options.pixelRatio, height: options.height * options.pixelRatio };
+    });
+    const bases = [];
+
+    await captureCard(map, BOX, {
+      settleMs: 0,
+      onBase: (words) => bases.push(words),
+      printBase: { tilesMs: 0, overlayMs: 0, naipMs: 50, fetchImpl },
+    });
+
+    expect(atDrawing).toEqual({ tiles: [satellite.url, USGS_IMAGERY_TILES], naip: "blob:naip", mapboxKept: false });
+    expect(bases).toEqual([CARD_MAP_WORDS.naip]);
+    expect(urls()).toEqual([satellite.url]);
+    expect(element.querySelector("img.leaflet-image-layer")).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:naip");
+  });
+
+  it("draws the screen's own map, and says nothing of it, where the base is USGS's", async () => {
+    makeSizedMap();
+    const usgs = MAP_STYLES.find((s) => s.id === "usgs-topo");
+    L.tileLayer(usgs.url, { ...usgs.options }).addTo(map);
+    htmlToImage.toCanvas.mockImplementation(async (_node, options) => ({
+      width: options.width * options.pixelRatio,
+      height: options.height * options.pixelRatio,
+    }));
+    const bases = [];
+    await captureCard(map, BOX, { settleMs: 0, onBase: (words) => bases.push(words) });
+    expect(bases).toEqual([null]);
   });
 });

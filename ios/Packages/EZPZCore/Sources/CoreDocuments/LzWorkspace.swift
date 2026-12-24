@@ -23,6 +23,8 @@ public struct LzSummaryTiles: Equatable, Sendable {
     public var elevation: String?
     public var slope: SlopeTile
     public var profile: SlopeProfile.Profile?
+    /// The route's leg whose course the slope is judged on, in place of the landing doghouse's heading.
+    public var landingLeg: String?
 }
 
 /// One open LZ/PZ in the panel's list.
@@ -319,7 +321,9 @@ public final class LzWorkspace {
 
     /// The summary tiles of the open LZ/PZ, once analysed.
     public var summary: LzSummaryTiles? {
-        guard let d = session.active, d.status == .analyzed else { return nil }
+        guard let saved = session.active, saved.status == .analyzed else { return nil }
+        let legs = legs(of: saved)
+        let d = legs.flown(saved)
         let polygon = DiagramGeometry.boundary(d)
         guard !polygon.isEmpty else { return nil }
         let craft = aircraft.active
@@ -348,8 +352,18 @@ public final class LzWorkspace {
         let elevation = d.analysis.gridElevation.stringValue.flatMap { $0.isBlank ? nil : $0 }
         return LzSummaryTiles(
             aircraft: craft.designation, capacity: fit.capacity, areaSqFt: fit.areaSqFt, elevation: elevation, slope: tile,
-            profile: SlopeProfile.slopeProfileFor(ground, heading))
+            profile: SlopeProfile.slopeProfileFor(ground, heading), landingLeg: legs.landing?.words)
     }
+
+    /// The routes shown, whose legs into and out of an LZ/PZ stand in for its doghouses (`LzLegs`): the open set's, given by the app.
+    @ObservationIgnored public var shownRoutes: () -> [SketchRoute] = { [] }
+
+    public func legs(of diagram: Diagram) -> LzLegs {
+        LzLegs.of(diagram.target.map { LatLon(lat: $0.lat, lon: $0.lon) }, shownRoutes())
+    }
+
+    /// The LZ/PZ as the routes fly it: what the map, the card and the slope read. Never what is edited or saved.
+    public func flown(_ diagram: Diagram) -> Diagram { legs(of: diagram).flown(diagram) }
 
     // MARK: The map
 

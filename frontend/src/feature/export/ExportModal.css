@@ -406,3 +406,11 @@
     outline: 2px solid var(--ff-accent, #5aa7d4);
     outline-offset: 2px;
 }
+
+/* Which map the card is drawn on, where it is not the screen's (a Mapbox map is never printed). */
+.export-card-map {
+    margin: 0 0 12px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #bbb;
+}

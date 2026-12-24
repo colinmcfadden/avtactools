@@ -21,7 +21,7 @@ public struct LzCardSheet: View {
 
         @MainActor public init?(_ workspace: LzWorkspace) {
             guard let d = workspace.session.active, d.status == .analyzed, let t = d.target else { return nil }
-            form = LzCardForm(d, named: workspace.activeSaved)
+            form = LzCardForm(workspace.flown(d), named: workspace.activeSaved)
             scale = CaptureArea.scale(around: LatLon(lat: t.lat, lon: t.lon), holding: DiagramGeometry.boundary(d))
             tooClose = !workspace.editor.alerts.isEmpty
             notams = if case .listed(let groups)? = workspace.weather.state(of: d.id).snapshot?.notams { groups } else { [] }

@@ -4,7 +4,21 @@
  * contracts/fixtures/surveys/donovan.json.
  */
 
+// The value ``landing`` holds where the editor marked the LZ unauthorized for landing (backend/survey/compile.py's UNAUTHORIZED).
+export const UNAUTHORIZED = "unauthorized";
+
 export const FIELD_SECTIONS = [
+  {
+    id: "landing",
+    title: "Landing",
+    fields: [
+      {
+        key: "landing", label: "Unauthorized for landing", toggle: UNAUTHORIZED,
+        hint: "The page still prints, under a red WARNING · UNAUTHORIZED FOR LANDING across its top.",
+      },
+      { key: "landingReason", label: "Why", placeholder: "e.g. Landowner withdrew permission, NOV 2026", onlyWith: "landing" },
+    ],
+  },
   {
     id: "location",
     title: "Location",
@@ -69,5 +83,8 @@ export const FIELD_LABELS = Object.fromEntries(FIELD_SECTIONS.flatMap((section) 
 
 /** Every field, blank where the survey has nothing. */
 export const fullField = (field) => Object.fromEntries(FIELD_KEYS.map((key) => [key, typeof field?.[key] === "string" ? field[key] : ""]));
+
+/** Whether the survey's values mark the LZ unauthorized for landing. */
+export const isUnauthorized = (field) => String(field?.landing ?? "").trim().toLowerCase() === UNAUTHORIZED;
 
 export const STATUS_WORDS = { draft: "Draft", in_review: "In review", published: "Published" };

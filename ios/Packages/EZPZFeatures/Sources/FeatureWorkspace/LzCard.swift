@@ -212,7 +212,8 @@ struct SummaryTiles: View {
         case .measured(let call, let source, _):
             Tile(
                 title: "Slope", value: call.label,
-                caption: ([String(format: "%.1f°", call.maxDeg)] + call.lines + [source]).joined(separator: "\n"),
+                caption: ([String(format: "%.1f°", call.maxDeg)] + call.lines + [tiles.landingLeg, source].compactMap(\.self)).joined(
+                    separator: "\n"),
                 tint: call.level == .danger ? palette.error : call.level == .warning ? palette.warning : palette.success)
         }
     }

@@ -65,7 +65,7 @@ export const measuredHeading = (snapshot) => {
  * and `onUndecide` let the editor type it or let it go, `deciding` while they cannot.
  */
 const Measurements = ({
-  snapshot, stale = [], onMeasure, busy, canMeasure, whyNot, plan = null, heightDirty = false, approach = null, onDecide, onUndecide,
+  snapshot, stale = [], onMeasure, busy, canMeasure, whyNot, plan = null, approach = null, onDecide, onUndecide,
   deciding = false,
 }) => {
   const heading = measuredHeading(snapshot);
@@ -136,7 +136,6 @@ const Measurements = ({
           <Obstacles
             obstacles={snapshot.obstacles}
             plan={plan}
-            heightDirty={heightDirty}
             approach={approach}
             onDecide={onDecide}
             onUndecide={onUndecide}

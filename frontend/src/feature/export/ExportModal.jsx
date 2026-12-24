@@ -10,7 +10,8 @@ const ExportModal = ({
   mapData,
   flightData,
   proximityAlerts,
-  activeNotams
+  activeNotams,
+  cardMap = null,
 }) => {
   const nodeRef = useRef(null);
   const dropdownRef = useRef(null);
@@ -264,6 +265,11 @@ const ExportModal = ({
         </div>
 
         <div className="modal-body">
+          {cardMap && (
+            <p className="export-card-map">
+              Map on the card: {cardMap}. Mapbox&rsquo;s maps are not printed: its terms allow no printed copy.
+            </p>
+          )}
           {/* SECTION 1: IDENTIFIERS (Grid with different column sizes) */}
           <div className="form-grid header-grid">
             <div className="input-group">

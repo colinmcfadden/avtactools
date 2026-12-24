@@ -194,6 +194,11 @@ class PackPanelViewModelTest {
             return opens
         }
         override suspend fun closeItem(item: String) { log += "close $item" }
+        var leaves = false
+        override suspend fun closeHere(item: String): Boolean {
+            log += "close here $item"
+            return leaves
+        }
         override suspend fun renameItem(item: String, name: String): String? { log += "rename $item $name"; return refuse }
         override suspend fun removeItem(item: String): String? { log += "remove $item"; return refuse }
         var keepAnswer: List<PackNotice>? = null
@@ -618,6 +623,26 @@ class PackPanelViewModelTest {
         r.model.remove("lz-1")
         advanceUntilIdle()
         assertEquals("That change was not saved to the pack: the pack is still opening.", r.notices.last())
+    }
+
+    @Test
+    fun `an empty route set is marked so, and Close here asks the workspace to close it and take an empty set out`() = runTest(dispatcher) {
+        val r = Rig(this)
+        val empty = PackItemView("rt-2", "route", "SERIAL 2", buildJsonObject { put("version", 1); put("routes", buildJsonArray {}) }, info(12, 2, "Sam Bell"))
+        val lines = PackItemView(
+            "rt-3", "route", "LINES",
+            buildJsonObject { put("version", 1); put("phaseLines", buildJsonArray { add(JsonObject(emptyMap())) }); put("routes", buildJsonArray {}) }, info(12, 2, "Sam Bell"),
+        )
+        r.open(items = listOf(lz, routes, empty, lines))
+        r.panel.openHere.value = setOf("rt-2")
+        advanceUntilIdle()
+        val rows = r.model.state.value.groups.flatMap { it.items }.associateBy { it.uuid }
+        assertEquals(mapOf("lz-1" to false, "rt-1" to false, "rt-2" to true, "rt-3" to false), rows.mapValues { it.value.empty })
+        r.panel.leaves = true
+        r.model.closeHere("rt-2")
+        advanceUntilIdle()
+        assertEquals(listOf("close here rt-2"), r.panel.log.filter { it.startsWith("close") })
+        assertTrue(r.notices.isEmpty())
     }
 
     @Test

@@ -213,13 +213,17 @@ public struct AppConfig: ServerBody, Equatable {
     public struct Services: ServerBody, Equatable {
         public var lidarBuilds: Bool
         public var packs: Bool
-        public init(lidarBuilds: Bool = false, packs: Bool = false) {
+        /// Whether the server turns a Word, Excel or PowerPoint file into a PDF; false from a server older than documents.
+        public var documentConversion: Bool
+        public init(lidarBuilds: Bool = false, packs: Bool = false, documentConversion: Bool = false) {
             self.lidarBuilds = lidarBuilds
             self.packs = packs
+            self.documentConversion = documentConversion
         }
         public init(fields f: inout Fields) throws(BodyError) {
             lidarBuilds = try f.bool("lidarBuilds")
             packs = try f.bool("packs")
+            documentConversion = try f.bool("documentConversion", default: false)
         }
     }
 

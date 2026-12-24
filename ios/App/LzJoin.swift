@@ -293,7 +293,8 @@ extension OverlayWorkspace {
 extension LzWorkspace {
     /// An LZ/PZ as its card draws it, whichever is open: its slope while it is measured, nothing held.
     func cardContent(of diagram: Diagram) -> LzMapContent {
-        let scene = LzScene.of(diagram, slope: slopeImage(of: diagram), profiles: aircraft.profiles, active: aircraft.active)
+        let scene = LzScene.of(
+            flown(diagram), slope: slopeImage(of: diagram), profiles: aircraft.profiles, active: aircraft.active)
         return LzMapContent(scene: scene, slopeShown: slopeShown, slopeOpacity: slopeOpacity)
     }
 
@@ -312,7 +313,7 @@ extension LzWorkspace {
         let draft = boundary.draft.flatMap { $0.diagramId == open?.id ? $0.points : nil } ?? []
         let line = backstop.draft.flatMap { $0.diagramId == open?.id ? $0.points : nil } ?? []
         let scene = LzScene.of(
-            open, slope: slope, profiles: aircraft.profiles, active: aircraft.active, selected: editor.selected, draft: draft,
+            open.map(flown), slope: slope, profiles: aircraft.profiles, active: aircraft.active, selected: editor.selected, draft: draft,
             heldCorner: heldCorner, backstopDraft: line)
         return LzMapContent(scene: scene, slopeShown: slopeShown, slopeOpacity: slopeOpacity)
     }

@@ -32,6 +32,133 @@ public object PackRoutes {
         return JsonObject(fields)
     }
 
+    // -- A route set with nothing in it --------------------------------------------------------------------------------------
+
+    /**
+     * What *Close here* is called on a pack's route set with nothing in it, which takes it out of the pack for everyone (the web's `CLOSING_EMPTY`, the owner's
+     * call of 2026-12-06: an empty set is nobody's work).
+     */
+    public const val CLOSING_EMPTY: String = "Close and remove from pack"
+
+    /** Whether a route set's [data] holds nothing: no route, FLOT or phase line, each counted as JavaScript counts a list (`holdsNothing`). */
+    public fun holdsNothing(data: JsonElement?): Boolean {
+        val doc = data as? JsonObject
+        return lengthOf(doc?.get("routes")) == 0 && lengthOf(doc?.get("flots")) == 0 && lengthOf(doc?.get("phaseLines")) == 0
+    }
+
+    // -- A Library route set added into a set the pack has ---------------------------------------------------------------------
+
+    /** The name a pack's control measures are made under (the web's `MEASURES_NAME`). */
+    public const val MEASURES_NAME: String = "CONTROL MEASURES"
+
+    /** A route set of a pack a Library set can join: its uuid, its name and how many routes it holds. */
+    public data class RouteSetChoice(val uuid: String, val name: String, val routeCount: Int)
+
+    // The elements of a list that are objects with an id (null included, as `id !== undefined`).
+    private fun objectsWithIds(list: JsonElement?): List<JsonObject> =
+        (list as? JsonArray).orEmpty().filterIsInstance<JsonObject>().filter { it.containsKey("id") }
+
+    private fun lengthOf(list: JsonElement?): Int = (list as? JsonArray)?.size ?: 0
+
+    // Whether a pack's item is its control measures (`isMeasuresItem`): a route item with no routes, holding lines or named for them.
+    private fun isMeasuresItem(item: JsonObject): Boolean {
+        if ((item["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content != "route") return false
+        val data = item["data"] as? JsonObject
+        val named = (item["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content == MEASURES_NAME
+        return lengthOf(data?.get("routes")) == 0 && (named || lengthOf(data?.get("flots")) + lengthOf(data?.get("phaseLines")) > 0)
+    }
+
+    /**
+     * The route sets of a pack a Library set can be added into (`packRouteSetsOf`), [items] as the pack has them (`{uuid, kind, name,
+     * data}`): every route set but its control measures, in order, each with its routes that are objects with an id.
+     */
+    public fun routeSetsOf(items: List<JsonObject>): List<RouteSetChoice> = items
+        .filter { (it["kind"] as? JsonPrimitive)?.content == "route" && !isMeasuresItem(it) }
+        .map { item ->
+            RouteSetChoice(
+                uuid = (item.getValue("uuid") as JsonPrimitive).content,
+                name = (item["name"] as? JsonPrimitive)?.content.orEmpty(),
+                routeCount = objectsWithIds((item["data"] as? JsonObject)?.get("routes")).size,
+            )
+        }
+
+    /**
+     * The operations that add a Library route set ([data], its saved document) into the pack's route set [into] in place of a set of its own
+     * (`routesIntoSetOps`, the owner's request of 2026-12-06), held to describe.json. Its routes go after the set's own, in order, each under
+     * `newId("sketch")` and without each person's own fields; its FLOTs and phase lines go to the pack's control measures, which are made for
+     * them (`newId("rt")`) where it has none, each keeping its id unless that list holds it (`newId("flot")`, `newId("pl")`).
+     */
+    public fun routesIntoSetOps(
+        data: JsonElement?,
+        recordName: String?,
+        into: RouteSetChoice,
+        items: List<JsonObject>,
+        actor: String?,
+        newId: (String) -> String,
+    ): List<JsonObject> {
+        val doc = data as? JsonObject
+        val routes = objectsWithIds(doc?.get("routes"))
+        val flots = objectsWithIds(doc?.get("flots"))
+        val phaseLines = objectsWithIds(doc?.get("phaseLines"))
+        val target = items.firstOrNull { (it["uuid"] as? JsonPrimitive)?.content == into.uuid }
+        val ops = mutableListOf<JsonObject>()
+        val said = PackSentences.routesIntoSummary(actor, recordName, into.name)
+        var after: JsonElement = objectsWithIds((target?.get("data") as? JsonObject)?.get("routes")).lastOrNull()?.get("id") ?: JsonNull
+        routes.forEach { route ->
+            val id = JsonPrimitive(newId("sketch"))
+            ops += insertOp(into.uuid, "routes", after, JsonObject(withoutOwn(route).toMutableMap().apply { put("id", id) }), said)
+            after = id
+        }
+        if (flots.isEmpty() && phaseLines.isEmpty()) return ops
+        val measures = items.firstOrNull(::isMeasuresItem)
+        if (measures == null) {
+            val made = linkedMapOf<String, JsonElement>("version" to JsonPrimitive(1))
+            if (flots.isNotEmpty()) made["flots"] = JsonArray(flots)
+            if (phaseLines.isNotEmpty()) made["phaseLines"] = JsonArray(phaseLines)
+            made["routes"] = JsonArray(emptyList())
+            ops += JsonObject(
+                linkedMapOf(
+                    "type" to JsonPrimitive("item.create"),
+                    "item" to JsonPrimitive(newId("rt")),
+                    "kind" to JsonPrimitive("route"),
+                    "name" to JsonPrimitive(MEASURES_NAME),
+                    "data" to JsonObject(made),
+                    "summary" to JsonPrimitive(PackSentences.measuresCreateSummary(actor, MEASURES_NAME)),
+                ),
+            )
+            return ops
+        }
+        val measuresUuid = (measures.getValue("uuid") as JsonPrimitive).content
+        val lineSaid = PackSentences.linesIntoSummary(actor, recordName, (measures["name"] as? JsonPrimitive)?.content.orEmpty())
+        listOf(Triple("flots", flots, "flot"), Triple("phaseLines", phaseLines, "pl")).forEach { (key, lines, prefix) ->
+            val held = objectsWithIds((measures["data"] as? JsonObject)?.get(key))
+            val taken = held.mapTo(mutableSetOf()) { lineKey(it.getValue("id")) }
+            var last: JsonElement = held.lastOrNull()?.get("id") ?: JsonNull
+            lines.forEach { line ->
+                val own = line.getValue("id")
+                val id = if (lineKey(own) in taken) JsonPrimitive(newId(prefix)) else own
+                taken += lineKey(id)
+                ops += insertOp(measuresUuid, key, last, JsonObject(LinkedHashMap(line).apply { put("id", id) }), lineSaid)
+                last = id
+            }
+        }
+        return ops
+    }
+
+    // An id as `Set.has` tells ids apart: text and numbers by Js.idKey, anything else (null) by its JSON.
+    private fun lineKey(id: JsonElement): String = runCatching { Js.idKey(id) }.getOrElse { "other:$id" }
+
+    private fun insertOp(item: String, key: String, after: JsonElement, value: JsonObject, summary: String): JsonObject = JsonObject(
+        linkedMapOf(
+            "type" to JsonPrimitive("insert"),
+            "item" to JsonPrimitive(item),
+            "path" to JsonArray(listOf(JsonPrimitive(key))),
+            "after" to after,
+            "value" to value,
+            "summary" to JsonPrimitive(summary),
+        ),
+    )
+
     /** A set of routes, as an editor keeps them, as its pack item has them (`routeSetData`): `{version: 1, routes}` without their own fields. */
     public fun routeSetData(routes: JsonElement?): JsonObject =
         JsonObject(linkedMapOf("version" to JsonPrimitive(1), "routes" to JsonArray((routes as? JsonArray).orEmpty().map(::withoutOwn))))

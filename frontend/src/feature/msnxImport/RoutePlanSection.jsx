@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   computeRoutePlan,
   defaultRoutePlan,
@@ -55,6 +55,9 @@ const Field = ({ label, width, htmlFor, children }) => (
  * With `addPoint` a point can be added, after any point or at the end, by grid, lat/long, place or local point
  * (`near`, `searchPlaces`, `localPoints`, `onSearchStart` are the search's); with `removePoint`, taken off.
  * `addsOnNearestLeg`: the route places a new point itself (an imported mission), so it is added only from the foot.
+ *
+ * `settlePointAltitude(routeId, pointId)` is asked once an altitude has been set at a point: its field left with a new
+ * value, or its reference chosen. Never as it is typed, when "1" on the way to "1500" would be below any ground.
  */
 const RoutePlanSection = ({
   route,
@@ -65,6 +68,7 @@ const RoutePlanSection = ({
   setPointClock,
   updatePointName,
   refreshRouteElevations,
+  settlePointAltitude = null,
   applyForecastWinds,
   addPoint = null,
   removePoint = null,
@@ -91,6 +95,10 @@ const RoutePlanSection = ({
   const [addFailed, setAddFailed] = useState("");
   // Why a point the person tried to delete has to stay: `{ pointId, text }`.
   const [stays, setStays] = useState(null);
+  // The altitude a point's field showed when it took the focus, and the point whose altitude was just set, to be
+  // checked against the ground once the change has reached the route.
+  const altitudeAtFocus = useRef(null);
+  const [settleAt, setSettleAt] = useState(null);
   const id = useId();
   const datalistId = `${id}-points`;
 
@@ -165,6 +173,21 @@ const RoutePlanSection = ({
   };
 
   const effAlt = (pointId) => plan.perPoint?.[pointId]?.altitude || plan.altitude;
+
+  // Asked after the render that put the change into the route, so the check reads the altitude as it now is.
+  useEffect(() => {
+    if (!settleAt) return;
+    setSettleAt(null);
+    if (!readOnly) settlePointAltitude?.(route.id, settleAt);
+  }, [settleAt, readOnly, settlePointAltitude, route.id]);
+
+  const altitudeLeft = (pointId) => {
+    const before = altitudeAtFocus.current;
+    altitudeAtFocus.current = null;
+    const now = effAlt(pointId);
+    if (before?.pointId === pointId && before.value === now.value && before.ref === now.ref) return;
+    setSettleAt(pointId);
+  };
   const effSpd = (pointId) => plan.perPoint?.[pointId]?.airspeed || plan.airspeed;
   const effWind = (pointId) => plan.perPoint?.[pointId]?.wind || plan.wind;
 
@@ -347,6 +370,10 @@ const RoutePlanSection = ({
                       className="plan__input"
                       type="number"
                       value={altOver.value}
+                      onFocus={() => {
+                        altitudeAtFocus.current = { pointId: rp.id, value: altOver.value, ref: altOver.ref };
+                      }}
+                      onBlur={() => altitudeLeft(rp.id)}
                       onChange={(e) =>
                         updatePointPlanOverride(route.id, rp.id, {
                           altitude: { ref: altOver.ref, value: num(e.target.value) },
@@ -359,11 +386,12 @@ const RoutePlanSection = ({
                       className="plan__input plan__select"
                       aria-label={`Altitude reference at ${pointName}`}
                       value={altOver.ref}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         updatePointPlanOverride(route.id, rp.id, {
                           altitude: { value: altOver.value, ref: e.target.value },
-                        })
-                      }
+                        });
+                        setSettleAt(rp.id);
+                      }}
                     >
                       <option value="agl">AGL</option>
                       <option value="msl">MSL</option>

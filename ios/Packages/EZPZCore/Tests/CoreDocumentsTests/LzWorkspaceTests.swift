@@ -45,6 +45,31 @@ func workspace() async throws -> LzWorkspace {
         #expect(w.activeSaved)
     }
 
+    @Test func aRoutesLegInStandsInForTheLandingDoghouseAndNothingIsWritten() async throws {
+        let w = try await workspace()
+        _ = try #require(await w.newAt(LatLon(lat: 34.6, lon: -84.2)))
+        w.analyze()
+        await settle { w.analysis.status == .idle && w.summary?.slope != .measuring }
+        let saved = try #require(w.session.active)
+        #expect(saved.graphics.doghouses.count == 2 && w.summary?.landingLeg == nil)
+        func point(_ id: String, _ lat: Double, _ lon: Double) -> RoutePoint {
+            RoutePoint(id: id, lat: lat, lon: lon, kind: "amps", ptType: "turn", name: ".\(id)")
+        }
+        var route = SketchRoute(
+            id: "r", name: "ROUTE 2", color: "#ff0000", points: [point("RP", 34.6, -84.3), point("TGT", 34.6, -84.2)])
+        w.shownRoutes = { [route] in [route] }
+        #expect(w.summary?.landingLeg == "From ROUTE 2, RP to TGT")
+        let flown = w.flown(saved)
+        #expect(flown.graphics.doghouses.count == 1)
+        #expect(Doghouses.landingHeading(flown.flightData) == 90)
+        #expect(LzCardForm(flown, named: false).landDir == "090°")
+        #expect(w.session.active == saved)
+        // Hidden, the route gives the doghouse back.
+        route.visible = false
+        w.shownRoutes = { [route] in [route] }
+        #expect(w.summary?.landingLeg == nil && w.flown(saved) == saved)
+    }
+
     @Test func signingInAgainBringsTheLibraryAndTheOpenOneBack() async throws {
         let w = try await workspace()
         await w.restore()

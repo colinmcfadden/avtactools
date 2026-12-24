@@ -313,7 +313,7 @@ public actor ApiClient {
 
     public func execute(_ call: Call) async throws -> ApiResponse {
         if call.priority == .background { await priority.whenIdle() }
-        let ticket = PriorityPaths.isHeavy(call.path) ? await priority.begin() : nil
+        let ticket = PriorityPaths.isHeavy(call.path, method: call.method) ? await priority.begin() : nil
         do {
             let raw = call.auth ? try await executeSigned(call) : try await send(call, accessToken: nil)
             if let ticket { await priority.end(ticket) }
@@ -364,7 +364,8 @@ public actor ApiClient {
     private func send(_ call: Call, accessToken: String?) async throws -> HTTPResponse {
         var request = HTTPRequest(
             method: call.method, url: url(call), headers: [], body: nil,
-            timeout: call.timeout ?? (PriorityPaths.isHeavy(call.path) ? Self.heavyTimeoutSeconds : Self.defaultTimeoutSeconds))
+            timeout: call.timeout
+                ?? (PriorityPaths.isHeavy(call.path, method: call.method) ? Self.heavyTimeoutSeconds : Self.defaultTimeoutSeconds))
         request.headers.append((ClientInfo.header, clientInfo.value))
         request.headers.append(("Accept", "application/json"))
         if let form = call.form {

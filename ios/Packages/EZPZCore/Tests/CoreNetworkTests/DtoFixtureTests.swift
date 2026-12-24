@@ -65,6 +65,7 @@ struct DtoFixtureTests {
         "sync: nothing new": one(ChangeFeed.self),
         "sync: changes, with a brief": one(ChangeFeed.self),
         "sync: changes, with a set of threats": one(ChangeFeed.self),
+        "sync: changes, with a document": one(ChangeFeed.self),
         "analyze-field": one(FieldAnalysis.self),
         "terrain-analysis": one(TerrainAnalysis.self),
         "terrain-analysis: no landing heading": one(TerrainAnalysis.self),

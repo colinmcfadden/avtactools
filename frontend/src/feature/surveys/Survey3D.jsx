@@ -23,10 +23,10 @@ export const surveyWords = (survey) =>
     ? `${survey.name}${survey.year && !String(survey.name).includes(String(survey.year)) ? ` (${survey.year})` : ""}`
     : null;
 
-/** A capture as the editor lists it: "Looking 090° true · 27 OCT 2026 · LiDAR GA_Statewide_B3_2018" (north is 360, as on the page). */
+/** A capture as the editor lists it: "Heading 090° true · 27 OCT 2026 · LiDAR GA_Statewide_B3_2018" (north is 360, as on the page). */
 export const captionWords = (capture) => {
   const parts = [];
-  if (Number.isFinite(capture.heading_deg)) parts.push(`Looking ${String(Math.round(capture.heading_deg) % 360 || 360).padStart(3, "0")}° true`);
+  if (Number.isFinite(capture.heading_deg)) parts.push(`Heading ${String(Math.round(capture.heading_deg) % 360 || 360).padStart(3, "0")}° true`);
   if (capture.taken_on) parts.push(capture.taken_on);
   const survey = surveyWords(capture.pose?.survey);
   if (survey) parts.push(`LiDAR ${survey}`);
@@ -98,7 +98,7 @@ export const CaptureDialog = ({ target, approach, survey, onKeep, onClose }) => 
   return (
     <Dialog
       title="3D view for the page"
-      subtitle={view ? `Opens looking down the best approach, ${String(view.headingDeg).padStart(3, "0")}°` : "The survey has no best approach: it opens as the 3D view does"}
+      subtitle={view ? `Opens on the best approach's heading, ${String(view.headingDeg).padStart(3, "0")}°` : "The survey has no best approach: it opens as the 3D view does"}
       icon="box"
       width="xwide"
       onClose={onClose}

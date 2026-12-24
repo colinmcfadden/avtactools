@@ -172,3 +172,17 @@
 .points-list__group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .points-list__row { display: flex; align-items: center; gap: 6px; padding: 3px 0 3px 8px; }
 .points-list__name { font-size: 12.5px; color: #e3e7ec; overflow-wrap: anywhere; }
+
+/* A PDF that can be read as a document or drawn as a map layer: which, above its name. */
+.imports__read-as {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.imports__read-as-label {
+  color: var(--ff-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}

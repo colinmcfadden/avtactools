@@ -19,6 +19,7 @@ import {
   withPointOverride,
 } from "./sketchOps";
 import { INITIAL_SKETCH_STATE, routeSketchReducer, setKeyOf, SKETCHES } from "./routeSketchReducer";
+import { belowGround, needsGround, pointName, raiseBelowGround, raisedWords, uncheckedWords } from "./terrainClearance";
 import { currentFieldVisit } from "../undo/fieldVisit";
 import { nextStepSeq } from "../undo/history";
 
@@ -63,16 +64,21 @@ export const isOpenedSetId = (setId) => String(setId ?? "").startsWith(`${OPENED
  * is there from the moment it is made until it is closed, routes or no routes, so that it can be made
  * first and filled after (sketched into, or routes moved to it).
  */
-export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
+/** The reducer's key of the set `setId` (null: this session's own sketches; undefined: not said). */
+const keyOfSet = (setId) => (setId === undefined ? undefined : setId ?? SKETCHES);
+
+export const useRouteSketch = ({ aircraftProfile = null, notify = null } = {}) => {
   const [isSketching, setIsSketching] = useState(false);
   const [draftPoints, setDraftPoints] = useState([]);
   const [madeSets, setMadeSets] = useState([]);
   const [{ routes: sketchedRoutes, history: sketchHistory }, dispatch] = useReducer(routeSketchReducer, INITIAL_SKETCH_STATE);
-  // One thing a person did to one route: `op` is route -> route, and a typed field's keystrokes share `key`.
-  const editRoute = useCallback((routeId, label, op, key = null) => {
+  // One thing a person did to one route: `op` is route -> route, and a typed field's keystrokes share `key`. `setId` is the
+  // set the route is in (null: this session's own), where two sets hold a route of one id; left out, the first of that id.
+  const editRoute = useCallback((routeId, label, op, key = null, setId = undefined) => {
     dispatch({
       type: "edit",
       routeId,
+      setKey: keyOfSet(setId),
       update: (routes) => routes.map((route) => (route.id === routeId ? op(route) : route)),
       step: { seq: nextStepSeq(), label, key },
     });
@@ -174,8 +180,8 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
   // `chartElevationFt` is set when a drag snaps onto a local point (its charted
   // elevation) and cleared (undefined) on any normal drag, so the point reverts
   // to the DEM elevation when moved off a known point.
-  const updateSketchPointPosition = useCallback((routeId, pointId, lat, lon, chartElevationFt) => {
-    editRoute(routeId, "Move point", (route) => movePoint(route, pointId, lat, lon, chartElevationFt));
+  const updateSketchPointPosition = useCallback((routeId, pointId, lat, lon, chartElevationFt, setId = undefined) => {
+    editRoute(routeId, "Move point", (route) => movePoint(route, pointId, lat, lon, chartElevationFt), null, setId);
   }, [editRoute]);
 
   /** A point on the line. With a `designation` it is a named point; without, one that only bends the line. */
@@ -301,31 +307,69 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
     return { winds };
   };
 
-  /** Fetches ground elevations for a route's points (AGL altitudes, TAS). */
+  /**
+   * Raises the MSL altitudes of `ids` (null: every named point) of `route` that are below the ground there
+   * (terrainClearance.js), as one step to undo of its own, and says so. `route` is the route as it is now, which
+   * the caller may know before this render does (ground just fetched). Returns what was raised.
+   */
+  const raiseBelowGroundIn = (routeId, ids = null, route = routesRef.current.find((r) => r.id === routeId)) => {
+    const raised = route ? belowGround(route, ids) : [];
+    if (raised.length === 0) return raised;
+    const which = raised.map((p) => p.id);
+    // Worked out again from the route as the step finds it, so a point changed meanwhile is raised only if it still needs to be.
+    editRoute(routeId, raised.length === 1 ? "Raise altitude above the ground" : "Raise altitudes above the ground", (r) => raiseBelowGround(r, which).route);
+    notify?.({ tone: "warn", message: raisedWords(raised), duration: 12000 });
+    return raised;
+  };
+
+  /**
+   * Fetches ground elevations for a route's points (AGL altitudes, TAS), then raises any MSL altitude the ground
+   * shows to be below it.
+   */
   const refreshRouteElevations = async (routeId) => {
-    const route = sketchedRoutes.find((r) => r.id === routeId);
+    const route = routesRef.current.find((r) => r.id === routeId);
     if (!route) return;
     const elevations = await fetchPointElevationsFt(route);
     dispatch({ type: "quiet", routeId, change: (r) => ({ ...r, elevations: { ...r.elevations, ...elevations } }) });
+    const now = routesRef.current.find((r) => r.id === routeId);
+    if (now && Object.keys(elevations).length > 0) raiseBelowGroundIn(routeId, null, { ...now, elevations: { ...now.elevations, ...elevations } });
     return elevations;
   };
 
-  const removeSketchRoute = (routeId) => {
+  /**
+   * After an altitude was set at a point (its field left, its reference chosen): an MSL altitude below the ground
+   * there is raised to 100 ft above it. With the ground there not known yet, the route's ground is fetched first,
+   * and every point it shows to be below the ground is raised.
+   */
+  const settlePointAltitude = async (routeId, pointId) => {
+    const route = routesRef.current.find((r) => r.id === routeId);
+    if (!route) return;
+    if (!needsGround(route, [pointId])) {
+      raiseBelowGroundIn(routeId, [pointId], route);
+      return;
+    }
+    const fetched = await refreshRouteElevations(routeId);
+    if (fetched?.[pointId] == null) notify?.({ tone: "warn", message: uncheckedWords(pointName(route, pointId)) });
+  };
+
+  /** Deletes a route from its set (`setId`, where two sets hold a route of one id). */
+  const removeSketchRoute = (routeId, setId = undefined) => {
     dispatch({
       type: "edit",
       routeId,
+      setKey: keyOfSet(setId),
       update: (routes) => routes.filter((route) => route.id !== routeId),
       step: { seq: nextStepSeq(), label: "Delete route" },
     });
   };
 
-  const toggleSketchVisibility = (routeId) => {
-    dispatch({ type: "visible", routeId });
+  const toggleSketchVisibility = (routeId, setId = undefined) => {
+    dispatch({ type: "visible", routeId, setKey: keyOfSet(setId) });
   };
 
   /** One of the route colours (routeSetOps.js); anything else changes nothing. */
-  const setSketchRouteColor = (routeId, color) => {
-    editRoute(routeId, "Change route colour", (route) => withRouteColor(route, color));
+  const setSketchRouteColor = (routeId, color, setId = undefined) => {
+    editRoute(routeId, "Change route colour", (route) => withRouteColor(route, color), null, setId);
   };
 
   /**
@@ -364,6 +408,8 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
       routeId,
       fromKey: fromSetId === undefined ? undefined : fromSetId ?? SKETCHES,
       toKey: toSetId ?? SKETCHES,
+      // Taken only where the set it goes to holds a route of its id already. Made here: a reducer runs twice under StrictMode.
+      newId: generateId("sketch"),
       step: { seq: nextStepSeq(), label: "Move route" },
     });
   };
@@ -415,6 +461,7 @@ export const useRouteSketch = ({ aircraftProfile = null } = {}) => {
     setSketchPointClock,
     updateSketchPointName,
     refreshRouteElevations,
+    settlePointAltitude,
     applyForecastWinds,
   };
 };

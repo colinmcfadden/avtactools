@@ -52,7 +52,8 @@ def _figures(model, asset_bytes, prefix=""):
     another's in the book."""
     files = {}
     shown = {"plan": None, "view3d": None, "photos": []}
-    plan = figures.plan(model.get("plan")) if model.get("plan") else None
+    height = figures.PLAN_H_ALERTED if model.get("alert") else figures.PLAN_H     # the alert takes its room from the pictures
+    plan = figures.plan(model.get("plan"), height_px=height) if model.get("plan") else None
     if plan:
         files[f"{prefix}plan.jpg"] = plan["jpeg"]
         shown["plan"] = {"file": f"{prefix}plan.jpg", "svg": Markup(plan["svg"])}
@@ -84,7 +85,8 @@ def sheet(model, asset_bytes, prefix=""):
     clearance = model.get("clearance") if isinstance(model.get("clearance"), dict) else {}
     graphs = None
     if profiles:
-        along = figures.profile(profiles["along"], "side", treetops=clearance.get("alongTreetopsFt"))
+        along = figures.profile(profiles["along"], "side", treetops=clearance.get("alongTreetopsFt"),
+                                flight=clearance.get("alongFlightFt"))
         across = figures.profile(profiles["across"], "rear", width=380)
         graphs = {"along": Markup(along) if along else None, "across": Markup(across) if across else None}
     survey_profile = figures.survey_profile(model.get("surveyProfile"))

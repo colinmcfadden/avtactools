@@ -204,21 +204,25 @@ class SceneTests(ObstacleCase):
         for k in (25, 26):                                                       # the tree line, 258-262 m
             self.assertAlmostEqual(approach["bins"][k]["tallestFt"], 30.0 * FEET, delta=0.5)
         self.assertAlmostEqual(approach["bins"][0]["groundFt"], 300.0 * FEET, delta=0.2)
-        # The steps hold what a descent is planned over: the approach is flown along the ground 100 ft above the tallest thing in the
-        # lane, the tree line's 30 m, and at the LiDAR's angle the path meets it 60.5 m over the flat ground. The bird is no tree.
-        # The lane keeps no descent of its own: the page plans it.
-        self.assertEqual(obstacles.path_height(approach["bins"])[0], approach["bins"][25]["tallestFt"])
-        descent = descent_over(approach, clear["angleDeg"])
-        tangent = math.tan(math.radians(clear["angleDeg"]))
-        self.assertAlmostEqual(descent["fromTargetM"], (approach["bins"][25]["tallestFt"] * 0.3048 + 30.48) / tangent, delta=1.0)
+        # Planned 25 ft over the tree line: from the touchdown point, over the nearest tree's top with 7.62 m to spare.
+        over = approach["cleared"]
+        self.assertAlmostEqual(over["angleDeg"], math.degrees(math.atan2(30.0 + 25.0 * 0.3048, 258.0)), delta=0.1)
+        # The steps hold what a descent is planned over: the approach is flown 50 ft over the treetops, the tree line's 30 m, and over
+        # the ground past it, smoothed; at the planned angle the path meets that line past the tree line. The bird is no tree. The lane
+        # keeps no descent of its own: the page plans it.
+        planned = flightpath.plan(approach)
+        self.assertEqual((planned["angleDeg"], planned["raised"], planned["heightFt"]), (over["angleDeg"], False, 50.0))
+        self.assertEqual(planned["minimumDeg"], clear["angleDeg"])
+        self.assertEqual(planned["tallestFt"], approach["bins"][25]["tallestFt"])
+        descent = planned["descent"]
+        tangent = math.tan(math.radians(over["angleDeg"]))
+        self.assertGreater(descent["fromTargetM"], 262.0)
+        self.assertLess(descent["fromTargetM"], (30.0 + 15.24) / tangent)
+        start = approach["start"]["groundFt"]
+        self.assertAlmostEqual(descent["heightFt"], start + descent["fromTargetM"] * tangent * FEET, delta=0.5)
         self.assertNotIn("descent", approach)
         self.assertNotIn("tall", approach)
         self.assertIsNone(approach["missing"])
-        # Planned at 30°, which clears the tree line by far, it descends 100 ft above the tree line's 30 m over the open ground short
-        # of it: the trees past it set how high the approach is flown, not where.
-        planned = flightpath.plan(approach)
-        self.assertEqual((planned["angleDeg"], planned["steep"], planned["heightFt"]), (30.0, False, 100.0))
-        self.assertAlmostEqual(planned["descent"]["fromTargetM"], (30.0 + 30.48) / math.tan(math.radians(30.0)), delta=1.5)
 
     def test_the_exit_is_not_measured(self):
         # The owner's call (2026-10-27): the exit is neither measured nor shown, so nothing measured names the tower standing where its
@@ -478,11 +482,10 @@ def flat(east, north):
     return np.full(np.shape(east), 300.0)
 
 
-def descent_over(lane, angle, height_ft=obstacles.AHO_FT):
-    """Where survey/obstacles.py puts a descent at ``angle`` over the 10 m steps a lane keeps, the approach flown ``height_ft`` above
-    the tallest in the lane along its ground: what the page plans (flightpath)."""
-    _tallest, above = obstacles.path_height(lane["bins"], height_ft)
-    return obstacles.descent_point(angle, lane["start"]["groundFt"], [b["groundFt"] for b in lane["bins"]], above)
+def descent_over(lane, angle, over_ft=flightpath.OVER_TREES_FT):
+    """Where the page plans a descent at ``angle`` over the 10 m steps a lane keeps (survey/flightpath.py): the approach flown
+    ``over_ft`` over the treetops, smoothed, and the descent where the path meets it."""
+    return flightpath.plan(lane, over_ft, typed=angle)["descent"]
 
 
 def approach(points, ring=RING):
@@ -514,6 +517,17 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(shed["clearance"]["obstacle"]["kind"], "building")
         tree = approach(points_over(flat, extra=[stand(30.0, 6.0, cls=5)]))
         self.assertAlmostEqual(tree["clearance"]["angleDeg"], math.degrees(math.atan2(6.0, 30.0)), delta=0.2)
+
+    def test_the_approach_is_planned_25_ft_over_what_stands_and_clear_of_the_ground(self):
+        tree = approach(points_over(flat, extra=[stand(30.0, 6.0, cls=5)]))
+        over = tree["cleared"]
+        self.assertEqual(over["byFt"], 25.0)
+        self.assertAlmostEqual(over["angleDeg"], math.degrees(math.atan2(6.0 + 25.0 * 0.3048, 30.0)), delta=0.3)
+        self.assertEqual(over["obstacle"]["kind"], "vegetation")
+        # The ground where it rises keeps no margin: a path 25 ft over a hillside it already clears would only be steeper.
+        ridge = approach(points_over(lambda e, n: 300.0 + 20.0 * np.exp(-((e + 360.0) / 40.0) ** 2), noise=0.05))
+        self.assertAlmostEqual(ridge["cleared"]["angleDeg"], ridge["clearance"]["angleDeg"], delta=0.05)
+        self.assertEqual(ridge["cleared"]["obstacle"]["kind"], "terrain")
 
     def test_what_stands_in_the_way_in_the_lz_is_in_the_way(self):
         found = approach(points_over(flat, extra=[stand(30.0, 10.0)]))          # 30 m out, inside the LZ's 60 m
@@ -549,23 +563,25 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(clear["obstacle"]["kind"], "wire")
         self.assertAlmostEqual(clear["angleDeg"], math.degrees(math.atan2(20.0, 360.0)), delta=0.1)
 
-    def test_the_steps_put_a_descent_100_ft_above_the_tallest_in_the_lane(self):
-        # A 20 m stand 100 m out sets the angle (11.3°); past it, from 150 m, a forest 25 m tall. Flown along the ground 100 ft above
-        # the tallest, the forest's 25 m, the approach descends where the path meets that: 25 m + 30.48 m at tan 11.3°, 277 m out, not
-        # the 152 m where it would be 100 ft over the ground.
+    def test_the_steps_put_a_descent_50_ft_over_the_trees(self):
+        # A 20 m stand 100 m out sets the angle (11.3°); past it, from 150 m, a forest 25 m tall. Flown 50 ft over the treetops (the
+        # owner, 2026-12-01), the approach descends where the path meets that: 25 m + 15.24 m at tan 11.3°, 201 m out, at the tree line
+        # rather than out over the forest.
         forest = (*np.meshgrid(np.arange(-1000.0, -150.0, 2.0), np.arange(-6.0, 6.5, 2.0)), 25.0, 5)
         found = approach(points_over(flat, extra=[stand(100.0, 20.0, across=(-6.0, 2.0)), forest]))
         clear = found["clearance"]
         self.assertAlmostEqual(clear["angleDeg"], math.degrees(math.atan2(20.0, 100.0)), delta=0.2)
         descent = descent_over(found, clear["angleDeg"])
         slope = math.tan(math.radians(clear["angleDeg"]))
-        self.assertAlmostEqual(descent["fromTargetM"], (25.0 + 30.48) / slope, delta=1.0)
+        self.assertAlmostEqual(descent["fromTargetM"], (25.0 + 15.24) / slope, delta=1.0)
         self.assertAlmostEqual(descent["groundFt"], 300.0 * FEET, delta=0.2)
-        # From the survey's own 140 ft above them, further out; and the same stand with no forest past it: flown 100 ft above the
-        # stand's 20 m all the way out, over the open ground past it too, not down to 100 ft over that ground and back up.
-        self.assertAlmostEqual(descent_over(found, clear["angleDeg"], 140.0)["fromTargetM"], (25.0 + 42.672) / slope, delta=1.0)
+        self.assertAlmostEqual(descent["heightFt"] - descent["groundFt"], (25.0 + 15.24) * FEET, delta=0.5)
+        # The same stand with no forest past it: 50 ft over the stand, the line easing back down over the open ground past it, so the
+        # descent comes a little nearer in than 50 ft over the stand would put it, and never nearer than the stand.
         open_ground = approach(points_over(flat, extra=[stand(100.0, 20.0, across=(-6.0, 2.0))]))
-        self.assertAlmostEqual(descent_over(open_ground, clear["angleDeg"])["fromTargetM"], (20.0 + 30.48) / slope, delta=1.0)
+        nearer = descent_over(open_ground, clear["angleDeg"])["fromTargetM"]
+        self.assertGreater(nearer, 100.0)
+        self.assertLessEqual(nearer, (20.0 + 15.24) / slope + 0.5)
 
     def test_how_much_of_the_lane_the_survey_covers_is_kept(self):
         found = approach(points_over(flat, lane_to=-360.0))
@@ -599,22 +615,13 @@ class LaneTests(unittest.TestCase):
 
 
 class DescentTests(unittest.TestCase):
-    """How high the approach is flown until its descent, and where that descent begins (the owner, 2026-10-27): along the ground, the
-    survey's height (100 ft unless it gives its own) above the tallest thing standing in the lane, never up and down over each tree; the
-    descent begins where the path from the touchdown point meets it."""
+    """Where the descent begins: the outermost place the path from the touchdown point meets the line flown (survey/flightpath.py
+    flies it about 50 ft over the treetops)."""
 
     @staticmethod
     def ground(slope=0.0, start=1000.0):
         """The track's ground in each 10 m step: rising by ``slope``."""
         return [start + slope * (k + 0.5) * 10.0 * FEET for k in range(100)]
-
-    def test_the_height_is_the_survey_s_above_the_tallest_in_the_lane(self):
-        bins = [{"tallestFt": None}] * 10 + [{"tallestFt": 40.0}, {"tallestFt": 98.4}, {"tallestFt": 65.6}, None, "step",
-                                             {"tallestFt": True}, {"tallestFt": float("nan")}, {}]
-        self.assertEqual(obstacles.path_height(bins), (98.4, 198.4))
-        self.assertEqual(obstacles.path_height(bins, 140.0), (98.4, 238.4))
-        self.assertEqual(obstacles.path_height([{"tallestFt": None}] * 100), (None, 100.0))     # nothing stands: 100 ft over the ground
-        self.assertEqual(obstacles.path_height([], 75.0), (None, 75.0))
 
     def test_over_open_ground_it_is_the_height_over_the_tangent(self):
         found = obstacles.descent_point(14.4, 1000.0, self.ground(), 100.0)

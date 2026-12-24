@@ -117,6 +117,32 @@ class PackPanelScreenTest {
     }
 
     @Test
+    fun `an empty route set open here is closed and removed from the pack by an editor, and only closed by someone who can only look`() {
+        val log = mutableListOf<String>()
+        val empty = items.copy(
+            groups = listOf(ItemGroupUi("route", "Routes", listOf(item("rt-2", "route", "SERIAL 2", "0 routes · Sam B. · 13:38", open = true).copy(empty = true)))),
+        )
+        show(empty, actions = PackPanelActions(closeHere = { log += "close $it" }))
+        compose.onNodeWithContentDescription("More actions for SERIAL 2").performClick()
+        compose.onNodeWithText("Nothing is in it, so it leaves the pack for everyone").assertIsDisplayed()
+        compose.onNodeWithText("Close and remove from pack").performClick()
+        assertEquals(listOf("close rt-2"), log)
+    }
+
+    @Test
+    fun `an empty route set in a pack this person can only view is closed here, and stays`() {
+        val empty = items.copy(
+            canEdit = false,
+            groups = listOf(ItemGroupUi("route", "Routes", listOf(item("rt-2", "route", "SERIAL 2", "0 routes · Sam B. · 13:38", open = true).copy(empty = true)))),
+        )
+        show(empty)
+        compose.onNodeWithContentDescription("More actions for SERIAL 2").performClick()
+        compose.onNodeWithText("Close and remove from pack").assertDoesNotExist()
+        compose.onNodeWithText("Close here").assertIsDisplayed()
+        compose.onNodeWithText("It stays in the pack").assertIsDisplayed()
+    }
+
+    @Test
     fun `a row's open menu stays with its item when the list changes under it`() {
         var state by mutableStateOf(items)
         val log = mutableListOf<String>()
