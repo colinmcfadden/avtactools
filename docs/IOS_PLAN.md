@@ -1,6 +1,6 @@
 # Plan: EZ/PZ for iPhone and iPad (Swift)
 
-Status: **proposed; I0 built** (2026-11-21). Written after reading `AGENTS.md` and every plan in `docs/`. It turns the iOS half of
+Status: **proposed; I0 built** (2026-11-21), **I1 built** (2026-11-22), **I3 built before I2** (2026-11-22), **I2 built** (2026-11-23), **I4 built** (2026-11-25), **I5 built** (2026-12-01), **I6 built** (2026-12-24), **I7 built** (2026-12-24; its device run with ForeFlight, §3.9, is the owner's, and the brief's PDF comes with I9). Written after reading `AGENTS.md` and every plan in `docs/`. It turns the iOS half of
 `docs/NATIVE_APPS_PLAN.md` into a build plan. It reflects what Android has built since that plan was written (AGENTS.md §17, `docs/HANDOFF.md`)
 and gives the ForeFlight hand-off a section of its own (§3). Nothing in this file is decided until the owner says so: §15 lists the decisions.
 
@@ -9,7 +9,7 @@ graphics that shrink as the map zooms out, a doghouse on each route leg, undo ac
 imported from `.fpl`, `.gpx`, `.kmz` and `.kml`, local points made by hand, threats saved in named sets and shared in packs, the place search,
 the FAA's own VFR charts, the USGS topo map and the web's mission overlay for ForeFlight. The owner asked (2026-11-21) that **the backstops,
 FLOT and phase lines are on iOS as they are on the web** (§1.4). Since (2026-11-26): a route's leg into or out of an LZ/PZ stands in for its landing or
-takeoff doghouse, on the web and Android, and Android draws the leg doghouses (§1.4; the owner: "This will be a change across all platforms").
+takeoff doghouse, on the web, Android and iOS, and Android draws the leg doghouses (§1.4; the owner: "This will be a change across all platforms").
 
 When this plan changes, update this file in the same PR, as for `AGENTS.md`.
 
@@ -117,11 +117,12 @@ Android shows none of them yet. iOS does not follow Android here; it follows the
 
 Rules:
 
-- **The web first, a fixture for each** (as for every pure module). `planning/backstops.json` exists. Before I4 the web records
-  `planning/graphicScale.json` (`referenceZoom`, `graphicScale`); before I5 `planning/controlMeasures.json` (`scallopRuns`, `flotLabelSpot`,
-  `phaseLineEnds`, `labelShift`, `cleanPhaseLineName`, `nextPhaseLineName`, `isMeasuresSet`, `setsWithLines`, `lineLengthKm`). The leg
-  doghouses' placement and words, and the legs that stand in for an LZ/PZ's doghouses, are recorded (`routes/doghouses.json`, 2026-11-26).
-  Their history sentences are already in `packs/describe.json`. Android can draw the rest from the same fixtures later.
+- **The web first, a fixture for each** (as for every pure module). `planning/backstops.json`, `planning/graphicScale.json` (`referenceZoom`,
+  `graphicScale`) and `planning/controlMeasures.json` (`scallopRuns`, `flotLabelSpot`, `phaseLineEnds`, `labelShift`, `cleanPhaseLineName`,
+  `nextPhaseLineName`, `isMeasuresSet`, `setsWithLines`, `lineLengthKm`, the lines read from a set's data) exist, the last two recorded by the
+  web in I1, and `CorePlanning` is held to all three. The leg doghouses' placement and words, and the legs that stand in for an
+  LZ/PZ's doghouses, are `routes/doghouses.json`, and `CorePlanning`'s `RouteDoghouses` and `LzLegs` are held to it. Their history sentences
+  are already in `packs/describe.json`. Android can draw the rest from the same fixtures later.
 - **In a mission pack** each line is sent on its own (`flots` and `phaseLines` are lists with ids); a line's `points` are a list without ids,
   which the diff sends whole, so two people moving one line's vertices stand as one person's line.
 - **Not under undo** for the FLOT and phase lines, and not on the brief, the sandtable or in 3D, as on the web. A backstop is a graphic, and is.
@@ -137,9 +138,9 @@ learned building it.
 
 **The data**
 
-- **`CoreSync` takes `RecordKind.document` from I2**, the step that first writes it: pulled and kept like any record, and shown from ID. So
-  no iOS build moves its cursor past a document, and none needs the cursor forgotten once, as Android's database version 6 does.
-  `EZPZ_API_MAJORS` lists 3 from that build: a build with no packs reads no pack item, and from I8 `PackOps` knows the kind (`packs/ops-document.json`).
+- **`CoreSync` takes `RecordKind.document` in ID**: pulled and kept like any record. I2 was built before documents were planned, so the app
+  passes over the feed's `document` entries with its cursor (`SyncEngine.apply`), as it does any kind it does not know: the step that adds
+  the kind forgets the cursor once, as Android's database version 6 does. `EZPZ_API_MAJORS` lists 3 from that build: a build with no packs reads no pack item, and from I8 `PackOps` knows the kind (`packs/ops-document.json`).
 - **Changed online, never queued** (its §6): `create`, `edit` and `delete` refuse the kind. An upload, a rename, a new version and a delete
   call `/api/documents` or the pack's routes, hold the server's answer as the next pull would bring it (`take`, an older answer changing
   nothing; `forget` for a delete) and ask for a sync. With no connection each is refused in words, and nothing waits.
@@ -334,6 +335,9 @@ Rules:
   (a threat's information, a route point's type).
 - **Built on the device, from the editors' documents as the person sees them**: unsaved edits included, as the brief compiles them. Nothing is
   sent to the server but the threats' KMZ request and, when the mission overlay is chosen, its pieces (both transient, as on the web).
+- **An analysed LZ/PZ's card goes with it** *(built, I7)* as a PDF on its target's waypoint (`navdata/<WAYPOINT>LZ card.PDF`), drawn on the
+  device when the pack is made; one that cannot be drawn is left out and named. **The brief's PDF waits for I9**, since iOS has no brief yet:
+  its way in is `ForeFlightWorkspace.attachments(_:)`, which gives the writer each document with the waypoint it stands on.
 - **Bounded.** The pack stays well under ForeFlight's 200 MB. A threat mask is simplified as `mask_rings.py` does. An MGRS grid at 1 km is drawn
   only over an extent of up to 100 × 100 km (else 10 km only), and at 100 m only within 2 km of an LZ.
 
@@ -351,6 +355,7 @@ Rules:
 
 ### 3.5 Later, not in the first ForeFlight steps
 
+- **The mission overlay's MBTiles inside the pack** (as one of its `layers/`): the overlay is a file of its own for now, made from its own sheet.
 - **The slope map as raster MBTiles** over each analysed LZ (`layers/<LZ> slope.mbtiles`), so ForeFlight shows the slope colours. The raster is
   ours, so it has no licence question. It needs tiles cut from the slope image on the device, and an MBTiles writer, which is SQLite via GRDB.
 - **Imagery** in a pack only from public-domain sources (NAIP, as the offline packs plan). **Mapbox tiles are never exported**: their terms
@@ -373,7 +378,12 @@ Rules:
   ForeFlight iPad beside it).
 - **On iPad, drag a route or the mission onto ForeFlight** beside EZ/PZ in Split View or Stage Manager. The drag carries the file as an
   `NSItemProvider`, so ForeFlight takes it if it takes drops (*to confirm*). A drop it does not take changes nothing.
-- **App Intents**: *Send mission to ForeFlight* and *Open route in ForeFlight* in Shortcuts and Spotlight, for the open workspace.
+  **Built** (I7): the route row, the toolbar's airplane button (the whole pack), and a row at the top of the sheet, because beside ForeFlight
+  the window is a phone's width and has no toolbar. The pack is made only once something takes the drop, with the choices as last left.
+- **App Intents** *(built, I7)*: *Send mission to ForeFlight* and *Open route in ForeFlight* in Shortcuts and Spotlight, for the open workspace.
+  The first opens the sheet and sends nothing by itself; the second asks which open route, and opens it by ForeFlight's link (its GPX in the
+  share sheet without ForeFlight). Both need the device unlocked and an account with `exports`. A route's name is read only when the person is
+  asked to pick one: no plan's name is given to Spotlight or Siri ahead of time.
 - **iOS cannot choose the app for the person.** The share sheet lists ForeFlight among the apps, and puts the apps used last first, so after the
   first time ForeFlight is one tap.
 
@@ -383,8 +393,8 @@ The KML, CSV and content-pack writers are **formats**, and the web is the refere
 
 - **What the web has already** (since 2026-11-14 to 16): the route's and the route set's GPX (`foreflight.js`, `routes/handoff*.json`), the
   threats' KMZ and KML by set, and the mission overlay (`feature/missionOverlay/`, the server's `overlay_jobs.py`). iOS ports the first, calls
-  the second and third, and draws the overlay's pieces itself.
-- **On the web**, add `feature/foreflight/` (`kmlExport.js`, `contentPack.js`): pure functions from the documents to the files' text and bytes
+  the second and third, and draws the overlay's pieces itself (built, I7: AGENTS.md §17; its arithmetic held to `overlay/plan.json`).
+- **On the web** (built in I7: `feature/foreflight/`, `kml.js`, `missionKml.js`, `contentPack.js`, `simpleRing.js`; AGENTS.md §4, *Send to ForeFlight*; the threats layer is the server's KML put in as it comes, not rewritten), add `feature/foreflight/` (`kmlExport.js`, `contentPack.js`): pure functions from the documents to the files' text and bytes
   (the LZ/PZs with their backstops, the control measures, the grid, the waypoints, the manifest), with JSZip, which the web already has. The web gains the same *Send to ForeFlight* (a download, to AirDrop from a Mac). It is small, and it
   keeps the three clients agreeing.
 - **Fixtures** in `contracts/fixtures/foreflight/`: KML per kind (routes, LZs with backstops, control measures, threats from fixed mask rings, grid), `user_waypoints.csv`, the
@@ -395,7 +405,7 @@ The KML, CSV and content-pack writers are **formats**, and the web is the refere
   - **I6:** call `POST /api/threats-kmz` (transient and explicit, as today) and lay its polygons into our KML.
   - **Later:** port the tracing, so the device makes the polygons from `/api/threat-mask`'s raster, and later from an offline viewshed (the native
     plan's P3).
-- **A fixture for the server's KMZ**: `threats/kmz.json`, which does not exist yet, written by backend pytest.
+- **A fixture for the server's KMZ**: `threats/kmz.json`, written by backend pytest (`test_threat_kmz_fixture.py`, I6), the real route's answer to each body of `threats/send.json`.
 - **Android follows the same fixtures** whenever it gets KML for ATAK (HANDOFF lists KML and ATAK as waiting on the owner).
 
 ### 3.8 The spec first
@@ -407,20 +417,55 @@ calls it. That is an additive change; the API version's minor moves.
 Found in passing, not to fix here: `POST /api/threats-kmz` checks no `threats` feature and returns `str(e)` on an error
 (`threat_routes.py`, `threats_kmz`, still so at `011100b4`).
 
-### 3.9 To try on a device first (ForeFlight cannot run in the simulator)
+### 3.9 The owner's device run (ForeFlight cannot run in the simulator)
 
-1. Do the URL's lat/long tokens (`34.123456/-84.123456`) and `MGRS@…` work inside `q=`? How long can the URL be?
-2. Does a GPX or an FPL handed over by the share sheet land in the FPL Editor? Does a GPX with several `<rte>` bring every route?
-   Does the mission overlay's MBTiles open over the chart where it belongs (the web's EPSG:3857 GeoTIFF once opened on the whole world)?
-   How do a FLOT's scallops and a phase line's casing read in ForeFlight's KML?
-3. Is a content pack sent again under the same name and a higher `version` replaced or kept twice? And a KML?
-4. Can several KML layers be shown at once? Are polygons labelled?
-5. Does a PDF attached to a waypoint show on it? Does a PDF from the share sheet go to Documents?
-6. Does ForeFlight take a drag and drop from another app?
-7. Which ForeFlight plan do the crews have? Content packs need Performance or above on Military Flight Bag.
-8. Does ForeFlight TAK take CoT shapes?
+About half an hour, on an iPad with ForeFlight installed. Write down what happens at each step, a screenshot where something looks wrong.
 
-The answers settle §3.2's defaults. Until they are in, *Send* offers every path that is documented, and marks the ones not yet tried.
+**Before you start**
+
+- [ ] Run the `EZPZ` scheme from Xcode on the iPad (your team under *Signing*), and sign in.
+- [ ] Open one analysed LZ/PZ with a backstop, a route of five or more points with a bend in it, a FLOT, a phase line and a threat whose
+  terrain mask shows. Use made-up places, nothing from a real mission.
+- [ ] Note ForeFlight's version and the subscription plan it is on. *Settles: which crews can take content packs (documented for Performance and
+  above on Military Flight Bag); the others get the GPX and the MBTiles.*
+
+**Routes and places**
+
+1. [ ] Routes panel → the route's menu → **Open in ForeFlight**. Are all its points there, in order, where EZ/PZ has them? Try your longest
+   route too. *Settles: whether lat/long works in ForeFlight's link and how long a link may be, so whether the link stays a route's first choice.*
+2. [ ] The LZ/PZ's card → **ForeFlight**. Does it land on the target? Then type `MGRS@` and the LZ's grid with no spaces into ForeFlight's own
+   search. *Settles: whether links can carry the grid instead of lat/long.*
+3. [ ] The route's menu → **Share as GPX** → ForeFlight; then **Share as Garmin flight plan**; then the set's menu → **Send to ForeFlight: a GPX
+   for each route**. Where does each land? *Settles: which file is offered first, and whether a set's files come in together.*
+
+**The content pack**
+
+4. [ ] Airplane button → tick everything, the MGRS grid too → **Send** → ForeFlight. Does it import? *Settles: the pack's folder layout.*
+5. [ ] On ForeFlight's map turn on every layer of the pack at once. Look at: labels, the FLOT's scallops, the phase line's white edge, the
+   backstop's dashes and arrow, the threat's mask, the grid. Does the map stay quick? *Settles: whether layers show together, whether polygons
+   need label points, and whether any line needs redrawing for ForeFlight.*
+6. [ ] Tap the LZ/PZ's waypoint (its name starts `EZ`). Is its **LZ card** there and does it open? *Settles: PDFs on waypoints, which the
+   brief's PDF will use in I9; and whether waypoint names of up to 10 characters are taken whole.*
+7. [ ] Move the LZ/PZ a little and **Send** again under the same pack name. One pack or two? One `EZ…` waypoint or two, and where? *Settles:
+   whether a new version replaces the old, or the sheet must tell crews to delete the old one first.*
+
+**The mission overlay**
+
+8. [ ] Account menu → **Mission overlay…** → base *None*, *MBTiles* → **Make** → ForeFlight. Over a sectional: is the route on the right roads
+   and ridges, sharp when zoomed in, the chart clear through it? *Settles: the default file and its scale.*
+9. [ ] Again with *USGS topo* and *GeoTIFF*. Does ForeFlight open on the mission, not on the whole world? *Settles: whether GeoTIFF is kept
+   for Military Flight Bag.*
+
+**Drag and shortcuts**
+
+10. [ ] Put ForeFlight beside EZ/PZ (Split View). Drag a route's row onto it; then, from *Send to ForeFlight*, the row **Drag this onto
+    ForeFlight**. *Settles: whether ForeFlight takes drops. If it does not, both are still good for Files and Mail, and the sheet's words change.*
+11. [ ] Close EZ/PZ. In Shortcuts, under EZ/PZ, run **Open route in ForeFlight**. Does it pass through EZ/PZ to ForeFlight by itself?
+    *Settles: the link from a cold start.*
+12. [ ] The LZ/PZ's **LZ card** → **PDF** → ForeFlight. Does it go to *Documents*? *Settles: the brief's way to ForeFlight in I9.*
+
+The answers settle §3.2's defaults. Until they are in, EZ/PZ offers every path that is documented. Not part of this run: whether ForeFlight TAK
+takes CoT shapes (EZ/PZ sends none yet; `docs/TAK_INTEGRATION_PLAN.md`).
 
 ### 3.10 Other apps
 
@@ -486,7 +531,8 @@ ios/
 └─ Packages/
    ├─ EZPZCore/            pure Swift, iOS 26 and macOS 26, run by `swift test` on the Mac
    │   CoreJS (built in I0: JSONTree, Js, JsNumber, what every port reads JSON and numbers with)
-   │   CoreModel  CoreGeo  CorePlanning  CoreFormats  CoreBrief  CoreScene3D
+   │   CoreModel  CoreGeo  CorePlanning (built in I1)  DesignTokens (I1: Tokens.swift, held to WCAG on the Mac)
+   │   CoreFormats  CoreBrief  CoreScene3D
    │   CoreSync   CoreMissionPacks  CoreTesting  ForeFlight
    ├─ EZPZData/            CoreNetwork  CoreData (GRDB)  CoreSymbols (JavaScriptCore, SwiftDraw)
    └─ EZPZFeatures/        DesignSystem  FeatureAuth  FeatureMap  FeatureWorkspace  FeaturePacks
@@ -529,6 +575,9 @@ These traps are recorded in AGENTS.md §14 and §17. Each applies to Swift, ofte
 
 - **`\d` matches every script's digits** in Swift Regex and in `NSRegularExpression` (ICU), as it did on Android. Spell `[0-9]`.
 - **Case-insensitive matching folds `ſ` and the Kelvin sign.** Spell both cases, as Kotlin's port does.
+- **Split text on `unicodeScalars`, never `Character`s.** A `Character` is a grapheme cluster, so a `#`, `&` or `=` followed by a combining mark
+  is one `Character` and a split on it misses (`GridShare`'s link fragments, found in I1). CoreGeo's patterns are small hand-written matchers over
+  ASCII classes (`ScalarPattern`) rather than `Regex`, so no class can widen.
 
 **Numbers**
 
@@ -538,6 +587,13 @@ These traps are recorded in AGENTS.md §14 and §17. Each applies to Swift, ofte
 - **JavaScript's number text** (`1`, `100000000000000000000`, `1e-7`) is `JsNumber.toText`, held to `formats/number_text.json`.
   Swift's `description` writes `1.0`, `1e+20` and `1e-07`. Its *digits* are JavaScript's (the shortest that read back, the closest of
   them), so `toText` lays Swift's digits out JavaScript's way; 461,755 doubles were checked against Node (I0, `ios/Scripts`).
+- **Java's `Math.min` and `max` let NaN through, and Swift's do not**: `Swift.min(.infinity, .nan)` is infinity. The MGRS grid's boxes rely on the
+  NaN going through, so CoreGeo has `javaMin` and `javaMax` (I1). And **Swift's `Int(_:)` traps** on NaN or a value out of range where Kotlin's
+  `toInt()` gives 0 or saturates, and `+` traps where Kotlin's `Int` wraps: the ports saturate or wrap where Kotlin did (`limitsFor`'s wind
+  reduction, `heading + 90` in the slope profile).
+- **Dates are java.time's, counted by hand.** Foundation's Gregorian calendar turns Julian before 1582 and has no `atZone`, so `LocalDate` and
+  `LocalDateTime` count days on the proleptic Gregorian calendar, and `RouteWinds.instantText` follows java.time across a change of daylight
+  saving (a skipped time moves on by the gap, a repeated one takes the earlier offset). The tests run in New York and Kolkata.
 - **`Number()`**: `"0x22"` is 34, `[34.7]` is 34.7, `true` is 1. Swift's `Double("0x22")` is nil, and `Double("0x1p3")` is 8. Port
   `JsNumber.of`.
 - **Darwin's `sin`, `cos`, `atan2` and `exp` are not fdlibm.** The brief's strip charts and the sandtable fit are compared **bit for bit**, so
@@ -549,6 +605,9 @@ These traps are recorded in AGENTS.md §14 and §17. Each applies to Swift, ofte
 
 - **Key order is JavaScript's**: array-index keys first, ascending, then insertion order. Swift `Dictionary` has no order: `JSONObject`
   keeps its entries in JavaScript's order itself, so walking one is always right (Kotlin's ports ask `Js.orderedKeys` at each walk).
+- **Swift's synthesised `==` compares text canonically.** A struct of ids or typed text the ports compare (the drafts, `SketchOps`' ids, the set of
+  colours in use) has hand-written equality by UTF-16 units, and an ordered map keyed by UTF-16 (`OrderedMap`) stands for a JavaScript object of
+  values keyed by point id.
 - **A String key collapses text JavaScript keeps apart.** A `Dictionary` or `Set` keyed by `String` takes `"é"` and `"e\u{301}"` for one
   key, as `==` does. Keys that stand for JavaScript text (an object's keys, `Js.idKey`) are `UTF16Key`, compared by UTF-16 units.
 - **A number keeps its literal text** (`2.50` stays `2.50`; an integer past `Int64` is not rounded), as `JsonElement.toString()` keeps it.
@@ -669,15 +728,17 @@ Material:
 ### 7.4 Windows and displays
 
 - **One planning window.** The editors hold one open LZ/PZ and one route set per process, as on Android. A second planning window would need
-  sessions per scene, and is not in this plan.
+  sessions per scene, and is not in this plan. **Enforced since I6** (`UIApplicationSupportsMultipleScenes` off): opening a file from Files made a second window over the same
+  editors.
 - **The sandtable on an external display or AirPlay**: a second `UIScene` with role `.windowExternalDisplayNonInteractive` shows the step's map
   full screen. The iPad keeps the steps, the script and the controls. Two map views draw then; only the presenter's moves (the brief's rule).
 - **Later**: the 3D view or a nav log in a window of its own under Stage Manager, read-only.
 
 ### 7.5 Look
 
-- **The palette** is the redesign's (`contracts/tokens/tokens.json`), generated into `DesignSystem/Tokens.swift` by `contracts/scripts/tokens.py`
-  (it writes only Kotlin today).
+- **The palette** is the redesign's (`contracts/tokens/tokens.json`), generated into `Tokens.swift` by `contracts/scripts/tokens.py` (I1),
+  beside Android's `Tokens.kt`. It is in `EZPZCore`'s pure `DesignTokens` target rather than `DesignSystem`, so Android's contrast and night tests
+  run on the Mac with `swift test`; `DesignSystem` turns its numbers into SwiftUI colours.
 - **Dark by default.** The red **night** palette is the same as Android's and never bright: the map dimmed, and the system's own sheets tinted so
   they never flash white.
 - **Dynamic Type throughout.** Every screen is tried at the accessibility sizes, and the layouts that Android had to stack at large text are
@@ -755,13 +816,13 @@ Material:
 | 2 | `POST /api/auth/apple` (verify Apple's identity token against its keys; private-relay addresses go through the `.mil` code) | Guideline 4.8 | I2 |
 | 3 | `/.well-known/apple-app-site-association` on `ezpztac.app` (Vercel `public/`), naming the bundle id and the links (`?auth=`, `?invite=`, `#grid=` reaches the app by its path) | Universal Links | I2 (owner: Team ID, bundle id) |
 | 4 | `MIN_APP_VERSION_IOS` used (exists); `X-EZPZ-Client: ios/0.1.0 (n)` | Version gate, login history | I2 |
-| 5 | `openapi.yaml`: `/api/route-share`, `/api/threats-kmz`, `/api/threats-kmz-link`, `/api/threats-ths`, `/api/generate-excel`, the overlay job's routes, `/api/places/search`, recorded in `responses.json` | Apps call only routes in the spec (§6 of AGENTS.md) | Before I6 |
-| 6 | `contracts/fixtures/foreflight/*` and `threats/kmz.json`, with the web's `feature/foreflight/` | §3.7 | I7 |
-| 7 | `tokens.py` writes `Tokens.swift` | One palette | I1 |
+| 5 | `openapi.yaml`: `/api/route-share`, `/api/threats-kmz`, `/api/threats-kmz-link`, `/api/threats-ths`, `/api/generate-excel`, the overlay job's routes, `/api/places/search`, recorded in `responses.json` | Apps call only routes in the spec (§6 of AGENTS.md) | Before I6: **`/api/threats-kmz` and `/api/generate-excel` done in I6** (2abb11ae, additions on 2.1.0; the minor moves at the landing, since `develop` is majors ahead). Not needed by I6: `/api/threats-kmz-link` (the device makes the QR of a grid, never of threats), `/api/threats-ths` (the `.ths` is written on the device). The others when a step calls them |
+| 6 | `contracts/fixtures/foreflight/*` and `threats/kmz.json`, with the web's `feature/foreflight/` | §3.7 | I7; `threats/kmz.json` done in I6, written by backend pytest from the real route over a made-up terrain, with `threats/send.json` (what the web sends) |
+| 7 | `tokens.py` writes `Tokens.swift` (done in I1; `ios.yaml` runs its check) | One palette | I1 |
 | 8 | APNs: `POST /api/notifications/devices` (`{token, platform}`), the sender, and its settings | §9 | iN2 (owner) |
 | 9 | `contracts/README.md` says which fixtures iOS reads (done in I0, a paragraph; a column when the table has more to say); `.github/workflows/ios.yaml` (`macos-26`, path-filtered: `ios/**`, `contracts/**`; done in I0, not yet run on GitHub) | CI | I0 |
 | 10 | AGENTS.md: an iOS section in §17 (as Android's), the `ios` scope already exists in `.releaserc.json` (no web release) | Agents | Each step, in its PR |
-| 11 | `planning/graphicScale.json` and `planning/controlMeasures.json`, written by the web's Vitest (§1.4); the leg doghouses' (`routes/doghouses.json`) is done | Backstops, FLOT, phase lines, scaling and leg doghouses held as everything else is | Before I4 and I5 |
+| 11 | `planning/graphicScale.json` and `planning/controlMeasures.json` (done in I1), and the leg doghouses' fixture, written by the web's Vitest (§1.4) | Backstops, FLOT, phase lines, scaling and leg doghouses held as everything else is | I1; the leg doghouses in I5 (done) |
 
 ---
 
@@ -774,15 +835,15 @@ until the app plans and exports on its own. Weeks are rough, for one person with
 | Step | Delivers | Held to / checked by | Weeks |
 |---|---|---|---|
 | **I0 Foundations** *(built 2026-11-21)* | `ios/` project (`EZPZ.xcodeproj`, its sources a synchronized `App` folder) and the `EZPZCore` package; `Config/Version.xcconfig` (0.1.0, `EZPZ_API_MAJORS`, which `api_version.py check` now reads); swift-format; `ios.yaml` CI; `CoreTesting` (fixtures found from its own path, JSON compared with a tolerance); `CoreJS`: `JSONTree` (JSON.parse's grammar, JavaScript's key order, literal number text, null apart from absent, immutable objects and lists, a bounded parser with its own stack), `Js` (`orderedKeys`, `strictEquals`, `idKey`, `truthy`, `round`, `text`, `trim`, `cut`, `prop`), `JsNumber` (`toText`, `toFixed`, `of`, `parseInt`, `parseFloat`); bundle id placeholder (`app.ezpztac.unreleased`, `.debug` for debug builds, as Android) | `formats/number_text.json`, `workspace/doghouses.json`'s `jsParse`, every JSON fixture read and written back; 461,755 doubles against Node; the app launched on the iPad simulator | 0.5 |
-| **I1 Pure core, part 1** | `CoreModel` (diagram and its normalizer, `DiagramOps`, doghouses, units and SIDC, aircraft draft, sketch routes, point sets, threats, weather), `CoreGeo` (MGRS both ways, the grid, parsing, the target reading, `GridShare`), `CorePlanning` (capacity, separation, graphics, backstops, graphic scale, route calc, winds and elevations, slope call, profile, leg doghouses and the legs standing in for an LZ/PZ's doghouses), control measures (FLOT, phase lines, `isMeasuresSet`), threat sets, `Tokens.swift` | `mgrs/*`, `coords/*`, `workspace/*`, `planning/*` (`backstops.json`, `graphicScale.json`, `controlMeasures.json`), `threats/sets.json`, `routes/sketch.json`, `routes/winds.json`, `routes/doghouses.json`, `symbols/sidc.json`, `aircraft/limits.json`, `localpoints/match.json` | 1.5 |
-| **I2 Network, sync, auth** | `CoreNetwork` (one transport, refresh with persist-before-use and the 30 s grace, priority gate, typed calls), `CoreSync` and GRDB's `RoomSyncStore` twin, the scenarios on the fake, the real Flask server and GRDB; `FeatureAuth` (email, Google, Apple, verify and reset by Universal Link, the `.mil` gate), the shell's gate rules (minimum version, account scope, ended session) | `network/responses.json` strict decode; `LiveServerTest`; the per-kind scenarios | 1.5 |
-| **I3 Map and frames** | `FeatureMap` (MapLibre iOS, three base maps, readout, search with readings, GPS, the MGRS grid layer, `MapProjection`), the iPhone frame (glass controls, sheet, tab control, frame hidden by a tap) and the iPad frame (sidebar, inspector, toolbar); night palette; the long-press menu | Simulator screenshots in dark, light and night, both forms, large text; `MapProjection` tests | 1.5 |
-| **I4 LZ/PZ** | Workspace (open set, autosave, Save as naming, Library records), analysis (SAM, slope by heading, contours, profile, opacity, LZ box), weather tiles, every graphic with drag, turn, the held bar and the tool rail, **backstops** (sketched, the arrow moved and aimed), the measurement line, graphics drawn smaller as the map zooms out, units with `CoreSymbols` (JavaScriptCore, presets, SwiftDraw), aircraft profiles, boundary drawing with Pencil | `workspace/*`, `planning/*`, `symbols/*` (`script.json` against JavaScriptCore); an LZ made on the iPad opens unchanged on the web, and the reverse | 2 |
-| **I5 Routes and files** | Routes panel and plan (iPhone pages, iPad nav-log table), **the FLOT, phase lines and control measures** (drawn, flipped, named, their own sets), a doghouse on each leg, sets made, moved between and combined, undo across documents, `CoreFormats` (`MsnxReader`, `MsnxWriter`, `MsnxMutator`, `LegsText`, `SqliteReader`, `ThsReader`, `ThsExport`, `FileKinds`, `RouteHandoff`), local points (made by hand too; `.LPS` and GPX out), routes from `.fpl` and `.gpx` and overlays from `.kmz` and `.kml`, Import menu, review, Imports panel, documents from other apps and drag and drop, the Library page; **F1: *Open in ForeFlight* and GPX/FPL by share sheet, a whole set as a GPX for each route (and as one GPX for other apps)** | `msnx/*`, `sqlite/*`, `threats/*`, `routes/handoff.json`, `routes/handoff-set.json`, `planning/controlMeasures.json`; a real AMPS mission round-trips | 2 |
-| **I6 Threats** | Threats panel and form, **threat sets in the Library** (written as they change, masks kept with their threats; the sealed file only without `threats` or `cloud_save`), `.ths` written on the device, terrain mask; **F2: threats as KMZ** (the server's KMZ, by the explicit button); grid sharing with QR; the LZ card (snapshot, `.xlsx` from the server, PDF on the device) | `threats/export.json`, `sqlite/tables.json`'s `threats.ths`, `threats/kmz.json` | 1 |
-| **I7 ForeFlight hub** | On the web first: `feature/foreflight/` and its fixtures. Then iOS: `ForeFlight` module (KML writers per kind, names, CSV, manifest, simple-ring check, content pack), the *Send to ForeFlight* sheet, App Intents, iPad drag out, the export cache rules; **F3–F6** (LZ/PZs with backstops, control measures, grid, local points, LZ card and brief PDFs as waypoint documents), **the mission overlay** (pieces from `MLNMapSnapshotter`, the server's job, MBTiles or GeoTIFF) | `foreflight/*`; **the owner's device run of §3.9** | 1 |
+| **I1 Pure core, part 1** *(built 2026-11-22: 423 tests, in any time zone; `DesignTokens` too; the leg doghouses came with their fixture in I5, the legs standing in for an LZ/PZ's when develop was merged after I7)* | `CoreModel` (diagram and its normalizer, `DiagramOps`, doghouses, units and SIDC, aircraft draft, sketch routes, point sets, threats, weather), `CoreGeo` (MGRS both ways, the grid, parsing, the target reading, `GridShare`), `CorePlanning` (capacity, separation, graphics, backstops, graphic scale, route calc, winds and elevations, slope call, profile, leg doghouses and the legs standing in for an LZ/PZ's doghouses), control measures (FLOT, phase lines, `isMeasuresSet`), threat sets, `Tokens.swift` | `mgrs/*`, `coords/*`, `workspace/*`, `planning/*` (`backstops.json`, `graphicScale.json`, `controlMeasures.json`), `threats/sets.json`, `routes/sketch.json`, `routes/winds.json`, `symbols/sidc.json`, `aircraft/limits.json`, `localpoints/match.json` | 1.5 |
+| **I2 Network, sync, auth** *(built 2026-11-23: `CoreNetwork`, `CoreSync`, `CoreAuth` and `CoreSyncTesting` in `EZPZCore`, `CoreDatabase` in a third package, `EZPZData`, beside GRDB 7.12.0, `FeatureAuth` in `EZPZFeatures`; every recorded response decoded strictly, the client's rules against the real Flask routes, the 79 per-kind scenarios on the fake, the real server and GRDB, the GRDB schema held to Room's; signed in, restored at relaunch, synced and signed out on an iPhone 18 Pro simulator against a local API. Google and Apple sign-in and Universal Links are seams only, waiting on rows 1 to 3 of §10 and the owner's ids)* | `CoreNetwork` (one transport, refresh with persist-before-use and the 30 s grace, priority gate, typed calls), `CoreSync` and GRDB's `RoomSyncStore` twin, the scenarios on the fake, the real Flask server and GRDB; `FeatureAuth` (email, Google, Apple, verify and reset by Universal Link, the `.mil` gate), the shell's gate rules (minimum version, account scope, ended session) | `network/responses.json` strict decode; `LiveServerTest`; the per-kind scenarios | 1.5 |
+| **I3 Map and frames** *(built 2026-11-22, before I2: `CoreMap` with its 70 tests, `DesignSystem` and `FeatureMap` in a second package, `EZPZFeatures`, beside MapLibre; `/api/config` read by a stand-in until I2's client; looked at on iPhone 18 Pro, iPad Air 13-inch and iPad mini (A20 Pro) simulators, the mini by touch in both orientations, in dark, light and night and at accessibility text; the sheet's peek and the frames wait for their panels, I4 on)* | `FeatureMap` (MapLibre iOS, three base maps, readout, search with readings, GPS, the MGRS grid layer, `MapProjection`), the iPhone frame (glass controls, sheet, tab control, frame hidden by a tap) and the iPad frame (sidebar, inspector, toolbar); night palette; the long-press menu | Simulator screenshots in dark, light and night, both forms, large text; `MapProjection` tests | 1.5 |
+| **I4 LZ/PZ** *(built 2026-11-25: `CoreDocuments` and `LzScene` in `EZPZCore`, `CoreSymbols` beside SwiftDraw 0.30.0 in `EZPZData`, `FeatureWorkspace` in `EZPZFeatures`; made, analysed, planned, dragged, turned and named by touch on the iPad mini (A20 Pro) simulator in both orientations against a local API; an LZ/PZ made there read by the web's normalizer unchanged, and the web's fixture document opened there unchanged until edited. The measurement line and backstops (sketched, the arrow moved and aimed) built 2026-11-26 and tried by touch on the iPad mini and the iPhone 18 Pro. The rail's *More*, the weather kept in a file and the UH-60 from Android's `uh60.svg` built the same day. Not built yet: the web's silhouettes of the other airframes; the Library page is I5's; the Pencil is untried, the simulator having none)* | Workspace (open set, autosave, Save as naming, Library records), analysis (SAM, slope by heading, contours, profile, opacity, LZ box), weather tiles, every graphic with drag, turn, the held bar and the tool rail, **backstops** (sketched, the arrow moved and aimed), the measurement line, graphics drawn smaller as the map zooms out, units with `CoreSymbols` (JavaScriptCore, presets, SwiftDraw), aircraft profiles, boundary drawing with Pencil | `workspace/*`, `planning/*`, `symbols/*` (`script.json` against JavaScriptCore); an LZ made on the iPad opens unchanged on the web, and the reverse | 2 |
+| **I5 Routes and files** *(built 2026-11-26; the leg doghouses, sets moved and combined, undo across documents and the iPad's nav-log table on 2026-12-01, the first two held to `routes/doghouses.json` and `routes/combine.json`, which the web recorded for them; `.LPS` out, threats brought in and overlays kept in the Library wait for their routes in `contracts/openapi.yaml`, overlays being this session's only. Tried by touch on the iPad mini (A20 Pro) and the iPhone 18 Pro against a local API: AGENTS.md §17, *I5*)* | Routes panel and plan (iPhone pages, iPad nav-log table), **the FLOT, phase lines and control measures** (drawn, flipped, named, their own sets), a doghouse on each leg, sets made, moved between and combined, undo across documents, `CoreFormats` (`MsnxReader`, `MsnxWriter`, `MsnxMutator`, `LegsText`, `SqliteReader`, `ThsReader`, `ThsExport`, `FileKinds`, `RouteHandoff`), local points (made by hand too; `.LPS` and GPX out), routes from `.fpl` and `.gpx` and overlays from `.kmz` and `.kml`, Import menu, review, Imports panel, documents from other apps and drag and drop, the Library page; **F1: *Open in ForeFlight* and GPX/FPL by share sheet, a whole set as a GPX for each route (and as one GPX for other apps)** | `msnx/*`, `sqlite/*`, `threats/*`, `routes/handoff.json`, `routes/handoff-set.json`, `routes/doghouses.json`, `routes/combine.json`, `planning/controlMeasures.json`; a real AMPS mission round-trips | 2 |
+| **I6 Threats** *(built 2026-12-18 to 24: `ThreatsWorkspace`, `ThreatStore`, `ThreatSetRepository`, `ThreatMasks`, `ThreatVault` and the LZ card's form in `CoreDocuments`, `ThsWriter` (GRDB) and `QrCode` in `EZPZData`, the panel, form, card and grid sheets in `EZPZFeatures`. Tried by touch on the iPad mini (A20 Pro) and the iPhone 18 Pro against a local API, the iPhone with an account without cloud save: AGENTS.md §17, *I6*)* | Threats panel and form, **threat sets in the Library** (written as they change, masks kept with their threats; the sealed file only without `threats` or `cloud_save`), `.ths` written on the device, terrain mask; **F2: threats as KMZ** (the server's KMZ, by the explicit button); grid sharing with QR; the LZ card (snapshot, `.xlsx` from the server, PDF on the device) | `threats/export.json`, `sqlite/tables.json`'s `threats.ths`, `threats/kmz.json` | 1 |
+| **I7 ForeFlight hub** *(built 2026-12-24: the web's `feature/foreflight/` and `foreflight/*` fixtures; on iOS the `ForeFlight` module, `ForeFlightWorkspace`, the sheet, links with their share-sheet stand-ins, a GPX per route of a set, a route and the whole pack dragged out, LZ cards on their waypoints, the two App Intents, and the mission overlay from `MLNMapSnapshotter` pieces to the server's job. Left: the owner's device run, §3.9; the brief's PDF, with I9: AGENTS.md §17, *I7*)* | On the web first: `feature/foreflight/` and its fixtures. Then iOS: `ForeFlight` module (KML writers per kind, names, CSV, manifest, simple-ring check, content pack), the *Send to ForeFlight* sheet, App Intents, iPad drag out, the export cache rules; **F3–F6** (LZ/PZs with backstops, control measures, grid, local points, LZ card and brief PDFs as waypoint documents), **the mission overlay** (pieces from `MLNMapSnapshotter`, the server's job, MBTiles or GeoTIFF) | `foreflight/*`; **the owner's device run of §3.9** | 1 |
 | **I8 Mission packs** | `CoreMissionPacks` (ops, diff, session, own fields, sentences, history, client, engine, invitations; every item kind, `threatset` and a `CONTROL MEASURES` route item included), GRDB pack store held to `PackStoreContract`, the editors' join, the live stream, and every pack screen (switcher, Pack panel, read-only, finished, pointers, new pack, members, teams, copies, update, kept edits) | `packs/*` strictly; `PackScenarioBook` on the fake, GRDB and the real server; two devices (an iPad and the web) end to end | 2.5 |
-| **ID Documents** | `FeatureDocuments` (the viewer over PDFKit, find, the night veil, Share, Save to Files, Keep on this device, the iPad's window), `DocumentFiles`, the Library's tab, the Pack panel's group, Import's *Document*, a drop and *Open in EZ/PZ*, *Send to ForeFlight* for a document and documents in the content pack (§1.5). `RecordKind.document` itself is I2's | `documents/search.json`, `network/priority.json`, `packs/ops-document.json`; a document uploaded on the iPad read on the web and Android, a new version followed while it is open | 1 |
+| **ID Documents** | `FeatureDocuments` (the viewer over PDFKit, find, the night veil, Share, Save to Files, Keep on this device, the iPad's window), `DocumentFiles`, the Library's tab, the Pack panel's group, Import's *Document*, a drop and *Open in EZ/PZ*, *Send to ForeFlight* for a document and documents in the content pack (§1.5). `RecordKind.document` too, the sync cursor forgotten once | `documents/search.json`, `network/priority.json`, `packs/ops-document.json`; a document uploaded on the iPad read on the web and Android, a new version followed while it is open | 1 |
 | **I9 Brief** | `CoreBrief` (compile, light, strips with the fdlibm port, strip grid, sandtable steps and fit, the setup's edits), the iPad setup, PDFKit review, Share and Save, the sandtable (and on an external display), iPhone reading; **the brief to ForeFlight Documents** | `brief/*` bit for bit; `contracts/briefs` byte for byte | 1.5 |
 | **I10 3D** | `CoreScene3D` (frame, readers, camera, tile choice, budgets, terrain and imagery tiling, routes in 3D, compass), the Metal renderer (points with attenuation and eye-dome lighting, log depth, terrain, imagery, route lines, curtains, labels), streaming with `frame`, the tileset cache, build on save | `viewer3d/*`; Metal's validation layer on in tests; simulator screenshots against the web's view at the Ellijay LZ | 2 |
 | **iN Notifications** | iN1 polling; iN2 APNs (if the owner agrees, with server change 8) | NOTIFICATIONS fixtures and the outbox's recorded answers | 0.5 |

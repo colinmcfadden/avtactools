@@ -8,6 +8,17 @@
 
 /* Begin PBXBuildFile section */
 		E2A0000000000000000A0101 /* CoreJS in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0301 /* CoreJS */; };
+		E2A0000000000000000A0102 /* CoreMap in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0302 /* CoreMap */; };
+		E2A0000000000000000A0103 /* DesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0303 /* DesignSystem */; };
+		E2A0000000000000000A0104 /* FeatureMap in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0304 /* FeatureMap */; };
+		E2A0000000000000000A0105 /* CoreNetwork in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0305 /* CoreNetwork */; };
+		E2A0000000000000000A0106 /* CoreSync in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0306 /* CoreSync */; };
+		E2A0000000000000000A0107 /* CoreAuth in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0307 /* CoreAuth */; };
+		E2A0000000000000000A0108 /* CoreDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0308 /* CoreDatabase */; };
+		E2A0000000000000000A0109 /* FeatureAuth in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A0309 /* FeatureAuth */; };
+		E2A0000000000000000A010A /* CoreDocuments in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A030A /* CoreDocuments */; };
+		E2A0000000000000000A010B /* CoreModel in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A030B /* CoreModel */; };
+		E2A0000000000000000A010C /* FeatureWorkspace in Frameworks */ = {isa = PBXBuildFile; productRef = E2A0000000000000000A030C /* FeatureWorkspace */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +53,17 @@
 			buildActionMask = 2147483647;
 			files = (
 				E2A0000000000000000A0101 /* CoreJS in Frameworks */,
+				E2A0000000000000000A0102 /* CoreMap in Frameworks */,
+				E2A0000000000000000A0103 /* DesignSystem in Frameworks */,
+				E2A0000000000000000A0104 /* FeatureMap in Frameworks */,
+				E2A0000000000000000A0105 /* CoreNetwork in Frameworks */,
+				E2A0000000000000000A0106 /* CoreSync in Frameworks */,
+				E2A0000000000000000A0107 /* CoreAuth in Frameworks */,
+				E2A0000000000000000A0108 /* CoreDatabase in Frameworks */,
+				E2A0000000000000000A0109 /* FeatureAuth in Frameworks */,
+				E2A0000000000000000A010A /* CoreDocuments in Frameworks */,
+				E2A0000000000000000A010B /* CoreModel in Frameworks */,
+				E2A0000000000000000A010C /* FeatureWorkspace in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -94,6 +116,17 @@
 			name = EZPZ;
 			packageProductDependencies = (
 				E2A0000000000000000A0301 /* CoreJS */,
+				E2A0000000000000000A0302 /* CoreMap */,
+				E2A0000000000000000A0303 /* DesignSystem */,
+				E2A0000000000000000A0304 /* FeatureMap */,
+				E2A0000000000000000A0305 /* CoreNetwork */,
+				E2A0000000000000000A0306 /* CoreSync */,
+				E2A0000000000000000A0307 /* CoreAuth */,
+				E2A0000000000000000A0308 /* CoreDatabase */,
+				E2A0000000000000000A0309 /* FeatureAuth */,
+				E2A0000000000000000A030A /* CoreDocuments */,
+				E2A0000000000000000A030B /* CoreModel */,
+				E2A0000000000000000A030C /* FeatureWorkspace */,
 			);
 			productName = EZPZ;
 			productReference = E2A0000000000000000A0011 /* EZPZ.app */;
@@ -125,6 +158,8 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */,
+				E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */,
+				E2A0000000000000000A0313 /* XCLocalSwiftPackageReference "Packages/EZPZData" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E2A0000000000000000A0022 /* Products */;
@@ -207,13 +242,14 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = E2A0000000000000000A0012 /* Version.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "EZ/PZ";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "EZ/PZ shows your position on the map while you plan. It is never stored or sent.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -237,13 +273,14 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = E2A0000000000000000A0012 /* Version.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "EZ/PZ";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "EZ/PZ shows your position on the map while you plan. It is never stored or sent.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -291,12 +328,74 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/EZPZCore;
 		};
+		E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/EZPZFeatures;
+		};
+		E2A0000000000000000A0313 /* XCLocalSwiftPackageReference "Packages/EZPZData" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/EZPZData;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		E2A0000000000000000A0301 /* CoreJS */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CoreJS;
+		};
+		E2A0000000000000000A0302 /* CoreMap */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreMap;
+		};
+		E2A0000000000000000A0303 /* DesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */;
+			productName = DesignSystem;
+		};
+		E2A0000000000000000A0304 /* FeatureMap */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */;
+			productName = FeatureMap;
+		};
+		E2A0000000000000000A0305 /* CoreNetwork */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreNetwork;
+		};
+		E2A0000000000000000A0306 /* CoreSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreSync;
+		};
+		E2A0000000000000000A0307 /* CoreAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreAuth;
+		};
+		E2A0000000000000000A0308 /* CoreDatabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0313 /* XCLocalSwiftPackageReference "Packages/EZPZData" */;
+			productName = CoreDatabase;
+		};
+		E2A0000000000000000A0309 /* FeatureAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */;
+			productName = FeatureAuth;
+		};
+		E2A0000000000000000A030A /* CoreDocuments */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreDocuments;
+		};
+		E2A0000000000000000A030B /* CoreModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0311 /* XCLocalSwiftPackageReference "Packages/EZPZCore" */;
+			productName = CoreModel;
+		};
+		E2A0000000000000000A030C /* FeatureWorkspace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E2A0000000000000000A0312 /* XCLocalSwiftPackageReference "Packages/EZPZFeatures" */;
+			productName = FeatureWorkspace;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

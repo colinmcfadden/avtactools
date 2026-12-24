@@ -14,16 +14,18 @@ contracts/
 ├─ fixtures/        golden inputs and expected outputs, one JSON file per domain
 │  ├─ mgrs/         forward.json, inverse.json      reference: PyGeodesy; grid.json: the web
 │  ├─ coords/       parse.json, reading.json        reference: the web app (coordParse.js; targetReading.js, the target field)
-│  ├─ planning/     aircraft.json, route.json, summary.json, graphics.json, backstops.json   reference: the web app
+│  ├─ planning/     aircraft.json, route.json, summary.json, graphics.json, backstops.json, graphicScale.json, controlMeasures.json   reference: the web app
 │  ├─ workspace/    diagram.json, ops.json, doghouses.json   reference: the web app
-│  ├─ routes/       sketch.json, winds.json, handoff.json, handoff-set.json, doghouses.json, ticks.json   reference: the web app (sketchOps, routeWinds, foreflight.js, routeDoghouses, routeTicks)
+│  ├─ routes/       sketch.json, winds.json, handoff.json, handoff-set.json, combine.json, doghouses.json, ticks.json   reference: the web app (sketchOps, routeWinds, foreflight.js, routeSetOps, routeDoghouses, routeTicks)
 │  ├─ formats/      number_text.json                reference: the web app (JavaScript's `String(n)`)
 │  ├─ aircraft/     limits.json                     reference: the backend (`_apply_fields`, probed)
 │  ├─ symbols/      sidc.json, presets.json, script.json, svg/*.svg   reference: the web app (milsymbol)
 │  ├─ msnx/         template.msnx, parse.json, ...  reference: the web app
 │  ├─ sqlite/       .LPS / .ths files + tables.json reference: SQLite itself (Python's sqlite3)
 │  ├─ localpoints/  parse.json                      reference: the web app
-│  ├─ threats/      parse.json, export.json, sets.json   reference: the web app (read, the saved document), the backend (write)
+│  ├─ threats/      parse.json, export.json, sets.json, send.json, kmz.json   reference: the web app (read, the saved document, what is sent), the backend (write)
+│  ├─ foreflight/   rings.json, names.json, shapes.json, pack.json   reference: the web app (feature/foreflight/, the ForeFlight content pack)
+│  ├─ overlay/      plan.json   reference: the web app (missionOverlay/overlayPlan.js, a mission overlay's arithmetic and words)
 │  ├─ brief/        compile.json (reference: the web, feature/brief/compile.js), light.json (reference: Skyfield, scripts/light_fixtures.py),
 │  │                sandtable.json (reference: the web, feature/brief/sandtableSteps.js, read from compile.json's models),
 │  │                sandtable-fit.json (reference: the web's fitInsets, and Leaflet's own flyToBounds framing),
@@ -60,7 +62,9 @@ reference is.
 | `coords/parse.json` | `frontend/src/contracts/webFixtures.test.js` | — | `core-geo` |
 | `coords/reading.json` | `frontend/src/contracts/webFixtures.test.js` | — | `core-geo` (`PlaceSearch.read`, `nearestFirst`, `formatLatLong`) |
 | `planning/*.json` | `frontend/src/contracts/webFixtures.test.js` | — | `core-planning` (`summary.json`: `LzSummary`; `graphics.json`: `PlanningGraphics`) |
-| `planning/backstops.json` | `frontend/src/contracts/backstopFixtures.test.js` | — | not ported yet: Android carries a backstop and does not draw one |
+| `planning/backstops.json` | `frontend/src/contracts/backstopFixtures.test.js` | — | not ported: Android carries a backstop and does not draw one; iOS: `CorePlanning`'s `Backstops` |
+| `planning/graphicScale.json` | `frontend/src/contracts/graphicScaleFixtures.test.js` | — | not ported: Android does not scale graphics; iOS: `CorePlanning`'s `GraphicScale` |
+| `planning/controlMeasures.json` | `frontend/src/contracts/controlMeasuresFixtures.test.js` | — | not ported: Android carries FLOTs and phase lines and does not draw them; iOS: `CorePlanning`'s `SetLines`, `Flots`, `PhaseLines` |
 | `workspace/diagram.json` | `frontend/src/contracts/webFixtures.test.js` | — | `core-model` |
 | `brief/compile.json` | `frontend/src/contracts/briefCompileFixtures.test.js` | `backend/tests/test_brief_pdf.py` (prints its first model) | `core-brief` (`CompileBrief`: every case, strictly: null kept apart from absent, numbers in JavaScript's digits, keys in JavaScript's order, the strips' numbers and the slope calls too; `CompileFixtureTest`) |
 | `brief/light.json` | `frontend/src/contracts/briefLightFixtures.test.js` | — (reference: Skyfield, `scripts/light_fixtures.py`) | `core-brief` (`Light`, within the file's tolerances; `LightFixtureTest`) |
@@ -73,8 +77,9 @@ reference is.
 | `routes/sketch.json` | `frontend/src/contracts/sketchFixtures.test.js` | — | `core-planning` (`SketchOps`) |
 | `routes/winds.json` | `frontend/src/contracts/routeWindsFixtures.test.js` | — | `core-planning` (`RouteWinds`: the question a route asks for winds and how the answer is merged into the plan; times are wall-clock to the millisecond, so the fixture does not depend on the zone it was made in) |
 | `routes/handoff.json` | `frontend/src/contracts/handoffFixtures.test.js` | — | `core-formats` (`RouteHandoff`: the Garmin FPL, the GPX, the ForeFlight route string and URL a route is handed to other apps as; byte for byte, with the FPL's clock fixed) |
+| `routes/combine.json` | `frontend/src/contracts/routeSetOpsFixtures.test.js` | — | iOS `CorePlanning` (`RouteSetOps.combine`: two routes of a set joined into one, the second's points after the first's; where the second begins on the first's last point, to 1e-5°, that is one point; the clock one point keeps, the values the second's legs were planned at, ids renewed by a counter). Not ported on Android |
 | `routes/handoff-set.json` | `frontend/src/contracts/handoffSetFixtures.test.js` | — | not ported yet: Android sends one route at a time. What a whole route set is handed over as: one GPX with a `<rte>` for each route of two points or more, in the set's order, each `<rte>` what `handoff.json` says of that route alone (`expected.written` lists which of `routes` the file holds). A file of its own because every case of `handoff.json` is one route with a flight plan and a URL, and `RouteHandoffFixtureTest` reads every case that way |
-| `routes/doghouses.json` | `frontend/src/contracts/routeDoghouseFixtures.test.js` | — | `core-planning` (`RouteDoghouses`, `LzLegs`; `RouteDoghousesFixtureTest`): a doghouse on each leg of the routes shown (its place, turn, offset off the line and what it says), its offset rule, its size at a zoom (the same for every doghouse, whatever its leg) and texts, and the legs into and out of an LZ/PZ that stand in for its doghouses (the headings judged, the doghouses still drawn, what the slope tile says). Places and turns to a billionth, so x86-64 and ARM write the same file; one case (`aPointThatIsNoPlace`) reads differently on Android, which takes a place written as text as its number |
+| `routes/doghouses.json` | `frontend/src/contracts/routeDoghouseFixtures.test.js` | — | `core-planning` (`RouteDoghouses`, `LzLegs`; `RouteDoghousesFixtureTest`), iOS `CorePlanning` (the same names): a doghouse on each leg of the routes shown (its place, turn, offset off the line and what it says), its offset rule, its size at a zoom (the same for every doghouse, whatever its leg) and texts, and the legs into and out of an LZ/PZ that stand in for its doghouses (the headings judged, the doghouses still drawn, what the slope tile says). Places and turns to a billionth, so x86-64 and ARM write the same file; one case (`aPointThatIsNoPlace`) reads differently on Android, which takes a place written as text as its number, and iOS with it |
 | `routes/clearance.json` | `frontend/src/contracts/terrainClearanceFixtures.test.js` | — | `core-planning` (`TerrainClearance`; `TerrainClearanceFixtureTest`): which named points are planned at an MSL altitude below the ground there, what each is raised to (100 ft above the ground, up to the next 10 ft, never -0), what the route then holds (each raised point's whole entry, the route-wide altitude untouched), whether the ground must be fetched first, a mission's points named with their routes, and every word said. Routes are read as a mission pack can hold them (a null ground or entry is none) |
 | `routes/ticks.json` | `frontend/src/contracts/routeTickFixtures.test.js` | — | not ported yet (Android, and the brief's strip charts, are to follow it). Tick marks along each route shown at a time interval (`routeTicks`): where each falls on the line as the map draws it (straight on the screen between two points, at the share of the way its time gives), the stretch's bearing, its seconds since the first point, its count (a whole multiple of the interval: seconds of the day on the route's clock where it has one, worked out with no Date so no time zone or daylight saving moves it), its label; whether each route's ticks are drawn at each zoom (`ticksShown`: all or none); the texts. Places and bearings to a billionth, so x86-64 and ARM write the same file. Its unreadable date is one both V8's `Date` and `java.time.LocalDate` refuse: V8 reads `06 DEC` as a date, and also rolls `2026-02-30` over where `LocalDate` refuses it |
 | `aircraft/limits.json` | — | `backend/tests/test_contract_fixtures.py` (`AircraftLimitsTests`; `UPDATE_CONTRACTS=1` regenerates) | `core-model` (`AircraftDraft`) |
@@ -89,6 +94,11 @@ reference is.
 | `places/*` | — (the web asks the server) | `backend/tests/test_places.py` (`PlaceFixtureTests`: `contracts/scripts/place_fixtures.py check`) | not yet (P3 of `docs/PLACE_SEARCH.md`: Android's search over `places.sqlite` must answer every case of `queries.json`, in order) |
 | `threats/export.json` | — | `backend/tests/test_contract_fixtures.py` (the rows the exporter writes) | `core-formats` (`ThsExport`) |
 | `threats/sets.json` | `frontend/src/contracts/threatSetFixtures.test.js` | — | `core-model` (`ThreatSets`: what is made of a saved set of threats and what is written back) |
+| `threats/send.json` | `frontend/src/contracts/threatSendFixtures.test.js` | — | iOS `CoreFormats` (`ThreatSend`: what the web asks `POST /api/threats-kmz` for, and the file names) |
+| `threats/kmz.json` | — | `backend/tests/test_threat_kmz_fixture.py` (the real route's answer to each body of `send.json`, over a made-up terrain) | iOS `CoreFormats` (the file reads back as an overlay) |
+| `foreflight/rings.json` | `frontend/src/contracts/foreflightFixtures.test.js` | `backend/tests/test_foreflight_rings.py` (the server's `mask_rings.is_simple` judges each ring alike) | iOS `ForeFlight` (`SimpleRing`) |
+| `foreflight/names.json`, `shapes.json`, `pack.json` | `frontend/src/contracts/foreflightFixtures.test.js` | — | iOS `ForeFlight` (the waypoint names, colours and escapes; the shapes; every layer's KML and the pack's files, byte for byte) |
+| `overlay/plan.json` | `frontend/src/contracts/overlayFixtures.test.js` (rounded to 9 decimals: two maths libraries differ past that) | — | iOS `CoreMap` (`OverlayPlan`: the area, zoom, pieces, limits, and what is said of size and time) |
 | `packs/ops.json` | `frontend/src/contracts/packOpsFixtures.test.js` | `backend/tests/test_pack_ops.py` (the server applies every mission-pack edit with it) | `core-missionpacks` (`PackOps`: every case, strictly: status, reason, null kept apart from absent, keys in JavaScript's order; `PackOpsFixtureTest`) |
 | `packs/ops-brief.json` | `frontend/src/contracts/packOpsFixtures.test.js` | `backend/tests/test_pack_ops.py` | `core-missionpacks` (`PackOpsFixtureTest`, its cases beside `ops.json`'s, as strictly) |
 | `packs/ops-threatset.json` | `frontend/src/contracts/packOpsFixtures.test.js` | `backend/tests/test_pack_ops.py` | `core-missionpacks` (`PackOpsFixtureTest`, its cases beside `ops.json`'s, as strictly) |
@@ -106,9 +116,11 @@ reference is.
 | `viewer3d/geodesy.json` | — (PROJ's own transform, by `contracts/scripts/geodesy_fixtures.py`) | — | `core-scene3d` (`geodeticToEcef`, `ecefToGeodetic`, `LocalFrame`) |
 
 iOS reads the same files through `CoreTesting` (`ios/Packages/EZPZCore`, found from its own path, `EZPZ_CONTRACTS` to name another
-folder). So far (I0 of `docs/IOS_PLAN.md`): `formats/number_text.json` (`CoreJS`'s `JsNumber.toText`), `workspace/doghouses.json`'s
-`jsParse` (`JsNumber.parseInt`, `parseFloat`), and every JSON fixture here read and written back unchanged by `JSONTree`. Each later step
-names the files it ports to here.
+folder). So far: in I0 `formats/number_text.json` (`CoreJS`'s `JsNumber.toText`), `workspace/doghouses.json`'s `jsParse`
+(`JsNumber.parseInt`, `parseFloat`), and every JSON fixture here read and written back unchanged by `JSONTree`; in I1 `mgrs/*` and `coords/*`
+(`CoreGeo`), `workspace/*`, `symbols/sidc.json`, `aircraft/limits.json`, `localpoints/match.json` and `threats/sets.json` (`CoreModel`), and
+`planning/*` (with `backstops.json`, `graphicScale.json` and `controlMeasures.json`), `routes/sketch.json` and `routes/winds.json`
+(`CorePlanning`). Each later step names the files it ports to here.
 
 ### The `msnx/` fixtures
 
@@ -316,7 +328,8 @@ without the fixture diff in the same PR — and the Android tests then fail unti
 
 `tokens/tokens.json` is the one place a colour, a spacing step or a type size is decided. The clients keep the same
 names, so "primary" or "touchTarget" means the same on every platform. `scripts/tokens.py write` generates the Android
-`Tokens.kt` (the iOS file joins when iOS starts) and `tokens.py check` fails if the generated file is stale; CI runs it.
+`Tokens.kt` and the iOS `Tokens.swift` (`ios/Packages/EZPZCore/Sources/DesignTokens`), and `tokens.py check` fails if either is
+stale; CI runs it, and `ios.yaml` too.
 
 The palettes start from the web app's colours (the navy `#092137` app background, the blues, and its red, amber and
 green). The **night** palette is dimmed and red-shifted for a night cockpit. Android's `TokenContrastTest` holds every

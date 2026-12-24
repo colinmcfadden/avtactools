@@ -20,12 +20,15 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
+import sqlite3
 import sys
 import tempfile
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -38,10 +41,12 @@ import mercantile  # noqa: E402
 import requests  # noqa: E402
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
 from rasterio.transform import from_origin  # noqa: E402
 from werkzeug.security import generate_password_hash  # noqa: E402
 
 import lidar_builder  # noqa: E402
+import overlay_jobs  # noqa: E402
 import refresh_tokens  # noqa: E402
 import terrain_tiles  # noqa: E402
 from auth_harness import ANDROID, PASSWORD, NativeAuthCase  # noqa: E402
@@ -53,9 +58,11 @@ from routes.brief_routes import brief_bp  # noqa: E402
 from routes.chart_routes import chart_bp  # noqa: E402
 from routes.config_routes import config_bp  # noqa: E402
 from routes.document_routes import documents_bp  # noqa: E402
+from routes.export_routes import export_bp  # noqa: E402
 from routes.lidar_routes import lidar_bp  # noqa: E402
 from routes.lz_routes import lz_bp  # noqa: E402
 from routes.notification_routes import notification_bp  # noqa: E402
+from routes.overlay_image_routes import overlay_image_bp  # noqa: E402
 from routes.pack_routes import pack_bp  # noqa: E402
 from routes.point_sets import point_sets_bp  # noqa: E402
 from routes.saved_routes import saved_routes_bp  # noqa: E402
@@ -144,7 +151,8 @@ def documented(method, path, status):
 
 class NetworkFixtureTests(NativeAuthCase):
     extra_blueprints = (config_bp, lz_bp, saved_routes_bp, point_sets_bp, aircraft_bp, sync_bp, terrain_bp, threat_bp, weather_bp,
-                        pack_bp, team_bp, brief_bp, threat_set_bp, lidar_bp, notification_bp, chart_bp, documents_bp)
+                        pack_bp, team_bp, brief_bp, threat_set_bp, lidar_bp, notification_bp, chart_bp, export_bp,
+                        overlay_image_bp, documents_bp)
 
     def setUp(self):
         super().setUp()
@@ -458,6 +466,109 @@ class NetworkFixtureTests(NativeAuthCase):
             self.rec("threat-mask: no longitude", self.client.post("/api/threat-mask", headers=head, json={"lat": 34.55, "radars": [radar(0, 2.0)]}))
         with patch("routes.threat_routes.fetch_dem", return_value=(None, None)):
             self.rec("threat-mask: no terrain for the area", self.client.post("/api/threat-mask", headers=head, json={**place, "radars": [radar(0, 2.0)]}))
+        self.files(head)
+
+    def forget_bytes(self):
+        """The last answer is a file made afresh each time (a zip holds the time it was made): how it comes is kept, not its bytes."""
+        for kept in ("bytes", "sha256", "base64"):
+            self.recorded[-1].pop(kept, None)
+
+    def files(self, head):
+        """The files an app asks for: how each comes (its media type), and the refusals. What is in a threats file is
+        contracts/fixtures/threats/kmz.json; a workbook's bytes hold the time it was made, so they are not recorded."""
+        sam = {"name": "SA-6", "lat": 34.55, "lon": -84.57, "milstdId": "SHGPEWMAI------", "information": "", "radars": []}
+        ask = {"fileName": "OP DK.kmz", "format": "kmz", "sets": [{"name": "OP DK", "threats": [sam]}]}
+        with patch("routes.threat_routes.fetch_dem", return_value=(None, None)):
+            self.rec("threats-kmz", self.client.post("/api/threats-kmz", headers=head, json=ask), "Content-Type", "Cache-Control")
+            self.forget_bytes()
+            self.rec("threats-kmz: as kml", self.client.post("/api/threats-kmz", headers=head, json={**ask, "format": "kml"}), "Content-Type")
+            self.forget_bytes()
+            self.rec("threats-kmz: no threats", self.client.post("/api/threats-kmz", headers=head, json={**ask, "sets": []}))
+            self.rec("threats-kmz: too many for one file",
+                     self.client.post("/api/threats-kmz", headers=head, json={**ask, "sets": [{"name": "OP DK", "threats": [sam] * 1001}]}))
+        picture = cv2.imencode(".jpg", np.full((555, 663, 3), 90, np.uint8))[1].tobytes()
+        card = {"lz_label": "LZ", "lz_name": "HAWK", "mgrs_grid": "16S GD 3120 5881", "weapons_control": "HOLD", "weapons_status": "NONE"}
+        with patch("routes.export_routes.load_workbook", lambda path: load_workbook(BACKEND_DIR / path)):
+            answer = self.rec("generate-excel", self.client.post("/api/generate-excel", headers=head, content_type="multipart/form-data",
+                              data={**card, "map_image": (io.BytesIO(picture), "map_capture.jpg")}), "Content-Type")
+            self.forget_bytes()
+        sheet = load_workbook(io.BytesIO(answer.get_data())).active
+        self.assertEqual([sheet["A1"].value, sheet["B1"].value, sheet["D3"].value], ["LZ", "HAWK", "16S GD 3120 5881"])
+        self.assertEqual(len(sheet._images), 1)
+        self.rec("generate-excel: no picture", self.client.post("/api/generate-excel", headers=head, content_type="multipart/form-data", data=card))
+        self.overlay_jobs(head)
+
+    def overlay_jobs(self, head):
+        """A mission overlay made in the background (overlay_jobs.py): one tile at level 15 under no base map (the USGS topo map is other
+        people's), sent as one piece with a square drawn in it. The job is made here, not on its thread (`_wake` does nothing), so how it stands
+        is the same at every run, and its id and its link's token are fixed. The file's bytes are SQLite's and zlib's, which differ between
+        versions, so its headers are recorded and its first 16 bytes; that it is an MBTiles file of the tile is checked here."""
+        tile = mercantile.tile(-84.1, 34.5, 15)
+        area = {"format": "mbtiles", "base": "none", "name": "OP DK", "zoom": "15",
+                "left": str(tile.x * 256), "top": str(tile.y * 256), "width": "256", "height": "256"}
+        drawn = np.zeros((2048, 2048, 4), np.uint8)
+        drawn[64:128, 64:128] = (0, 0, 255, 255)                                    # a red square in the area's one tile (BGRA)
+        piece = cv2.imencode(".png", drawn)[1].tobytes()
+        fixed = SimpleNamespace(token_urlsafe=lambda size: {12: "fixed-job-id-001", 32: "fixed-link-token-" + "0" * 26}[size],
+                                compare_digest=secrets.compare_digest)
+
+        def form(**fields):
+            return {"headers": head, "content_type": "multipart/form-data", "data": {**area, **fields}}
+
+        def pieces(job, parts):
+            return self.client.post(f"/api/overlay-jobs/{job}/pieces", headers=head, content_type="multipart/form-data",
+                                    data={name: (io.BytesIO(data), "piece.png") for name, data in parts.items()})
+
+        overlay_jobs.reset()
+        try:
+            with patch.object(overlay_jobs, "secrets", fixed), patch.object(overlay_jobs, "_wake", lambda: None):
+                self.rec("overlay-jobs: a format it does not make", self.client.post("/api/overlay-jobs", **form(format="png")))
+                self.rec("overlay-jobs: an MBTiles area off its tiles", self.client.post("/api/overlay-jobs", **form(left=str(tile.x * 256 + 9))))
+                self.rec("overlay-jobs: finer than the topo map", self.client.post("/api/overlay-jobs", **form(base="usgs-topo", zoom="18")))
+                self.rec("overlay-jobs: too many tiles", self.client.post("/api/overlay-jobs", **form(width=str(256 * 300), height=str(256 * 300))))
+                job = self.rec("overlay-jobs: create", self.client.post("/api/overlay-jobs", **form()), "Cache-Control").get_json()["id"]
+                here = f"/api/overlay-jobs/{job}"
+                self.rec("overlay-jobs: start with nothing sent", self.client.post(f"{here}/start", headers=head))
+                self.rec("overlay-jobs: pieces", pieces(job, {"piece-0-0": piece}))
+                self.rec("overlay-jobs: a piece the area has not", pieces(job, {"piece-1-0": piece}))
+                self.rec("overlay-jobs: a piece that is not one", pieces(job, {"piece-0-0": cv2.imencode(".png", drawn[:16, :16])[1].tobytes()}))
+                self.rec("overlay-jobs: start", self.client.post(f"{here}/start", headers=head))
+                self.rec("overlay-jobs: start again", self.client.post(f"{here}/start", headers=head))
+                self.rec("overlay-jobs: pieces once started", pieces(job, {"piece-0-0": piece}))
+                self.rec("overlay-jobs: waiting to be made", self.client.get(here, headers=head))
+                overlay_jobs._work()
+                made = self.rec("overlay-jobs: made", self.client.get(here, headers=head)).get_json()
+                link = "/api" + made["download"]
+                answer = self.rec("overlay-jobs: the file", self.client.get(link),
+                                  "Content-Type", "Content-Disposition", "Cache-Control", "X-Content-Type-Options")
+                data = answer.get_data()
+                answer.close()
+                self.forget_bytes()
+                with tempfile.TemporaryDirectory() as directory:
+                    (Path(directory) / "op.mbtiles").write_bytes(data)
+                    db = sqlite3.connect(Path(directory) / "op.mbtiles")
+                    try:
+                        self.assertEqual(db.execute("SELECT zoom_level, tile_column, tile_row FROM tiles").fetchall(), [(15, tile.x, 2 ** 15 - 1 - tile.y)])
+                    finally:
+                        db.close()
+                part = self.rec("overlay-jobs: part of the file", self.client.get(link, headers={"Range": "bytes=0-15"}), "Content-Type", "Accept-Ranges")
+                self.assertEqual(part.get_data(), b"SQLite format 3\x00")
+                part.close()
+                self.rec("overlay-jobs: the file with a wrong token", self.client.get(link[:-4] + "abcd"))
+                self.rec("overlay-jobs: delete", self.client.delete(here, headers=head))
+                self.rec("overlay-jobs: one that is gone", self.client.get(here, headers=head))
+                self.rec("overlay-jobs: the file once let go of", self.client.get(link))
+                self.rec("overlay-jobs: delete one that is gone", self.client.delete(here, headers=head))
+
+                # A piece whose header is a piece's and whose image is cut short: taken, and the job fails as it is made.
+                job = self.client.post("/api/overlay-jobs", **form()).get_json()["id"]
+                pieces(job, {"piece-0-0": piece[:4096]})
+                self.client.post(f"{here}/start", headers=head)
+                overlay_jobs._work()
+                self.rec("overlay-jobs: failed", self.client.get(here, headers=head))
+                self.client.delete(here, headers=head)
+        finally:
+            overlay_jobs.reset()
 
     def planning(self):
         """Planning a route: ground elevations and the wind at each point. The elevation tiles and the weather service are other people's, so

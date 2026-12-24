@@ -1,7 +1,8 @@
 """
 A mission overlay (the map's planning layers, drawn by the web in pieces) made into an MBTiles or GeoTIFF file for
-ForeFlight, with or without USGS's topo map under it (`overlay_image.py`). Web only: not in contracts/openapi.yaml, so
-nothing an app may rely on.
+ForeFlight, with or without USGS's topo map under it (`overlay_image.py`). The jobs are in contracts/openapi.yaml (the
+iOS app makes overlays too) and recorded in contracts/fixtures/network/responses.json; `/api/overlay-image` is the web's
+alone, and not.
 
 - `/api/overlay-jobs` makes it in the background (`overlay_jobs.py`): made, sent its pieces, started, asked about, and
   its file downloaded from a link of its own. What the web uses since the topo map's level 16 over a whole operation.
