@@ -3272,8 +3272,8 @@ client is built around not losing one:
 the app binary; no new dependency beyond what the plan's owner-approved list covers (ask first for anything else).
 
 **iOS** (`ios/`; the plan, its steps and the owner's decisions in `docs/IOS_PLAN.md`; how to build and test in `ios/README.md`).
-- **Where it stands: I1, the pure core's first part, I3, the map and its frames, I2, the network, sync and sign-in, I4, the LZ/PZ, and
-  most of I5, routes and files** (what of I5 is not built is said under it, below). The
+- **Where it stands: I1, the pure core's first part, I3, the map and its frames, I2, the network, sync and sign-in, I4, the LZ/PZ,
+  most of I5, routes and files, and I6, threats, the LZ card and grid sharing** (what of I5 is not built is said under it, below). The
   `EZPZCore` Swift package (Foundation only, so `swift test` runs it on the Mac with no simulator): `CoreJS`, `CoreModel`, `CoreGeo`,
   `CorePlanning` and `CoreMap` (Android's core-model, core-geo, core-planning and feature-map's plain arithmetic, file for file under the same
   type names, and the web's backstops, graphic scale, FLOT and phase lines, which Android does not draw), `DesignTokens` and `CoreTesting`, held
@@ -3388,6 +3388,39 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
     Android**, whose undo is each document's.
   - **The iPad's nav-log table** (`NavLog`, the design's IT-Routes; Android's tablet lacks it): a row for each named point, which holds the
     point and opens its values to edit as the phone's card does; at the largest text sizes the phone's cards stand in for it.
+- **I6: threats, the LZ card and grid sharing** (`CoreDocuments`' `ThreatsWorkspace`, `ThreatStore`, `ThreatSetRepository`, `ThreatMasks`,
+  `ThreatDisplay`, `ThreatVault`, `LzCardForm`, `LzCardNames`; `CoreMap`'s `ThreatScene`, `CardScene`, `PrintBase`; `CoreFormats`' `ThreatSend`;
+  `EZPZData`'s `ThsWriter` (GRDB, on the bundled `threat_template.ths`) and `QrCode`; `FeatureWorkspace`'s `ThreatsPanel`, `ThreatForm`,
+  `LzCardSheet`, `LzCardPdf`; `FeatureMap`'s `ThreatLayers`, `CardCapture`, `GridShareSheet`; the app's `ThreatKey`). Tried by touch on the
+  iPad mini (A20 Pro) and the iPhone 18 Pro against a local API, the iPhone with an account without cloud save. Things to keep true:
+  - **Threat sets are the web's** (`threatset` records, `threats/sets.json`): written 600 ms after the last change and as the app goes to the
+    back, several open and all drawn, the first threat starting `THREATS`, a `.ths` brought in through the import review a set named for its
+    file; a mask stored with its threat beside what it was worked out for (`for`), not drawn nor kept once the threat moved or its radars changed,
+    and worked out again by itself for each shown threat, one at a time. Rings and mask turned off are the device's (`ThreatDisplay`).
+  - **An account without `threats` or `cloud_save` saves nothing**: its picture is one file, `Application Support/Threats/threats.bin`, sealed
+    with AES-GCM under a key kept in the Keychain for this device while it is unlocked (`ThreatKey`, never synced or backed up), written whole,
+    out of backups, wiped at sign-out; masks are held in memory only. **Not like Android**: a file that cannot be read *now* (the device locked,
+    the Keychain refusing) is left as it is, and only one whose bytes do not open is removed.
+  - **`.ths` out is written on the device** (`ThsWriter`: the template copied, its four tables emptied and `ThsExport`'s rows put in, held to
+    `sqlite/tables.json`'s `threats.ths` read back); **KMZ or KML** only by the explicit buttons, from `POST /api/threats-kmz` (`sets`, as the web's
+    `threatExport.js` sends them: `ThreatSend`, held to `threats/send.json`; the answer to `threats/kmz.json`).
+  - **Grid sharing** (`GridShare`, held to `coords/share.json`): the map's long press *Share grid…* and the LZ/PZ panel's *Share grid*, the lines
+    to the share sheet or copied, and a QR code of them made on the device (Core Image, level M); at night behind *Show QR code*. **No ECI header**,
+    as the web's `qrcode` writes none (Android's ZXing writes one).
+  - **The LZ card** (needs `exports`): a picture of the LZ/PZ made with MapLibre's snapshotter over the plan's own layers, **never on Mapbox's
+    map** (the owner, 2026-12-06: `PrintBase` gives USDA NAIP over USGS imagery for satellite, USGS topo for topo and outside the lower 48), at
+    four scales (Close, Standard, Wide, Widest) rather than a dragged box; the form is the web's card (`LzCardForm`), its name offered from the
+    LZ/PZ's own (blank for a made-up one) with the web's suggested names; out as a PDF drawn on the device (`LzCardPdf`, its page painted white:
+    some viewers showed an unpainted page black) or the `.xlsx` from `POST /api/generate-excel`. **Not like the web**: the door starts OPEN, since
+    the web's default `RIGHT` is not among its own choices (a web bug to follow up).
+  - **Things that bit**: MapLibre's static snapshotter takes the first frame with everything loaded and reloads the style at each start, so the
+    plan's layers could be missing: a source that never loads (`card-hold`) holds it until the layers are in, then a hidden layer (`card-ready`)
+    lets it go. `ImageRenderer` gives an empty picture when a mark stands thousands of points off it, so what is drawn over a still is culled
+    1,500 pt out (`MapStore.near`) and a line's far end brought in. **One planning window** (`UIApplicationSupportsMultipleScenes` off): a file
+    opened from Files made a second window over the same editors. Signing out and in again in one process restores the open LZ/PZ and route set
+    (`restored` reset at sign-out), and one deleted since is not opened nor told of.
+  - **Not built**: a threats QR (`/api/threats-kmz-link` is not in the spec; not asked for), an on-device mask (the server's
+    `/api/threat-mask` only), and threats in a mission pack (the packs' step).
 - **The map, things that bit in I3** (each found on a simulator; there is no GPU-free way to test them):
   - MapLibre iOS adjusts its content inset to the safe area by itself (`automaticallyAdjustsContentInset`, on by default): turn it off, or
     the crosshair and what the readout names part by the status bar's height.
