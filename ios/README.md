@@ -30,9 +30,11 @@ ios/
 │   CoreSymbols           android/core-symbols: the web's preset SVGs, milsymbol in JavaScriptCore, drawn by SwiftDraw (0.30.0)
 ├─ Packages/EZPZFeatures/ what may import UIKit and MapLibre (MapLibre Native iOS 7.0.0)
 │   DesignSystem          the palettes as SwiftUI colours, Liquid Glass over the map, toasts
-│   FeatureMap            MapStore, the MapLibre view, the crosshair, readout, grid labels, Layers, search, the map's menu, the LZ/PZ's layers and overlay
+│   FeatureMap            MapStore, the MapLibre view, the crosshair, readout, grid labels, Layers, search, the map's menu, the LZ/PZ's layers and overlay,
+│                         the stills (LZ cards, the mission overlay's pieces)
 │   FeatureAuth           the sign-in screens, the .mil gate, update required, another account's plans, the ready banners
-│   FeatureWorkspace      the LZ/PZ panel: its card, plan, tools, inspector, aircraft page, the held bar and the tool rail over the map
+│   FeatureWorkspace      the LZ/PZ panel: its card, plan, tools, inspector, aircraft page, the held bar and the tool rail over the map;
+│                         the ForeFlight and mission overlay sheets
 └─ Scripts/               number_text_sample.mjs, the Node check of JsNumber.toText
 ```
 

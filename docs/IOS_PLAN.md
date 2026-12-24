@@ -1,6 +1,6 @@
 # Plan: EZ/PZ for iPhone and iPad (Swift)
 
-Status: **proposed; I0 built** (2026-11-21), **I1 built** (2026-11-22), **I3 built before I2** (2026-11-22), **I2 built** (2026-11-23), **I4 built** (2026-11-25), **I5 built** (2026-12-01), **I6 built** (2026-12-24), **I7 in part** (2026-12-24: the content pack, its sheet, ForeFlight's links). Written after reading `AGENTS.md` and every plan in `docs/`. It turns the iOS half of
+Status: **proposed; I0 built** (2026-11-21), **I1 built** (2026-11-22), **I3 built before I2** (2026-11-22), **I2 built** (2026-11-23), **I4 built** (2026-11-25), **I5 built** (2026-12-01), **I6 built** (2026-12-24), **I7 built** (2026-12-24; its device run with ForeFlight, §3.9, is the owner's, and the brief's PDF comes with I9). Written after reading `AGENTS.md` and every plan in `docs/`. It turns the iOS half of
 `docs/NATIVE_APPS_PLAN.md` into a build plan. It reflects what Android has built since that plan was written (AGENTS.md §17, `docs/HANDOFF.md`)
 and gives the ForeFlight hand-off a section of its own (§3). Nothing in this file is decided until the owner says so: §15 lists the decisions.
 
@@ -236,6 +236,9 @@ Rules:
   (a threat's information, a route point's type).
 - **Built on the device, from the editors' documents as the person sees them**: unsaved edits included, as the brief compiles them. Nothing is
   sent to the server but the threats' KMZ request and, when the mission overlay is chosen, its pieces (both transient, as on the web).
+- **An analysed LZ/PZ's card goes with it** *(built, I7)* as a PDF on its target's waypoint (`navdata/<WAYPOINT>LZ card.PDF`), drawn on the
+  device when the pack is made; one that cannot be drawn is left out and named. **The brief's PDF waits for I9**, since iOS has no brief yet:
+  its way in is `ForeFlightWorkspace.attachments(_:)`, which gives the writer each document with the waypoint it stands on.
 - **Bounded.** The pack stays well under ForeFlight's 200 MB. A threat mask is simplified as `mask_rings.py` does. An MGRS grid at 1 km is drawn
   only over an extent of up to 100 × 100 km (else 10 km only), and at 100 m only within 2 km of an LZ.
 
@@ -253,6 +256,7 @@ Rules:
 
 ### 3.5 Later, not in the first ForeFlight steps
 
+- **The mission overlay's MBTiles inside the pack** (as one of its `layers/`): the overlay is a file of its own for now, made from its own sheet.
 - **The slope map as raster MBTiles** over each analysed LZ (`layers/<LZ> slope.mbtiles`), so ForeFlight shows the slope colours. The raster is
   ours, so it has no licence question. It needs tiles cut from the slope image on the device, and an MBTiles writer, which is SQLite via GRDB.
 - **Imagery** in a pack only from public-domain sources (NAIP, as the offline packs plan). **Mapbox tiles are never exported**: their terms
@@ -275,7 +279,12 @@ Rules:
   ForeFlight iPad beside it).
 - **On iPad, drag a route or the mission onto ForeFlight** beside EZ/PZ in Split View or Stage Manager. The drag carries the file as an
   `NSItemProvider`, so ForeFlight takes it if it takes drops (*to confirm*). A drop it does not take changes nothing.
-- **App Intents**: *Send mission to ForeFlight* and *Open route in ForeFlight* in Shortcuts and Spotlight, for the open workspace.
+  **Built** (I7): the route row, the toolbar's airplane button (the whole pack), and a row at the top of the sheet, because beside ForeFlight
+  the window is a phone's width and has no toolbar. The pack is made only once something takes the drop, with the choices as last left.
+- **App Intents** *(built, I7)*: *Send mission to ForeFlight* and *Open route in ForeFlight* in Shortcuts and Spotlight, for the open workspace.
+  The first opens the sheet and sends nothing by itself; the second asks which open route, and opens it by ForeFlight's link (its GPX in the
+  share sheet without ForeFlight). Both need the device unlocked and an account with `exports`. A route's name is read only when the person is
+  asked to pick one: no plan's name is given to Spotlight or Siri ahead of time.
 - **iOS cannot choose the app for the person.** The share sheet lists ForeFlight among the apps, and puts the apps used last first, so after the
   first time ForeFlight is one tap.
 
@@ -285,7 +294,7 @@ The KML, CSV and content-pack writers are **formats**, and the web is the refere
 
 - **What the web has already** (since 2026-11-14 to 16): the route's and the route set's GPX (`foreflight.js`, `routes/handoff*.json`), the
   threats' KMZ and KML by set, and the mission overlay (`feature/missionOverlay/`, the server's `overlay_jobs.py`). iOS ports the first, calls
-  the second and third, and draws the overlay's pieces itself.
+  the second and third, and draws the overlay's pieces itself (built, I7: AGENTS.md §17; its arithmetic held to `overlay/plan.json`).
 - **On the web** (built in I7: `feature/foreflight/`, `kml.js`, `missionKml.js`, `contentPack.js`, `simpleRing.js`; AGENTS.md §4, *Send to ForeFlight*; the threats layer is the server's KML put in as it comes, not rewritten), add `feature/foreflight/` (`kmlExport.js`, `contentPack.js`): pure functions from the documents to the files' text and bytes
   (the LZ/PZs with their backstops, the control measures, the grid, the waypoints, the manifest), with JSZip, which the web already has. The web gains the same *Send to ForeFlight* (a download, to AirDrop from a Mac). It is small, and it
   keeps the three clients agreeing.
@@ -309,20 +318,55 @@ calls it. That is an additive change; the API version's minor moves.
 Found in passing, not to fix here: `POST /api/threats-kmz` checks no `threats` feature and returns `str(e)` on an error
 (`threat_routes.py`, `threats_kmz`, still so at `011100b4`).
 
-### 3.9 To try on a device first (ForeFlight cannot run in the simulator)
+### 3.9 The owner's device run (ForeFlight cannot run in the simulator)
 
-1. Do the URL's lat/long tokens (`34.123456/-84.123456`) and `MGRS@…` work inside `q=`? How long can the URL be?
-2. Does a GPX or an FPL handed over by the share sheet land in the FPL Editor? Does a GPX with several `<rte>` bring every route?
-   Does the mission overlay's MBTiles open over the chart where it belongs (the web's EPSG:3857 GeoTIFF once opened on the whole world)?
-   How do a FLOT's scallops and a phase line's casing read in ForeFlight's KML?
-3. Is a content pack sent again under the same name and a higher `version` replaced or kept twice? And a KML?
-4. Can several KML layers be shown at once? Are polygons labelled?
-5. Does a PDF attached to a waypoint show on it? Does a PDF from the share sheet go to Documents?
-6. Does ForeFlight take a drag and drop from another app?
-7. Which ForeFlight plan do the crews have? Content packs need Performance or above on Military Flight Bag.
-8. Does ForeFlight TAK take CoT shapes?
+About half an hour, on an iPad with ForeFlight installed. Write down what happens at each step, a screenshot where something looks wrong.
 
-The answers settle §3.2's defaults. Until they are in, *Send* offers every path that is documented, and marks the ones not yet tried.
+**Before you start**
+
+- [ ] Run the `EZPZ` scheme from Xcode on the iPad (your team under *Signing*), and sign in.
+- [ ] Open one analysed LZ/PZ with a backstop, a route of five or more points with a bend in it, a FLOT, a phase line and a threat whose
+  terrain mask shows. Use made-up places, nothing from a real mission.
+- [ ] Note ForeFlight's version and the subscription plan it is on. *Settles: which crews can take content packs (documented for Performance and
+  above on Military Flight Bag); the others get the GPX and the MBTiles.*
+
+**Routes and places**
+
+1. [ ] Routes panel → the route's menu → **Open in ForeFlight**. Are all its points there, in order, where EZ/PZ has them? Try your longest
+   route too. *Settles: whether lat/long works in ForeFlight's link and how long a link may be, so whether the link stays a route's first choice.*
+2. [ ] The LZ/PZ's card → **ForeFlight**. Does it land on the target? Then type `MGRS@` and the LZ's grid with no spaces into ForeFlight's own
+   search. *Settles: whether links can carry the grid instead of lat/long.*
+3. [ ] The route's menu → **Share as GPX** → ForeFlight; then **Share as Garmin flight plan**; then the set's menu → **Send to ForeFlight: a GPX
+   for each route**. Where does each land? *Settles: which file is offered first, and whether a set's files come in together.*
+
+**The content pack**
+
+4. [ ] Airplane button → tick everything, the MGRS grid too → **Send** → ForeFlight. Does it import? *Settles: the pack's folder layout.*
+5. [ ] On ForeFlight's map turn on every layer of the pack at once. Look at: labels, the FLOT's scallops, the phase line's white edge, the
+   backstop's dashes and arrow, the threat's mask, the grid. Does the map stay quick? *Settles: whether layers show together, whether polygons
+   need label points, and whether any line needs redrawing for ForeFlight.*
+6. [ ] Tap the LZ/PZ's waypoint (its name starts `EZ`). Is its **LZ card** there and does it open? *Settles: PDFs on waypoints, which the
+   brief's PDF will use in I9; and whether waypoint names of up to 10 characters are taken whole.*
+7. [ ] Move the LZ/PZ a little and **Send** again under the same pack name. One pack or two? One `EZ…` waypoint or two, and where? *Settles:
+   whether a new version replaces the old, or the sheet must tell crews to delete the old one first.*
+
+**The mission overlay**
+
+8. [ ] Account menu → **Mission overlay…** → base *None*, *MBTiles* → **Make** → ForeFlight. Over a sectional: is the route on the right roads
+   and ridges, sharp when zoomed in, the chart clear through it? *Settles: the default file and its scale.*
+9. [ ] Again with *USGS topo* and *GeoTIFF*. Does ForeFlight open on the mission, not on the whole world? *Settles: whether GeoTIFF is kept
+   for Military Flight Bag.*
+
+**Drag and shortcuts**
+
+10. [ ] Put ForeFlight beside EZ/PZ (Split View). Drag a route's row onto it; then, from *Send to ForeFlight*, the row **Drag this onto
+    ForeFlight**. *Settles: whether ForeFlight takes drops. If it does not, both are still good for Files and Mail, and the sheet's words change.*
+11. [ ] Close EZ/PZ. In Shortcuts, under EZ/PZ, run **Open route in ForeFlight**. Does it pass through EZ/PZ to ForeFlight by itself?
+    *Settles: the link from a cold start.*
+12. [ ] The LZ/PZ's **LZ card** → **PDF** → ForeFlight. Does it go to *Documents*? *Settles: the brief's way to ForeFlight in I9.*
+
+The answers settle §3.2's defaults. Until they are in, EZ/PZ offers every path that is documented. Not part of this run: whether ForeFlight TAK
+takes CoT shapes (EZ/PZ sends none yet; `docs/TAK_INTEGRATION_PLAN.md`).
 
 ### 3.10 Other apps
 
@@ -695,7 +739,7 @@ until the app plans and exports on its own. Weeks are rough, for one person with
 | **I4 LZ/PZ** *(built 2026-11-25: `CoreDocuments` and `LzScene` in `EZPZCore`, `CoreSymbols` beside SwiftDraw 0.30.0 in `EZPZData`, `FeatureWorkspace` in `EZPZFeatures`; made, analysed, planned, dragged, turned and named by touch on the iPad mini (A20 Pro) simulator in both orientations against a local API; an LZ/PZ made there read by the web's normalizer unchanged, and the web's fixture document opened there unchanged until edited. The measurement line and backstops (sketched, the arrow moved and aimed) built 2026-11-26 and tried by touch on the iPad mini and the iPhone 18 Pro. The rail's *More*, the weather kept in a file and the UH-60 from Android's `uh60.svg` built the same day. Not built yet: the web's silhouettes of the other airframes; the Library page is I5's; the Pencil is untried, the simulator having none)* | Workspace (open set, autosave, Save as naming, Library records), analysis (SAM, slope by heading, contours, profile, opacity, LZ box), weather tiles, every graphic with drag, turn, the held bar and the tool rail, **backstops** (sketched, the arrow moved and aimed), the measurement line, graphics drawn smaller as the map zooms out, units with `CoreSymbols` (JavaScriptCore, presets, SwiftDraw), aircraft profiles, boundary drawing with Pencil | `workspace/*`, `planning/*`, `symbols/*` (`script.json` against JavaScriptCore); an LZ made on the iPad opens unchanged on the web, and the reverse | 2 |
 | **I5 Routes and files** *(built 2026-11-26; the leg doghouses, sets moved and combined, undo across documents and the iPad's nav-log table on 2026-12-01, the first two held to `routes/doghouses.json` and `routes/combine.json`, which the web recorded for them; `.LPS` out, threats brought in and overlays kept in the Library wait for their routes in `contracts/openapi.yaml`, overlays being this session's only. Tried by touch on the iPad mini (A20 Pro) and the iPhone 18 Pro against a local API: AGENTS.md §17, *I5*)* | Routes panel and plan (iPhone pages, iPad nav-log table), **the FLOT, phase lines and control measures** (drawn, flipped, named, their own sets), a doghouse on each leg, sets made, moved between and combined, undo across documents, `CoreFormats` (`MsnxReader`, `MsnxWriter`, `MsnxMutator`, `LegsText`, `SqliteReader`, `ThsReader`, `ThsExport`, `FileKinds`, `RouteHandoff`), local points (made by hand too; `.LPS` and GPX out), routes from `.fpl` and `.gpx` and overlays from `.kmz` and `.kml`, Import menu, review, Imports panel, documents from other apps and drag and drop, the Library page; **F1: *Open in ForeFlight* and GPX/FPL by share sheet, a whole set as one GPX** | `msnx/*`, `sqlite/*`, `threats/*`, `routes/handoff.json`, `routes/handoff-set.json`, `routes/doghouses.json`, `routes/combine.json`, `planning/controlMeasures.json`; a real AMPS mission round-trips | 2 |
 | **I6 Threats** *(built 2026-12-18 to 24: `ThreatsWorkspace`, `ThreatStore`, `ThreatSetRepository`, `ThreatMasks`, `ThreatVault` and the LZ card's form in `CoreDocuments`, `ThsWriter` (GRDB) and `QrCode` in `EZPZData`, the panel, form, card and grid sheets in `EZPZFeatures`. Tried by touch on the iPad mini (A20 Pro) and the iPhone 18 Pro against a local API, the iPhone with an account without cloud save: AGENTS.md §17, *I6*)* | Threats panel and form, **threat sets in the Library** (written as they change, masks kept with their threats; the sealed file only without `threats` or `cloud_save`), `.ths` written on the device, terrain mask; **F2: threats as KMZ** (the server's KMZ, by the explicit button); grid sharing with QR; the LZ card (snapshot, `.xlsx` from the server, PDF on the device) | `threats/export.json`, `sqlite/tables.json`'s `threats.ths`, `threats/kmz.json` | 1 |
-| **I7 ForeFlight hub** *(in part, 2026-12-24: the web's `feature/foreflight/` and `foreflight/*` fixtures; on iOS the `ForeFlight` module, `ForeFlightWorkspace`, the sheet, links with their share-sheet stand-ins, a GPX per route of a set, a route dragged out; the overlay job's routes in the spec. Not yet: App Intents, the mission overlay on iOS, PDFs as waypoint documents: AGENTS.md §17, *I7*)* | On the web first: `feature/foreflight/` and its fixtures. Then iOS: `ForeFlight` module (KML writers per kind, names, CSV, manifest, simple-ring check, content pack), the *Send to ForeFlight* sheet, App Intents, iPad drag out, the export cache rules; **F3–F6** (LZ/PZs with backstops, control measures, grid, local points, LZ card and brief PDFs as waypoint documents), **the mission overlay** (pieces from `MLNMapSnapshotter`, the server's job, MBTiles or GeoTIFF) | `foreflight/*`; **the owner's device run of §3.9** | 1 |
+| **I7 ForeFlight hub** *(built 2026-12-24: the web's `feature/foreflight/` and `foreflight/*` fixtures; on iOS the `ForeFlight` module, `ForeFlightWorkspace`, the sheet, links with their share-sheet stand-ins, a GPX per route of a set, a route and the whole pack dragged out, LZ cards on their waypoints, the two App Intents, and the mission overlay from `MLNMapSnapshotter` pieces to the server's job. Left: the owner's device run, §3.9; the brief's PDF, with I9: AGENTS.md §17, *I7*)* | On the web first: `feature/foreflight/` and its fixtures. Then iOS: `ForeFlight` module (KML writers per kind, names, CSV, manifest, simple-ring check, content pack), the *Send to ForeFlight* sheet, App Intents, iPad drag out, the export cache rules; **F3–F6** (LZ/PZs with backstops, control measures, grid, local points, LZ card and brief PDFs as waypoint documents), **the mission overlay** (pieces from `MLNMapSnapshotter`, the server's job, MBTiles or GeoTIFF) | `foreflight/*`; **the owner's device run of §3.9** | 1 |
 | **I8 Mission packs** | `CoreMissionPacks` (ops, diff, session, own fields, sentences, history, client, engine, invitations; every item kind, `threatset` and a `CONTROL MEASURES` route item included), GRDB pack store held to `PackStoreContract`, the editors' join, the live stream, and every pack screen (switcher, Pack panel, read-only, finished, pointers, new pack, members, teams, copies, update, kept edits) | `packs/*` strictly; `PackScenarioBook` on the fake, GRDB and the real server; two devices (an iPad and the web) end to end | 2.5 |
 | **I9 Brief** | `CoreBrief` (compile, light, strips with the fdlibm port, strip grid, sandtable steps and fit, the setup's edits), the iPad setup, PDFKit review, Share and Save, the sandtable (and on an external display), iPhone reading; **the brief to ForeFlight Documents** | `brief/*` bit for bit; `contracts/briefs` byte for byte | 1.5 |
 | **I10 3D** | `CoreScene3D` (frame, readers, camera, tile choice, budgets, terrain and imagery tiling, routes in 3D, compass), the Metal renderer (points with attenuation and eye-dome lighting, log depth, terrain, imagery, route lines, curtains, labels), streaming with `frame`, the tileset cache, build on save | `viewer3d/*`; Metal's validation layer on in tests; simulator screenshots against the web's view at the Ellijay LZ | 2 |
