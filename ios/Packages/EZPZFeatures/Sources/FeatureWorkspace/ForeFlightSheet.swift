@@ -12,8 +12,12 @@ public struct ForeFlightSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
 
-    public init(workspace: ForeFlightWorkspace) {
+    /// Opens the mission overlay's sheet in place of this one.
+    private let overlay: () -> Void
+
+    public init(workspace: ForeFlightWorkspace, overlay: @escaping () -> Void) {
         self.workspace = workspace
+        self.overlay = overlay
         _name = State(initialValue: workspace.defaultName)
     }
 
@@ -87,6 +91,11 @@ public struct ForeFlightSheet: View {
                 }
                 if let error = workspace.error {
                     Section { Text(error).foregroundStyle(palette.error) }
+                }
+                Section {
+                    Button("Make one picture instead…", systemImage: "square.3.layers.3d", action: overlay).disabled(workspace.building)
+                } footer: {
+                    Text("A mission overlay: everything on the map but the LZ/PZ as one map layer, with or without the USGS topo map.")
                 }
                 Section {
                     Text(

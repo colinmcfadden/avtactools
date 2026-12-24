@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// One request as it goes on the wire.
 public struct HTTPRequest: Sendable {
@@ -36,6 +37,23 @@ public struct HTTPResponse: Sendable {
 /// answer throws `ApiError.network`, saying whether the request may have reached the server; cancellation throws `CancellationError`.
 public protocol Transport: Sendable {
     func send(_ request: HTTPRequest) async throws -> HTTPResponse
+
+    /// Brings an answer's body to `file`, never held whole: a mission overlay may be a gigabyte. Only a 2xx is written there; any other
+    /// answer's body comes back in the response. `progress` is told how much has come, from 0 to 1, where the server said how much there is.
+    func download(_ request: HTTPRequest, to file: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> HTTPResponse
+}
+
+extension Transport {
+    public func download(_ request: HTTPRequest, to file: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> HTTPResponse
+    {
+        var answer = try await send(request)
+        if (200..<300).contains(answer.status) {
+            try answer.body.write(to: file, options: .atomic)
+            answer.body = Data()
+        }
+        progress(1)
+        return answer
+    }
 }
 
 /// The transport over `URLSession`. An ephemeral configuration: no cookies, no cache on disk, no credential store, since nothing the
@@ -58,21 +76,60 @@ public final class URLSessionTransport: Transport {
         return configuration
     }
 
-    public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+    private static func wire(_ request: HTTPRequest) -> URLRequest {
         var url = URLRequest(url: request.url, timeoutInterval: request.timeout)
         url.httpMethod = request.method
         for header in request.headers { url.setValue(header.value, forHTTPHeaderField: header.name) }
         url.httpBody = request.body
+        return url
+    }
+
+    private static func answer(_ response: URLResponse, _ body: Data) throws -> HTTPResponse {
+        guard let http = response as? HTTPURLResponse else {
+            throw ApiError.network("The server's answer was not HTTP.", requestMayHaveBeenSent: true)
+        }
+        var headers: [String: String] = [:]
+        for (name, value) in http.allHeaderFields {
+            if let name = name as? String, let value = value as? String { headers[name] = value }
+        }
+        return HTTPResponse(status: http.statusCode, headers: headers, body: body)
+    }
+
+    public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         do {
-            let (data, response) = try await session.data(for: url)
-            guard let http = response as? HTTPURLResponse else {
-                throw ApiError.network("The server's answer was not HTTP.", requestMayHaveBeenSent: true)
+            let (data, response) = try await session.data(for: Self.wire(request))
+            return try Self.answer(response, data)
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw Self.classify(error)
+        }
+    }
+
+    /// Watches one download's progress: URLSession's async download tells its delegate only of the task.
+    private final class Watch: NSObject, URLSessionTaskDelegate, Sendable {
+        let told: @Sendable (Double) -> Void
+        private let seen = Mutex<NSKeyValueObservation?>(nil)
+
+        init(_ told: @escaping @Sendable (Double) -> Void) { self.told = told }
+
+        func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+            let observation = task.progress.observe(\.fractionCompleted) { [told] progress, _ in told(progress.fractionCompleted) }
+            seen.withLock { $0 = observation }
+        }
+    }
+
+    public func download(_ request: HTTPRequest, to file: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> HTTPResponse
+    {
+        do {
+            let (made, response) = try await session.download(for: Self.wire(request), delegate: Watch(progress))
+            defer { try? FileManager.default.removeItem(at: made) }
+            let answer = try Self.answer(response, Data())
+            guard (200..<300).contains(answer.status) else {
+                return try Self.answer(response, (try? Data(contentsOf: made)) ?? Data())
             }
-            var headers: [String: String] = [:]
-            for (name, value) in http.allHeaderFields {
-                if let name = name as? String, let value = value as? String { headers[name] = value }
-            }
-            return HTTPResponse(status: http.statusCode, headers: headers, body: data)
+            try? FileManager.default.removeItem(at: file)
+            try FileManager.default.moveItem(at: made, to: file)
+            return answer
         } catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
             throw Self.classify(error)

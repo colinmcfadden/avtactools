@@ -71,6 +71,12 @@ struct DtoFixtureTests {
         "threat-mask": one(ThreatMaskDto.self),
         "threat-mask: nothing to show": one(ThreatMaskDto.self),
         "threat-mask: no radar sees anything at a band that is not viewable": one(ThreatMaskDto.self),
+        "overlay-jobs: create": one(OverlayJobDto.self),
+        "overlay-jobs: pieces": one(OverlayJobDto.self),
+        "overlay-jobs: start": one(OverlayJobDto.self),
+        "overlay-jobs: waiting to be made": one(OverlayJobDto.self),
+        "overlay-jobs: made": one(OverlayJobDto.self),
+        "overlay-jobs: failed": one(OverlayJobDto.self),
         "elevations": one(ElevationsResponse.self),
         "elevations: no points": one(ElevationsResponse.self),
         "elevations: sampling fails": one(ElevationsResponse.self),
@@ -94,7 +100,8 @@ struct DtoFixtureTests {
         "logout", "lz: delete", "route: delete", "pointset: delete", "brief: delete", "threatset: delete", "aircraft: delete",
         "account deletion",
         // Files, taken as they come.
-        "threats-kmz", "threats-kmz: as kml", "generate-excel",
+        "threats-kmz", "threats-kmz: as kml", "generate-excel", "overlay-jobs: the file", "overlay-jobs: part of the file",
+        "overlay-jobs: delete", "overlay-jobs: delete one that is gone",
     ]
 
     /// The routes this step's client calls. Every success recorded for them must have a decoder above.
@@ -102,6 +109,7 @@ struct DtoFixtureTests {
         "/api/config", "/api/auth/", "/api/lz", "/api/routes", "/api/pointsets", "/api/briefs", "/api/threatsets",
         "/api/aircraft-profiles", "/api/sync/changes", "/api/analyze-field", "/api/terrain-analysis", "/api/elevations", "/api/weather",
         "/api/route-winds", "/api/threat-mask", "/api/threats-kmz", "/api/generate-excel",
+        "/api/overlay-jobs",
     ]
 
     @Test(arguments: decoders.keys.sorted())

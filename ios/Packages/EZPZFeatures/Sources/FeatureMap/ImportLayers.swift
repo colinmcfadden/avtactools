@@ -100,9 +100,14 @@ public struct PointNamesOverlay: View {
     public var body: some View {
         let _ = store.drawn
         let middle = store.middle
-        let labels = store.points.labelled(zoom: store.camera?.zoom ?? 0, middle: middle) { at in
-            store.point(of: at).map { ScreenPoint(x: $0.x, y: $0.y) }
-        }
+        let labels =
+            if let named = store.namedPoints {
+                named.compactMap { pin in store.near(pin.at).map { (pin: pin, at: ScreenPoint(x: $0.x, y: $0.y)) } }
+            } else {
+                store.points.labelled(zoom: store.camera?.zoom ?? 0, middle: middle) { at in
+                    store.point(of: at).map { ScreenPoint(x: $0.x, y: $0.y) }
+                }
+            }
         ZStack(alignment: .topLeading) {
             ForEach(Array(labels.enumerated()), id: \.offset) { _, item in
                 MapWords(item.pin.name, bold: item.pin.held).fixedSize().position(x: item.at.x, y: item.at.y - 16)

@@ -27,7 +27,8 @@ public struct MeasuresOverlay: View {
                     drawDraft(scene, in: &context)
                 }
                 ForEach(Array(drawn.enumerated()), id: \.offset) { _, item in
-                    ForEach(Array(item.labels.enumerated()), id: \.offset) { _, label in
+                    // One well off what is drawn is left out: laid out there, it empties a picture drawn once (`MapStore.near`).
+                    ForEach(Array(item.labels.filter { near($0.at, geometry.size) }.enumerated()), id: \.offset) { _, label in
                         LineLabel(label: label)
                     }
                 }
@@ -35,6 +36,10 @@ public struct MeasuresOverlay: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func near(_ at: CGPoint, _ size: CGSize) -> Bool {
+        CGRect(origin: .zero, size: size).insetBy(dx: -1500, dy: -1500).contains(at)
     }
 
     private func stroke(_ points: [CGPoint]) -> Path {
@@ -90,9 +95,12 @@ public struct MeasuresOverlay: View {
 /// line on its edge (the web's `labelShift`). Text, never markup: anyone in a pack may have typed it.
 private struct LineLabel: View {
     let label: MeasuresScene.Label
-    @State private var size: CGSize = .zero
 
     var body: some View {
+        PlacedBySize(at: label.at, fx: label.fx, fy: label.fy) { words }
+    }
+
+    private var words: some View {
         Text(label.text)
             .font(.system(size: 12, weight: label.flot ? .bold : .heavy))
             .tracking(0.5)
@@ -107,7 +115,5 @@ private struct LineLabel: View {
                     }
             )
             .fixedSize()
-            .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
-            .position(x: label.at.x + label.fx * size.width / 2, y: label.at.y + label.fy * size.height / 2)
     }
 }

@@ -104,10 +104,8 @@ private struct ThreatMarker: View {
                     .rotationEffect(.degrees(45))
                     .position(at)
             }
-            MapWords(pin.name, bold: pin.held)
-                // Beside the symbol, from the point where its words begin.
-                .alignmentGuide(.leading) { _ in -(at.x + 20) }
-                .alignmentGuide(.top) { _ in -(at.y - 20) }
+            // Beside the symbol, from the point where its words begin.
+            PlacedBySize(at: CGPoint(x: at.x + 20, y: at.y - 20), fx: 1, fy: 1) { MapWords(pin.name, bold: pin.held).fixedSize() }
         }
         .task(id: pin.sidc) {
             // A symbol of the last code never stands for the new one.

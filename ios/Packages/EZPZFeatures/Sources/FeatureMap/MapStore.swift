@@ -1,3 +1,4 @@
+import CoreFormats
 import CoreGeo
 import CoreMap
 import CoreModel
@@ -186,6 +187,18 @@ public final class MapStore {
         if gridShown { settleGrid() }
     }
 
+    /// The ground on the screen, between what the frame covers: the box round it when the map is turned.
+    public var shownBox: OverlayBox? {
+        guard let view, view.bounds.width > 0 else { return nil }
+        let r = view.bounds.inset(by: view.contentInset)
+        let corners = [(r.minX, r.minY), (r.maxX, r.minY), (r.minX, r.maxY), (r.maxX, r.maxY)].map {
+            view.convert(CGPoint(x: $0.0, y: $0.1), toCoordinateFrom: view)
+        }
+        let lats = corners.map(\.latitude)
+        let lons = corners.map(\.longitude)
+        return OverlayBox(south: lats.min()!, west: lons.min()!, north: lats.max()!, east: lons.max()!)
+    }
+
     // -- What the map says ----------------------------------------------------------------------------------------
 
     func cameraMoved(byHand: Bool) {
@@ -258,6 +271,12 @@ public final class MapStore {
 
     /// A picture drawn once, in place of the live view: its size, its zoom and where a place is on it (`CardCapture`).
     @ObservationIgnored private var projection: (size: CGSize, zoom: Double, point: (LatLon) -> CGPoint)?
+
+    /// Set for a picture drawn in pieces: the points named in it, chosen once for the whole of it, so no name is on one piece and not the
+    /// next. Nil: the names are chosen as the view has them.
+    @ObservationIgnored var namedPoints: [PointScene.Pin]?
+    /// The least a leg's doghouse is drawn at.
+    @ObservationIgnored var leastDoghouse = RouteDoghouses.minScale
 
     /// A store of its own showing what `map` shows, with nothing held, for a picture drawn off the screen.
     static func still(of map: MapStore) -> MapStore {

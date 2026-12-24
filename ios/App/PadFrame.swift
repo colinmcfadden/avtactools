@@ -119,7 +119,7 @@ struct PadFrame: View {
             {
                 frame.inspector.toggle()
             }
-            AccountMenu(display: display)
+            AccountMenu(display: display, overlay: { frame.overlay = OverlaySubject(map) })
         }
     }
 

@@ -37,6 +37,8 @@ final class AppServices {
     let overlays: OverlayWorkspace
     /// Send to ForeFlight: the open mission as one content pack.
     let foreFlight: ForeFlightWorkspace
+    /// The mission as one picture, made by the server from the pieces drawn here.
+    let missionOverlay: MissionOverlayMaker
     /// The files brought in, waiting for the review.
     let imports: ImportQueue
     private let mapHandler: MapHandler
@@ -116,6 +118,7 @@ final class AppServices {
             })
         overlays = OverlayWorkspace()
         foreFlight = ForeFlightWorkspace(lz: lz, routes: routes, measures: measures, points: points, threats: threats)
+        missionOverlay = MissionOverlayMaker(api: client)
         imports = ImportQueue()
         mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, threats: threats, map: map)
         map.interaction = mapHandler
@@ -269,6 +272,7 @@ final class AppServices {
         measures.signedOut()
         await threats.signedOut()
         overlays.signedOut()
+        missionOverlay.signedOut()
         imports.signedOut()
         SharedFiles.clearAll()
         affiliation.useDifferentAddress()

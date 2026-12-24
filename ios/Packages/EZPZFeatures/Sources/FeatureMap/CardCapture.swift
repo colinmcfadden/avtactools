@@ -24,7 +24,6 @@ public struct CardCaptureError: LocalizedError {
 public enum CardCapture {
     /// Pixels to the point: 1,989 by 1,665, sharp on a printed page.
     static let scale = 3.0
-    static let wait = Duration.seconds(45)
 
     /// `map` is where the scenes and the base map are read; nothing of it is changed.
     public static func picture(of map: MapStore, area: CaptureArea) async throws -> CardPicture {
@@ -48,9 +47,9 @@ public enum CardCapture {
         options.scale = scale
         options.showsLogo = false
         options.showsAttribution = false
-        let dresser = Dresser(still: still, naip: naip.map { ($0, area.box) })
-        let snapshot = try await Shooting(options, dresser).shoot().map
-        let symbols = await symbols(still)
+        let dresser = StillMap.Dresser(still: still, naip: naip.map { ($0, area.box) })
+        let snapshot = try await StillMap.Shooting(options, dresser, what: "The card's map").shoot().map
+        let symbols = await StillMap.symbols(still, scale: scale)
         still.project(size: size, zoom: area.zoom, center: area.center) { at in
             let p = area.point(at)
             return CGPoint(x: p.x, y: p.y)
@@ -64,7 +63,7 @@ public enum CardCapture {
                 MeasuresOverlay(store: still)
                 PointNamesOverlay(store: still)
             }
-            .frame(width: size.width, height: size.height)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipped()
             .environment(\.displayScale, scale)
             .environment(\.stillSymbols, symbols))
@@ -80,67 +79,6 @@ public enum CardCapture {
         return CardPicture(jpeg: jpeg, map: words)
     }
 
-    /// A snapshot handed from MapLibre's answer on the main queue to this actor, which is the same thread.
-    private struct Shot: @unchecked Sendable { let map: MLNMapSnapshot }
-
-    /// One snapshot, and what ends the wait for it: the map drawn, a fault, too long a wait, or nobody wanting it any more.
-    @MainActor private final class Shooting {
-        private let snapshotter: MLNMapSnapshotter
-        /// The snapshotter holds its delegate weakly.
-        private let dresser: Dresser
-        private var done: CheckedContinuation<Shot, any Error>?
-
-        init(_ options: MLNMapSnapshotOptions, _ dresser: Dresser) {
-            snapshotter = MLNMapSnapshotter(options: options)
-            self.dresser = dresser
-            snapshotter.delegate = dresser
-        }
-
-        func shoot() async throws -> Shot {
-            let late = Task {
-                try await Task.sleep(for: wait)
-                finish(.failure(CardCaptureError(words: "The card's map took too long to come. Check the connection and try again.")))
-            }
-            defer { late.cancel() }
-            return try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { waiting in
-                    done = waiting
-                    if Task.isCancelled { return finish(.failure(CancellationError())) }
-                    snapshotter.start { shot, _ in
-                        let shot = shot.map(Shot.init)
-                        MainActor.assumeIsolated {
-                            self.finish(
-                                shot.map(Result.success)
-                                    ?? .failure(
-                                        CardCaptureError(words: "The card's map could not be drawn. Check the connection and try again.")))
-                        }
-                    }
-                }
-            } onCancel: {
-                Task { @MainActor in self.finish(.failure(CancellationError())) }
-            }
-        }
-
-        private func finish(_ result: Result<Shot, any Error>) {
-            guard let waiting = done else { return }
-            done = nil
-            if case .failure = result { snapshotter.cancel() }
-            waiting.resume(with: result)
-        }
-    }
-
-    /// Every symbol the card needs, drawn before it is: a picture drawn once has no later frame for one to arrive in.
-    private static func symbols(_ still: MapStore) async -> [SymbolSpec: RenderedSymbol] {
-        let units = still.lz.scene.units.compactMap { u in
-            u.sidc.map { SymbolSpec(sidc: $0, uniqueDesignation: u.uniqueDesignation, higherFormation: u.higherFormation) }
-        }
-        var drawn: [SymbolSpec: RenderedSymbol] = [:]
-        for spec in Set(units + still.threats.pins.map { SymbolSpec(sidc: $0.sidc) }) {
-            if case .drawn(let symbol) = await SymbolRenderer.shared.render(spec, scale: scale) { drawn[spec] = symbol }
-        }
-        return drawn
-    }
-
     /// NAIP's image of the area, or nil when none comes in time. A fault comes back as a 200 with JSON in it, so it must be an image.
     private static func image(at url: URL) async -> UIImage? {
         let configuration = URLSessionConfiguration.ephemeral
@@ -149,39 +87,6 @@ public enum CardCapture {
             let http = response as? HTTPURLResponse, http.statusCode == 200, http.mimeType?.hasPrefix("image/") == true
         else { return nil }
         return UIImage(data: data)
-    }
-
-    /// Puts NAIP's image over the base and the map's own layers over both, once the snapshot's style has loaded.
-    @MainActor private final class Dresser: NSObject, @MainActor MLNMapSnapshotterDelegate {
-        let coordinator: MapLibreMap.Coordinator
-        let naip: (UIImage, ChartBox)?
-
-        init(still: MapStore, naip: (UIImage, ChartBox)?) {
-            coordinator = MapLibreMap.Coordinator(store: still)
-            self.naip = naip
-        }
-
-        func mapSnapshotter(_ snapshotter: MLNMapSnapshotter, didFinishLoading style: MLNStyle) {
-            // MapLibre offers its renderer a frame at every change to the style, and the first with everything loaded is the picture:
-            // with the base's tiles at hand, that was one before the plan was on it. A source not yet loaded holds the picture back
-            // until it is taken away (before its file, which is not there, is missed); that offers no frame, so one last layer does.
-            let hold = MLNShapeSource(
-                identifier: "card-hold", url: FileManager.default.temporaryDirectory.appending(path: "ezpz-card-hold.geojson"), options: nil
-            )
-            style.addSource(hold)
-            defer {
-                style.removeSource(hold)
-                let last = MLNBackgroundStyleLayer(identifier: "card-ready")
-                last.isVisible = false
-                style.addLayer(last)
-            }
-            if let (image, box) = naip, let base = style.layer(withIdentifier: "base") {
-                let source = MLNImageSource(identifier: "card-naip", coordinateQuad: MLNCoordinateQuad(box), image: image)
-                style.addSource(source)
-                style.insertLayer(MLNRasterStyleLayer(identifier: "card-naip", source: source), above: base)
-            }
-            coordinator.installPlan(in: style)
-        }
     }
 }
 

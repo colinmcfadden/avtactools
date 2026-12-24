@@ -1,4 +1,5 @@
 import CoreDocuments
+import CoreFormats
 import CoreModel
 import DesignSystem
 import FeatureMap
@@ -156,7 +157,22 @@ struct ImportPresenters: ViewModifier {
                 .environment(\.palette, palette)
             }
             .sheet(isPresented: $frame.foreFlight) {
-                ForeFlightSheet(workspace: services.foreFlight).environment(\.palette, palette)
+                ForeFlightSheet(workspace: services.foreFlight) {
+                    // One sheet at a time: the overlay's comes once this one has gone.
+                    frame.foreFlight = false
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(600))
+                        frame.overlay = OverlaySubject(map)
+                    }
+                }
+                .environment(\.palette, palette)
+            }
+            .sheet(item: $frame.overlay) { subject in
+                MissionOverlaySheet(
+                    maker: services.missionOverlay, content: subject.painter.content, shown: subject.shown, onTopo: subject.onTopo,
+                    defaultName: services.foreFlight.defaultName
+                ) { piece, plan in try await subject.painter.draw(piece, of: plan) }
+                .environment(\.palette, palette)
             }
             .sheet(item: $frame.library) { tab in
                 LibraryPage(
@@ -192,6 +208,23 @@ extension RootView {
     }
 }
 
+/// What a mission overlay is made of: the map as it was when it was asked for.
+@MainActor
+struct OverlaySubject: Identifiable {
+    let id = UUID()
+    let painter: OverlayPainter
+    let shown: OverlayBox?
+    let onTopo: Bool
+
+    init?(_ map: MapStore) {
+        guard let painter = try? OverlayPainter(map) else {
+            map.toast = "The overlay could not be begun."
+            return nil
+        }
+        (self.painter, shown, onTopo) = (painter, map.shownBox, map.style.id == "usgs-topo")
+    }
+}
+
 /// What the frame shows, kept across a change of frame: the panel chosen, whether the phone's frame is hidden.
 @MainActor @Observable
 final class FrameState {
@@ -209,6 +242,8 @@ final class FrameState {
     var library: LibraryPage.Tab?
     /// Send to ForeFlight's sheet.
     var foreFlight = false
+    /// The mission overlay being chosen or made, with what the map showed when it was asked for.
+    var overlay: OverlaySubject?
 
     /// The Library's tab for the panel showing.
     var libraryTab: LibraryPage.Tab {
@@ -310,12 +345,16 @@ struct AccountMenu: View {
     let display: DisplaySettings
     /// Opens Send to ForeFlight; nil where the frame has a button of its own for it (the iPad's row).
     var foreFlight: (() -> Void)?
+    var overlay: (() -> Void)?
     @Environment(AppServices.self) private var services
 
     var body: some View {
         Menu {
-            if let foreFlight, services.mayExport {
-                Section { Button("Send to ForeFlight…", systemImage: "airplane", action: foreFlight) }
+            if services.mayExport, foreFlight != nil || overlay != nil {
+                Section {
+                    if let foreFlight { Button("Send to ForeFlight…", systemImage: "airplane", action: foreFlight) }
+                    if let overlay { Button("Mission overlay…", systemImage: "square.3.layers.3d", action: overlay) }
+                }
             }
             Section(services.shell.auth.user.map { "Signed in as \($0.email)" } ?? "Not signed in") {
                 Toggle("Night mode", systemImage: "moon", isOn: Binding(get: { display.night }, set: { display.night = $0 }))

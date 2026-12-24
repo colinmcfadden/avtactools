@@ -21,7 +21,7 @@ public struct RouteDoghouseOverlay: View {
                         RouteDoghouseBox(box: d.box)
                             .offset(x: d.offsetX, y: d.offsetY)
                             .rotationEffect(.degrees(d.rotation - bearing))
-                            .scaleEffect(RouteDoghouses.scale(lengthPx0: d.lengthPx0, zoom: zoom))
+                            .scaleEffect(RouteDoghouses.scale(lengthPx0: d.lengthPx0, zoom: zoom, min: store.leastDoghouse))
                             .position(p)
                     }
                 }

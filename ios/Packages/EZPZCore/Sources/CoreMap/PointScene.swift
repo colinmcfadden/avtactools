@@ -40,7 +40,9 @@ public struct PointScene: Equatable, Sendable {
     public static let namesFromZoom = 11.0
     public static let maxNames = 40
 
-    public func labelled(zoom: Double, middle: ScreenPoint, project: (LatLon) -> ScreenPoint?) -> [(pin: Pin, at: ScreenPoint)] {
+    public func labelled(
+        zoom: Double, middle: ScreenPoint, most: Int = maxNames, project: (LatLon) -> ScreenPoint?
+    ) -> [(pin: Pin, at: ScreenPoint)] {
         var placed: [(pin: Pin, at: ScreenPoint)] = []
         let projected = pins.compactMap { pin -> (Pin, ScreenPoint)? in
             guard !pin.name.isEmpty, let p = project(pin.at) else { return nil }
@@ -52,7 +54,7 @@ public struct PointScene: Equatable, Sendable {
             hypot($0.1.x - middle.x, $0.1.y - middle.y) < hypot($1.1.x - middle.x, $1.1.y - middle.y)
         }
         for (pin, p) in rest {
-            if placed.count >= Self.maxNames { break }
+            if placed.count >= most { break }
             // A name is about 70 by 16 points: one closer than that to another's place would sit on it.
             if placed.contains(where: { abs($0.at.x - p.x) < 70 && abs($0.at.y - p.y) < 18 }) { continue }
             placed.append((pin, p))

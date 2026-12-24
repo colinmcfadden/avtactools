@@ -12,6 +12,8 @@ public enum RouteDoghouses {
     public static let fullLegPt = 160.0
     /// The smallest it is drawn on the screen.
     public static let minScale = 0.4
+    /// In a mission overlay's file: what is written in one still reads when ForeFlight is zoomed in on it.
+    public static let minExportScale = 0.75
     /// The box's half-length along the leg and half-width across it, in points, and the gap kept between it and the line.
     public static let halfLengthPt = 58.0
     public static let halfWidthPt = 30.0

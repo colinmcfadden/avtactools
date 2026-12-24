@@ -140,7 +140,8 @@ struct PhoneFrame: View {
                         RowButton(title: "Library", symbol: "books.vertical", showTitle: false) { frame.library = frame.libraryTab }
                     }
                 }
-                AccountMenu(display: display) { frame.foreFlight = true }
+                AccountMenu(
+                    display: display, foreFlight: { frame.foreFlight = true }, overlay: { frame.overlay = OverlaySubject(map) })
             }
         }
         .frame(minHeight: Metrics.mapControl, alignment: .top)

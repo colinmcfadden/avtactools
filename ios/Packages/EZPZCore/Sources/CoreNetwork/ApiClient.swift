@@ -278,6 +278,8 @@ public actor ApiClient {
         public var form: [(String, String)]?
         /// A file part of the form, as the web sends a mission's `.msnx` (`msnx`). Only with `form`.
         public var file: FormFile?
+        /// More of them in the same form (a mission overlay's pieces).
+        public var files: [FormFile] = []
         /// The most an answer may hold; one longer is refused (`too_large`). Nil: no bound.
         public var maxBytes: Int?
         /// Whether the call needs the access token.
@@ -368,7 +370,7 @@ public actor ApiClient {
         if let form = call.form {
             let boundary = "ezpz-" + UUID().uuidString.lowercased()
             request.headers.append(("Content-Type", "multipart/form-data; boundary=\(boundary)"))
-            request.body = Self.multipart(form, call.file, boundary: boundary)
+            request.body = Self.multipart(form, [call.file].compactMap { $0 } + call.files, boundary: boundary)
         } else if let body = call.body {
             request.headers.append(("Content-Type", "application/json; charset=utf-8"))
             request.body = Data(body.serializedUTF8)
@@ -389,6 +391,15 @@ public actor ApiClient {
         return response
     }
 
+    /// A file the server made, by its own link (which carries its own permission, never the access token), brought to `file`.
+    func download(_ path: String, to file: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let request = HTTPRequest(
+            method: "GET", url: url(Call("GET", path)), headers: [(ClientInfo.header, clientInfo.value)], body: nil,
+            timeout: Self.heavyTimeoutSeconds)
+        let raw = try await transport.download(request, to: file, progress: progress)
+        guard (200..<300).contains(raw.status) else { throw Self.map(raw) }
+    }
+
     private func url(_ call: Call) -> URL {
         var url = base
         for segment in call.path.split(separator: "/") { url.append(path: String(segment)) }
@@ -403,7 +414,7 @@ public actor ApiClient {
         return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
     }
 
-    private static func multipart(_ form: [(String, String)], _ file: FormFile?, boundary: String) -> Data {
+    private static func multipart(_ form: [(String, String)], _ files: [FormFile], boundary: String) -> Data {
         var data = Data()
         func line(_ text: String) { data.append(Data((text + "\r\n").utf8)) }
         for (name, value) in form {
@@ -412,7 +423,7 @@ public actor ApiClient {
             line("")
             line(value)
         }
-        if let file {
+        for file in files {
             line("--" + boundary)
             line("Content-Disposition: form-data; name=\"\(quoted(file.field))\"; filename=\"\(quoted(file.name))\"")
             line("Content-Type: " + file.mediaType)

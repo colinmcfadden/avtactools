@@ -15,13 +15,18 @@ public enum ExportTemplates {
 /// first, and one that carries threats after an hour. Nothing leaves the device but
 /// what the person sends from the sheet.
 public enum SharedFiles {
-    static func write(_ file: ExportFile) -> URL? {
+    /// Where a file of `name` goes, the folder made and what is past keeping cleared; nil for no name at all.
+    static func place(_ name: String) -> URL? {
         let folder = FileManager.default.temporaryDirectory.appending(path: "exports", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         clearOld(folder)
-        let name = (file.fileName as NSString).lastPathComponent
+        let name = (name as NSString).lastPathComponent
         guard !name.isEmpty, name != ".", name != ".." else { return nil }
-        let url = folder.appending(path: name)
+        return folder.appending(path: name)
+    }
+
+    public static func write(_ file: ExportFile) -> URL? {
+        guard let url = place(file.fileName) else { return nil }
         do {
             try file.bytes.write(to: url, options: [.atomic, .completeFileProtection])
             return url
@@ -40,8 +45,9 @@ public enum SharedFiles {
         clearOld(FileManager.default.temporaryDirectory.appending(path: "exports", directoryHint: .isDirectory))
     }
 
-    /// The kinds that can carry threats, kept an hour; every other file is kept a day. A ForeFlight content pack (`zip`) may hold them.
-    private static let short: Set<String> = ["ths", "kmz", "kml", "zip"]
+    /// The kinds that can carry threats, kept an hour; every other file is kept a day. A ForeFlight content pack (`zip`) and a mission
+    /// overlay may hold them.
+    private static let short: Set<String> = ["ths", "kmz", "kml", "zip", "mbtiles", "tif"]
 
     private static func clearOld(_ folder: URL) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey]
