@@ -33,7 +33,11 @@ public struct ForeFlightSheet: View {
                 \.pack.routes, "Routes",
                 c.routes > 0 ? "\(Self.plural(c.routes, "route")), \(Self.plural(c.routePoints, "waypoint"))" : "No routes", c.routes > 0
             ),
-            (\.pack.lzs, "LZ/PZs", c.lzs > 0 ? "\(Self.plural(c.lzs, "LZ/PZ")) with their graphics and backstops" : "No LZ/PZs", c.lzs > 0),
+            (
+                \.pack.lzs, "LZ/PZs",
+                c.lzs > 0 ? "\(Self.plural(c.lzs, "LZ/PZ")) with \(c.lzs == 1 ? "its" : "their") graphics and backstops" : "No LZ/PZs",
+                c.lzs > 0
+            ),
             (
                 \.cards, "LZ cards",
                 workspace.cardCount > 0
