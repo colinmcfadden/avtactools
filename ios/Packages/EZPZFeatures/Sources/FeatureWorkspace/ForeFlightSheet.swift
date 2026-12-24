@@ -9,6 +9,8 @@ public struct ForeFlightSheet: View {
     @Bindable var workspace: ForeFlightWorkspace
     @State private var name: String
     @State private var sharing: SharedURL?
+    /// What came of a drag, where there is something to say.
+    @State private var dragged: String?
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
 
@@ -77,6 +79,17 @@ public struct ForeFlightSheet: View {
                 if let doing = workspace.doing { Section { ProgressView(doing).frame(maxWidth: .infinity) } }
                 if let error = workspace.error {
                     Section { Text(error).foregroundStyle(palette.error) }
+                }
+                // Beside ForeFlight on an iPad the window is a phone's width, with no toolbar: the sheet has the pack to drag.
+                if UIDevice.current.userInterfaceIdiom == .pad, sendable {
+                    Section {
+                        Label("Drag this onto ForeFlight beside EZ/PZ", systemImage: "hand.draw")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onDrag { PackDrag.provider(workspace, name: name) { dragged = $0 } }
+                            .accessibilityHint("Drags the content pack as a file. Send does the same with the share sheet.")
+                        if let dragged { Text(dragged).font(.footnote).foregroundStyle(palette.onSurfaceVariant) }
+                    }
                 }
                 if let leftOut = workspace.leftOut {
                     Section { Label(leftOut, systemImage: "exclamationmark.circle").foregroundStyle(palette.onSurface) }

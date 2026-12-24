@@ -132,6 +132,8 @@ struct PadFrame: View {
             if services.mayExport {
                 RowButton(title: "ForeFlight", symbol: "airplane", showTitle: titled) { frame.foreFlight = true }
                     .keyboardShortcut("f", modifiers: [.command, .shift])
+                    // Held, it is the mission itself, to drop on ForeFlight in another window.
+                    .onDrag { PackDrag.provider(services.foreFlight, name: services.foreFlight.defaultName) { map.toast = $0 } }
                     .accessibilityLabel("Send to ForeFlight")
             }
         }
