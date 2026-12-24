@@ -106,7 +106,8 @@ public final class ImportQueue {
         if threats == nil {
             refused.error = "Threats are turned off for this account, so this file cannot be brought in."
         } else if found.count > ThreatsWorkspace.maxImport {
-            refused.error = "This file holds \(found.count.formatted(.number.locale(Locale(identifier: "en_US")))) threats; the most it can import is 1,000."
+            refused.error =
+                "This file holds \(found.count.formatted(.number.locale(Locale(identifier: "en_US")))) threats; the most it can import is 1,000."
         } else {
             return detected
         }

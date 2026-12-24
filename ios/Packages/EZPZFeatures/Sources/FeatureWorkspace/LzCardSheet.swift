@@ -63,10 +63,14 @@ public struct LzCardSheet: View {
                 Section("The LZ/PZ") {
                     choice("Type", $form.label, LzCardForm.labels)
                     field("Name", $form.name)
-                    Menu("Suggest a name", systemImage: "lightbulb") {
+                    Menu {
                         ForEach(LzCardNames.suggestions(form.label, form.name).prefix(30), id: \.self) { name in
                             Button(name) { form.name = name }
                         }
+                    } label: {
+                        // The whole row, not only its words.
+                        Label("Suggest a name", systemImage: "lightbulb").frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     field("Objective", $form.objective)
                     field("MGRS grid", $form.mgrs)

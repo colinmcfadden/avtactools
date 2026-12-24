@@ -56,6 +56,17 @@ func workspace() async throws -> LzWorkspace {
         #expect(w.session.activeId == made.id)
     }
 
+    @Test func oneDeletedSinceIsNotOpenedNorToldOfAtSignIn() async throws {
+        let w = try await workspace()
+        await w.restore()
+        let made = try #require(await w.newAt(LatLon(lat: 34.6, lon: -84.2)))
+        await w.signedOut()
+        try await w.repository.delete(made.id)  // deleted elsewhere, as a pull would
+        await w.restore()
+        #expect(w.session.active == nil)
+        #expect(w.error == nil)
+    }
+
     @Test func aTapHoldsPutsDownAndIsTheFramesOnNothing() async throws {
         let w = try await workspace()
         _ = await w.newAt(LatLon(lat: 34.6, lon: -84.2))

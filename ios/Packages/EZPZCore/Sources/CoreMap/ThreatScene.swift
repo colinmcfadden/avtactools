@@ -45,7 +45,9 @@ public struct ThreatScene: Equatable, Sendable {
     }
 
     /// `masks` are those to draw, by the threat's id; `ringsOff` the threats whose rings this device leaves off (their markers stay).
-    public static func of(_ entries: [ThreatEntry], held: String? = nil, masks: [String: [Mask]] = [:], ringsOff: Set<String> = []) -> ThreatScene {
+    public static func of(
+        _ entries: [ThreatEntry], held: String? = nil, masks: [String: [Mask]] = [:], ringsOff: Set<String> = []
+    ) -> ThreatScene {
         let visible = entries.filter { $0.visible && $0.threat.lat.isFinite && $0.threat.lon.isFinite }
         func at(_ t: Threat) -> LatLon { LatLon(lat: t.lat, lon: t.lon) }
         return ThreatScene(
@@ -86,7 +88,9 @@ public struct ThreatScene: Equatable, Sendable {
 
 public enum ThreatHitTest {
     /// The nearest visible threat within a finger's reach; a later one wins a tie, being drawn over an earlier one.
-    public static func pick(_ scene: ThreatScene, at finger: ScreenPoint, reach: Double, project: (LatLon) -> ScreenPoint?) -> ThreatScene.Pin? {
+    public static func pick(
+        _ scene: ThreatScene, at finger: ScreenPoint, reach: Double, project: (LatLon) -> ScreenPoint?
+    ) -> ThreatScene.Pin? {
         var best: ThreatScene.Pin?
         var bestDistance = reach
         for pin in scene.pins {

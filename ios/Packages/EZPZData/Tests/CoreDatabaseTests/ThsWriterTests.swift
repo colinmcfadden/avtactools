@@ -42,13 +42,17 @@ import Testing
             let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).ths")
             defer { try? FileManager.default.removeItem(at: url) }
             try bytes.write(to: url)
-            return try DatabaseQueue(path: url.path).read { try String.fetchAll($0, sql: "SELECT type || name || coalesce(sql, '') FROM sqlite_master ORDER BY rowid") }
+            return try DatabaseQueue(path: url.path).read {
+                try String.fetchAll($0, sql: "SELECT type || name || coalesce(sql, '') FROM sqlite_master ORDER BY rowid")
+            }
         }
         #expect(try schema(built) == schema(try #require(Templates.threats())))
     }
 
     @Test func nothingOfItStaysBehind() throws {
-        let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("ths-") }
+        let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter {
+            $0.hasPrefix("ths-")
+        }
         #expect(left.isEmpty)
     }
 

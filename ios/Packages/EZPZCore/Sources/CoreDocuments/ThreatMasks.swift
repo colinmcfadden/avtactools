@@ -114,7 +114,9 @@ public final class ThreatMasks {
         display.changed = { [weak self] in self?.changed() }
     }
 
-    public static func wantsMask(_ threat: Threat) -> Bool { threat.radars.contains { $0.showMask && $0.bands.contains(where: \.viewable) } }
+    public static func wantsMask(_ threat: Threat) -> Bool {
+        threat.radars.contains { $0.showMask && $0.bands.contains(where: \.viewable) }
+    }
 
     /// Where the mask of the threat `id` is.
     public func state(_ id: String) -> MaskState {

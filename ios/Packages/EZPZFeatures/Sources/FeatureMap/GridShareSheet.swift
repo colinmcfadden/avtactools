@@ -41,8 +41,10 @@ public struct GridShareSheet: View {
                 if let mgrs {
                     let text = GridShare.shareText(mgrs, grid.at.lat, grid.at.lon, label: grid.label)
                     VStack(spacing: 16) {
-                        Text(text).font(.callout.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14).background(palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 14))
+                        Text(text).font(.callout.monospaced()).foregroundStyle(palette.onSurface).textSelection(.enabled).frame(
+                            maxWidth: .infinity, alignment: .leading
+                        )
+                        .padding(14).background(palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 14))
                         if palette.mode == .night && !asked {
                             Button("Show QR code", systemImage: "qrcode") { asked = true }.buttonStyle(.bordered)
                         } else if let code {

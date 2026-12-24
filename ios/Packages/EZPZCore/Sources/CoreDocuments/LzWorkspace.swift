@@ -142,7 +142,10 @@ public final class LzWorkspace {
         guard !restored else { return }
         restored = true
         await reload()
-        guard session.active == nil, let last = defaults.string(forKey: Keys.last), open.ids.contains(last) else { return }
+        // One gone since (deleted elsewhere, another account's) is the list to start from, not a fault to tell of.
+        guard session.active == nil, let last = defaults.string(forKey: Keys.last), open.ids.contains(last),
+            library.contains(where: { $0.id == last })
+        else { return }
         _ = await openLz(last)
     }
 

@@ -62,6 +62,20 @@ func routeWorkspace() -> RouteWorkspace {
         #expect(w.session.activeId == id)
     }
 
+    @Test func oneDeletedSinceIsNotOpenedNorToldOfAtSignIn() async throws {
+        let w = routeWorkspace()
+        await w.restore()
+        await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))
+        w.addAtCrosshair(LatLon(lat: 34.61, lon: -84.21))
+        w.finishDrawing()
+        let id = try #require(w.session.activeId)
+        await w.signedOut()
+        try await w.repository.delete(id)
+        await w.restore()
+        #expect(w.session.active == nil)
+        #expect(w.error == nil)
+    }
+
     @Test func aPointsRoleIsChangedByThePlansRules() async throws {
         let w = routeWorkspace()
         await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))

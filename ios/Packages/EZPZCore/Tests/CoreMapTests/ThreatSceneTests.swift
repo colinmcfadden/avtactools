@@ -11,14 +11,16 @@ import Testing
     private func entry(_ id: String, lat: Double = 34.5, lon: Double = -84.2, visible: Bool = true) -> ThreatEntry {
         ThreatEntry(
             id: id,
-            threat: Threat(name: id, milstdId: "SHGPEWMAI------", lat: lat, lon: lon, information: "", source: "", radars: Radars.defaultPair()),
+            threat: Threat(
+                name: id, milstdId: "SHGPEWMAI------", lat: lat, lon: lon, information: "", source: "", radars: Radars.defaultPair()),
             visible: visible)
     }
 
     @Test func aHiddenThreatDrawsNothingAndRingsOffLeavesItsMarker() {
         let mask = ThreatScene.Mask(id: "a-0", south: 1, west: 1, north: 2, east: 2, dataUri: "data:image/png;base64,AAAA")
         let scene = ThreatScene.of(
-            [entry("a"), entry("b", visible: false), entry("c"), entry("d", lat: .nan)], held: "c", masks: ["a": [mask], "b": [mask]], ringsOff: ["c"])
+            [entry("a"), entry("b", visible: false), entry("c"), entry("d", lat: .nan)], held: "c", masks: ["a": [mask], "b": [mask]],
+            ringsOff: ["c"])
         #expect(scene.pins.map(\.id) == ["a", "c"])
         #expect(scene.pins.map(\.held) == [false, true])
         #expect(scene.rings.map(\.threatId) == ["a", "a"])
