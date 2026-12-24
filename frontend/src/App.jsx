@@ -44,6 +44,8 @@ import { useMsnxImport } from "./feature/msnxImport/useMsnxImport";
 import { useAircraftProfiles } from "./feature/aircraft/useAircraftProfiles";
 import AircraftProfileModal from "./feature/aircraft/AircraftProfileModal";
 import { matchProfileToAircraft } from "./feature/aircraft/aircraftProfiles";
+import ForeFlightPackDialog from "./feature/foreflight/ForeFlightPackDialog";
+import { missionFromPack, missionFromSession } from "./feature/foreflight/missionSource";
 import { isOpenedSetId, useRouteSketch } from "./feature/msnxImport/useRouteSketch";
 import { defaultRoutePlan } from "./feature/msnxImport/routeCalc";
 import { useOverlays } from "./feature/overlays/useOverlays";
@@ -668,6 +670,8 @@ function App() {
   const [showThreatExport, setShowThreatExport] = useState(null);
   // The mission overlay dialog (feature/missionOverlay).
   const [showOverlay, setShowOverlay] = useState(false);
+  // Send to ForeFlight (feature/foreflight): the whole mission as one content pack.
+  const [showForeFlight, setShowForeFlight] = useState(false);
   // The top bar's Export menu: the whole mission as one image, and every open threat in one file.
   const exportKinds = [
     feat.exports && {
@@ -675,6 +679,12 @@ function App() {
       icon: "image",
       title: "Mission overlay",
       text: "Routes, control measures and threats as one layer · .mbtiles, .tif for ForeFlight",
+    },
+    feat.exports && {
+      kind: "foreflight",
+      icon: "send",
+      title: "Send to ForeFlight",
+      text: "The whole mission as one content pack · layers and waypoints",
     },
     feat.threats && {
       kind: "threats",
@@ -1989,7 +1999,7 @@ function App() {
         onImport={(kind) => pickers[kind]?.open()}
         canImport={{ msnx: feat.msnx_import && !inPack, ths: feat.threats, routefile: feat.routes }}
         exportKinds={exportKinds}
-        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : setShowThreatExport({ setId: null }))}
+        onExport={(kind) => (kind === "overlay" ? setShowOverlay(true) : kind === "foreflight" ? setShowForeFlight(true) : setShowThreatExport({ setId: null }))}
         pack={packs.topPack}
         packStatus={packs.topStatus ?? "live"}
         people={packPeople}
@@ -2836,6 +2846,19 @@ function App() {
           mapStyle={mapStyle}
           notify={toast}
           onClose={() => setShowOverlay(false)}
+        />
+      )}
+
+      {showForeFlight && (
+        <ForeFlightPackDialog
+          mission={
+            inPack
+              ? missionFromPack(packs.meta?.name || "MISSION", packs.items, aircraftProfiles)
+              : missionFromSession(activeDiagram?.name || "MISSION", diagrams, routeSets, shownPointSets, aircraftProfiles)
+          }
+          threatSets={feat.threats ? threatSets.sets : []}
+          notify={toast}
+          onClose={() => setShowForeFlight(false)}
         />
       )}
 

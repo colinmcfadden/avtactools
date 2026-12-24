@@ -286,7 +286,7 @@ The KML, CSV and content-pack writers are **formats**, and the web is the refere
 - **What the web has already** (since 2026-11-14 to 16): the route's and the route set's GPX (`foreflight.js`, `routes/handoff*.json`), the
   threats' KMZ and KML by set, and the mission overlay (`feature/missionOverlay/`, the server's `overlay_jobs.py`). iOS ports the first, calls
   the second and third, and draws the overlay's pieces itself.
-- **On the web**, add `feature/foreflight/` (`kmlExport.js`, `contentPack.js`): pure functions from the documents to the files' text and bytes
+- **On the web** (built in I7: `feature/foreflight/`, `kml.js`, `missionKml.js`, `contentPack.js`, `simpleRing.js`; AGENTS.md §4, *Send to ForeFlight*; the threats layer is the server's KML put in as it comes, not rewritten), add `feature/foreflight/` (`kmlExport.js`, `contentPack.js`): pure functions from the documents to the files' text and bytes
   (the LZ/PZs with their backstops, the control measures, the grid, the waypoints, the manifest), with JSZip, which the web already has. The web gains the same *Send to ForeFlight* (a download, to AirDrop from a Mac). It is small, and it
   keeps the three clients agreeing.
 - **Fixtures** in `contracts/fixtures/foreflight/`: KML per kind (routes, LZs with backstops, control measures, threats from fixed mask rings, grid), `user_waypoints.csv`, the

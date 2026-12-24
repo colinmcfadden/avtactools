@@ -1,0 +1,17 @@
+{
+  "description": "Whether a ring is simple (feature/foreflight/simpleRing.js, the port of backend/mask_rings.py's is_simple, which backend/tests/test_foreflight_rings.py holds to these cases): no point twice, no edge meeting another but its neighbours. `ring` is open, of [x, y].",
+  "generatedBy": "frontend/src/contracts/foreflightFixtures.test.js (UPDATE_CONTRACTS=1)",
+  "cases": [
+    {"name":"a square","ring":[[0,0],[10,0],[10,10],[0,10]],"simple":true},
+    {"name":"a triangle","ring":[[0,0],[10,0],[5,8]],"simple":true},
+    {"name":"three in a line","ring":[[0,0],[5,0],[10,0]],"simple":false},
+    {"name":"two points","ring":[[0,0],[10,0]],"simple":false},
+    {"name":"a bow tie","ring":[[0,0],[10,10],[10,0],[0,10]],"simple":false},
+    {"name":"a corner touching","ring":[[0,0],[4,0],[4,4],[8,4],[8,8],[4,8],[4,4],[0,4]],"simple":false},
+    {"name":"a narrow neck, still simple","ring":[[0,0],[3,0],[3,1],[4,1],[4,0],[7,0],[7,3],[4,3],[4,2],[3,2],[3,3],[0,3]],"simple":true},
+    {"name":"a spike back along an edge","ring":[[0,0],[10,0],[10,10],[10,5],[0,10]],"simple":false},
+    {"name":"a point on another edge","ring":[[0,0],[10,0],[10,10],[5,0],[0,10]],"simple":false},
+    {"name":"a concave ring","ring":[[0,0],[10,0],[10,10],[5,3],[0,10]],"simple":true},
+    {"name":"places","ring":[[-84.0828,34.7842],[-84.0815,34.7842],[-84.0815,34.7834],[-84.0828,34.7834]],"simple":true}
+  ]
+}
