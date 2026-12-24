@@ -62,23 +62,25 @@ public enum SharedFiles {
 }
 
 /// The system's share sheet over a file (AirDrop, Files, Mail, ForeFlight, ATAK...).
-struct ShareSheet: UIViewControllerRepresentable {
+public struct ShareSheet: UIViewControllerRepresentable {
     let urls: [URL]
 
-    init(url: URL) { urls = [url] }
-    init(urls: [URL]) { self.urls = urls }
+    public init(url: URL) { urls = [url] }
+    public init(urls: [URL]) { self.urls = urls }
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
+    public func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: urls, applicationActivities: nil)
     }
 
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    public func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 /// A file being shared, for `.sheet(item:)`.
-struct SharedURL: Identifiable {
-    let url: URL
-    var id: URL { url }
+public struct SharedURL: Identifiable {
+    public let url: URL
+    public var id: URL { url }
+
+    public init(url: URL) { self.url = url }
 }
 
 /// Several files shared together (a GPX for each route of a set), for `.sheet(item:)`.

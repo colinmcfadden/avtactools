@@ -452,6 +452,35 @@ public final class RouteWorkspace {
         return URL(string: RouteHandoff.foreFlightUrl(route))
     }
 
+    /// A route of an open set, for whoever asks from outside the app's screens (a shortcut).
+    public struct OpenRoute: Equatable, Sendable, Identifiable {
+        /// Its set's id and its own: a route's id is unique within its set.
+        public let id: String
+        public let name: String
+        public let set: String
+        public let link: URL
+        /// Its GPX, for a device without ForeFlight.
+        public let file: ExportFile
+    }
+
+    /// Every route of the open sets that ForeFlight can take (two points at least), as they are now.
+    public func openRoutes() async -> [OpenRoute] {
+        var out: [OpenRoute] = []
+        for id in open.ids {
+            let set = session.active?.id == id ? session.active : try? await repository.read(id)
+            guard let set else { continue }
+            for route in set.routes where route.points.count >= 2 {
+                guard let link = URL(string: RouteHandoff.foreFlightUrl(route)) else { continue }
+                out.append(
+                    OpenRoute(
+                        id: "\(id)/\(route.id)", name: route.name, set: set.name, link: link,
+                        file: ExportFile(
+                            fileName: RouteHandoff.fileName(route, extension: "gpx"), bytes: Data(RouteHandoff.gpx(route).utf8))))
+            }
+        }
+        return out
+    }
+
     // MARK: Routes
 
     /// Works on `routeId`: the map draws it heavier. Choosing the one held puts it down.

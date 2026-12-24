@@ -253,6 +253,21 @@ final class AppServices {
         await lz.aircraft.refreshQuietly()
     }
 
+    /// What a shortcut asked for, for the map's screen to do.
+    enum Asked: Equatable {
+        case mission
+        case route(RouteWorkspace.OpenRoute)
+    }
+    var asked: Asked?
+
+    /// Waits until the person is in, for a shortcut that may have started the app; what stands in the way, in words.
+    func readyForShortcut() async throws {
+        shell.start()
+        for _ in 0..<150 where shell.gate == .starting { try await Task.sleep(for: .milliseconds(100)) }
+        guard case .ready = shell.gate else { throw ShortcutError.notReady }
+        guard mayExport else { throw ShortcutError.noExports }
+    }
+
     var mayExport: Bool { shell.auth.user?.hasFeature("exports") == true }
 
     /// The open LZ/PZ's card picture, round its target, drawn from what the map shows.

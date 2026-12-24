@@ -48,6 +48,22 @@ func routeWorkspace() -> RouteWorkspace {
         #expect(w.notice == "Saved as HAWK.")
     }
 
+    @Test func aShortcutIsOfferedTheRoutesOfEveryOpenSet() async throws {
+        let w = routeWorkspace()
+        #expect(await w.openRoutes().isEmpty)
+        for name in ["hawk", "dove"] {
+            _ = await w.newSet(name)
+            await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))
+            w.addAtCrosshair(LatLon(lat: 34.61, lon: -84.21))
+            w.finishDrawing()
+        }
+        let routes = await w.openRoutes()
+        #expect(routes.map(\.set) == ["HAWK", "DOVE"])
+        #expect(Set(routes.map(\.id)).count == 2)
+        #expect(routes[0].link.absoluteString.hasPrefix("foreflightmobile://maps/search?q="))
+        #expect(routes[0].file.fileName.hasSuffix(".gpx") && !routes[0].file.bytes.isEmpty)
+    }
+
     @Test func signingInAgainBringsTheSetsAndTheOpenOneBack() async throws {
         let w = routeWorkspace()
         await w.restore()

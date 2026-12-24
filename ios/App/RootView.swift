@@ -15,6 +15,7 @@ struct RootView: View {
     let display: DisplaySettings
     @State private var frame = FrameState()
     @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
     @Environment(AppServices.self) private var services
 
     var body: some View {
@@ -64,6 +65,23 @@ struct RootView: View {
         .onChange(of: services.threats.offered) { _, offered in if !offered, frame.panel == .threats { frame.choose(.lz) } }
         // The form is presented from the frame's own sheet on a phone: a hidden frame comes back for it.
         .onChange(of: map.sharingGrid) { _, grid in if grid != nil { frame.hidden = false } }
+        .onChange(of: services.asked, initial: true) { _, asked in
+            guard let asked else { return }
+            services.asked = nil
+            // Whatever was open gives way: a sheet asked for under another is refused.
+            frame.clearSheets()
+            frame.hidden = false
+            Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                switch asked {
+                case .mission: frame.foreFlight = true
+                case .route(let route):
+                    openURL(route.link) { opened in
+                        if !opened, let url = SharedFiles.write(route.file) { frame.shared = SharedURL(url: url) }
+                    }
+                }
+            }
+        }
         .onChange(of: services.threats.editing != nil) { _, open in if open { frame.hidden = false } }
         .onChange(of: services.threats.notice) { _, words in
             if let words {
@@ -167,6 +185,7 @@ struct ImportPresenters: ViewModifier {
                 }
                 .environment(\.palette, palette)
             }
+            .sheet(item: $frame.shared) { ShareSheet(url: $0.url).presentationDetents([.medium, .large]) }
             .sheet(item: $frame.overlay) { subject in
                 MissionOverlaySheet(
                     maker: services.missionOverlay, content: subject.painter.content, shown: subject.shown, onTopo: subject.onTopo,
@@ -244,6 +263,12 @@ final class FrameState {
     var foreFlight = false
     /// The mission overlay being chosen or made, with what the map showed when it was asked for.
     var overlay: OverlaySubject?
+    /// A file for the share sheet, from a shortcut.
+    var shared: SharedURL?
+
+    func clearSheets() {
+        (card, library, overlay, shared, foreFlight, picking) = (nil, nil, nil, nil, false, false)
+    }
 
     /// The Library's tab for the panel showing.
     var libraryTab: LibraryPage.Tab {

@@ -1,3 +1,4 @@
+import AppIntents
 import CoreAuth
 import DesignSystem
 import FeatureAuth
@@ -16,7 +17,9 @@ struct EZPZApp: App {
     init() {
         let map = MapStore()
         _map = State(initialValue: map)
-        _services = State(initialValue: AppServices(map: map))
+        let services = AppServices(map: map)
+        _services = State(initialValue: services)
+        AppDependencyManager.shared.add(dependency: services)
     }
 
     var body: some Scene {
