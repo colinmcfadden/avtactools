@@ -19,6 +19,7 @@ let package = Package(
         .library(name: "CoreAuth", targets: ["CoreAuth"]),
         .library(name: "CoreDocuments", targets: ["CoreDocuments"]),
         .library(name: "CoreFormats", targets: ["CoreFormats"]),
+        .library(name: "ForeFlight", targets: ["ForeFlight"]),
         .library(name: "CoreTesting", targets: ["CoreTesting"]),
         .library(name: "CoreSyncTesting", targets: ["CoreSyncTesting"]),
     ],
@@ -63,6 +64,11 @@ let package = Package(
         .target(
             name: "CoreFormats",
             dependencies: ["CoreModel", "CorePlanning", "CoreGeo", "CoreJS", .product(name: "ZIPFoundation", package: "ZIPFoundation")]),
+        // Sending to ForeFlight (docs/IOS_PLAN.md §3): the mission's layers as KML, its places as user waypoints and the content pack
+        // that carries them, the web's feature/foreflight/ held byte for byte to contracts/fixtures/foreflight/.
+        .target(
+            name: "ForeFlight",
+            dependencies: ["CoreModel", "CoreGeo", "CorePlanning", "CoreJS", .product(name: "ZIPFoundation", package: "ZIPFoundation")]),
         // Reads contracts/fixtures and compares JSON with a tolerance, and starts the real Flask server for the live tests. Test
         // support only.
         .target(name: "CoreTesting", dependencies: ["CoreJS"]),
@@ -73,6 +79,9 @@ let package = Package(
         .testTarget(name: "CoreGeoTests", dependencies: ["CoreGeo", "CoreModel", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreMapTests", dependencies: ["CoreMap", "CoreGeo", "CoreModel", "CorePlanning", "CoreJS", "CoreTesting"]),
         .testTarget(name: "DesignTokensTests", dependencies: ["DesignTokens"]),
+        .testTarget(
+            name: "ForeFlightTests",
+            dependencies: ["ForeFlight", "CoreModel", "CoreJS", "CoreTesting", .product(name: "ZIPFoundation", package: "ZIPFoundation")]),
         .testTarget(name: "CoreNetworkTests", dependencies: ["CoreNetwork", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreSyncTests", dependencies: ["CoreSync", "CoreSyncTesting", "CoreNetwork", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreAuthTests", dependencies: ["CoreAuth", "CoreNetwork", "CoreSync", "CoreTesting"]),

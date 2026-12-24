@@ -177,7 +177,7 @@ export const contentPackFiles = (mission, { choices, threatsKml = null, attachme
     if (grid) add(`${root}/layers/${safeFileName(grid.name)}.kml`, grid);
     else skipped.push("The MGRS grid: the mission's area is too large for one");
   }
-  const waypoints = missionWaypoints(mission, { lzs: choices.lzs, routes: choices.routes, points: choices.points });
+  const waypoints = missionWaypoints(mission, { lzs: choices.lzs === true, routes: choices.routes === true, points: choices.points === true });
   if (waypoints.length) files.push({ path: `${root}/navdata/user_waypoints.csv`, text: waypointsCsv(waypoints) });
   list(attachments).forEach((doc) => {
     const waypoint = waypoints.find((w) => w.source?.lz === doc.lz);
