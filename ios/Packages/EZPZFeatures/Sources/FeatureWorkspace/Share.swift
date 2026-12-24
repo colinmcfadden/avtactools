@@ -40,8 +40,8 @@ public enum SharedFiles {
         clearOld(FileManager.default.temporaryDirectory.appending(path: "exports", directoryHint: .isDirectory))
     }
 
-    /// The kinds that can carry threats, kept an hour; every other file is kept a day.
-    private static let short: Set<String> = ["ths", "kmz", "kml"]
+    /// The kinds that can carry threats, kept an hour; every other file is kept a day. A ForeFlight content pack (`zip`) may hold them.
+    private static let short: Set<String> = ["ths", "kmz", "kml", "zip"]
 
     private static func clearOld(_ folder: URL) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey]
@@ -57,10 +57,13 @@ public enum SharedFiles {
 
 /// The system's share sheet over a file (AirDrop, Files, Mail, ForeFlight, ATAK...).
 struct ShareSheet: UIViewControllerRepresentable {
-    let url: URL
+    let urls: [URL]
+
+    init(url: URL) { urls = [url] }
+    init(urls: [URL]) { self.urls = urls }
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: urls, applicationActivities: nil)
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
@@ -70,4 +73,10 @@ struct ShareSheet: UIViewControllerRepresentable {
 struct SharedURL: Identifiable {
     let url: URL
     var id: URL { url }
+}
+
+/// Several files shared together (a GPX for each route of a set), for `.sheet(item:)`.
+struct SharedURLs: Identifiable {
+    let id = UUID()
+    let urls: [URL]
 }

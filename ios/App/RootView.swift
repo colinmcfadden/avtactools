@@ -155,6 +155,9 @@ struct ImportPresenters: ViewModifier {
                 }
                 .environment(\.palette, palette)
             }
+            .sheet(isPresented: $frame.foreFlight) {
+                ForeFlightSheet(workspace: services.foreFlight).environment(\.palette, palette)
+            }
             .sheet(item: $frame.library) { tab in
                 LibraryPage(
                     lz: services.lz, routes: services.routes, points: services.points, measures: services.measures,
@@ -204,6 +207,8 @@ final class FrameState {
     var card: LzCardSheet.Subject?
     /// The Library page, open at a tab.
     var library: LibraryPage.Tab?
+    /// Send to ForeFlight's sheet.
+    var foreFlight = false
 
     /// The Library's tab for the panel showing.
     var libraryTab: LibraryPage.Tab {
@@ -303,10 +308,15 @@ func lzMenuItems(_ services: AppServices, _ map: MapStore, _ press: MapPress) ->
 /// The account's menu: who is signed in, night mode, the version, sign-out (Android's `AccountButton`).
 struct AccountMenu: View {
     let display: DisplaySettings
+    /// Opens Send to ForeFlight; nil where the frame has a button of its own for it (the iPad's row).
+    var foreFlight: (() -> Void)?
     @Environment(AppServices.self) private var services
 
     var body: some View {
         Menu {
+            if let foreFlight, services.mayExport {
+                Section { Button("Send to ForeFlight…", systemImage: "airplane", action: foreFlight) }
+            }
             Section(services.shell.auth.user.map { "Signed in as \($0.email)" } ?? "Not signed in") {
                 Toggle("Night mode", systemImage: "moon", isOn: Binding(get: { display.night }, set: { display.night = $0 }))
                 if services.shell.auth.user != nil {

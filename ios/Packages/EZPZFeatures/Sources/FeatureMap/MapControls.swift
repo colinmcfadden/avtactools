@@ -2,6 +2,7 @@ import CoreGeo
 import CoreMap
 import CoreModel
 import DesignSystem
+import ForeFlight
 import SwiftUI
 
 /// The crosshair, at the middle of the map that shows (the camera's padding): what the readout names and where things are put.
@@ -170,6 +171,7 @@ public struct MapMenu: View {
     let press: MapPress
     /// What the frame adds for this place (New LZ/PZ here, Add threat here…: I4 onwards).
     let extra: [MapMenuItem]
+    @Environment(\.openURL) private var openURL
     @Environment(\.palette) private var palette
     @State private var size = CGSize.zero
 
@@ -225,6 +227,11 @@ public struct MapMenu: View {
             row("Copy grid", "doc.on.doc") { store.copyGrid(at: press.at) }
             if press.grid != nil {
                 row("Share grid…", "square.and.arrow.up") { store.sharingGrid = SharedGrid(at: press.at) }
+            }
+            // The place in ForeFlight's map; without ForeFlight on this device, the grid's share sheet instead.
+            row("Show in ForeFlight", "airplane") {
+                guard let url = ForeFlightLinks.place(press.at) else { return }
+                openURL(url) { opened in if !opened { store.sharingGrid = SharedGrid(at: press.at) } }
             }
         }
         .frame(width: 280)

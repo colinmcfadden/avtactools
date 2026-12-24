@@ -1,0 +1,119 @@
+import CoreDocuments
+import DesignSystem
+import ForeFlight
+import SwiftUI
+
+/// Send to ForeFlight (docs/IOS_PLAN.md §3.6): what goes, each choice saying what it carries, the pack's name, and one button that
+/// builds the content pack on this device and opens the share sheet, ForeFlight among its apps. The classification notice is on it.
+public struct ForeFlightSheet: View {
+    @Bindable var workspace: ForeFlightWorkspace
+    @State private var name: String
+    @State private var sharing: SharedURL?
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+
+    public init(workspace: ForeFlightWorkspace) {
+        self.workspace = workspace
+        _name = State(initialValue: workspace.defaultName)
+    }
+
+    private static func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
+
+    private var rows: [(key: WritableKeyPath<ForeFlightWorkspace.Choices, Bool>, title: String, text: String, available: Bool)] {
+        let c = workspace.contents
+        let threats = workspace.threatCount
+        return [
+            (
+                \.pack.routes, "Routes",
+                c.routes > 0 ? "\(Self.plural(c.routes, "route")), \(Self.plural(c.routePoints, "waypoint"))" : "No routes", c.routes > 0
+            ),
+            (\.pack.lzs, "LZ/PZs", c.lzs > 0 ? "\(Self.plural(c.lzs, "LZ/PZ")) with their graphics and backstops" : "No LZ/PZs", c.lzs > 0),
+            (
+                \.pack.measures, "Control measures",
+                c.lines > 0 ? "\(Self.plural(c.lines, "line")): FLOTs and phase lines" : "No FLOTs or phase lines", c.lines > 0
+            ),
+            (
+                \.threats, "Threats",
+                threats > 0 ? "\(Self.plural(threats, "threat")) with their terrain masks (made by the server)" : "No threats are open",
+                threats > 0
+            ),
+            (\.pack.grid, "MGRS grid", "Lines over the mission's area", c.routes + c.lzs + c.points > 0),
+            (
+                \.pack.points, "Local points", c.points > 0 ? "\(Self.plural(c.points, "point")), as waypoints" : "No local points",
+                c.points > 0
+            ),
+        ]
+    }
+
+    private func binding(
+        _ row: (key: WritableKeyPath<ForeFlightWorkspace.Choices, Bool>, title: String, text: String, available: Bool)
+    )
+        -> Binding<Bool>
+    {
+        Binding(
+            get: { row.available && workspace.choices[keyPath: row.key] },
+            set: { workspace.choices[keyPath: row.key] = $0 })
+    }
+
+    /// What is sent: only what is chosen and there to send.
+    private var sendable: Bool { rows.contains { $0.available && workspace.choices[keyPath: $0.key] } }
+
+    public var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                } header: {
+                    Text("Pack name")
+                } footer: {
+                    Text("Sent again under the same name, it is a newer version of the same pack.")
+                }
+                Section("Send") {
+                    ForEach(rows, id: \.title) { row in
+                        Toggle(isOn: binding(row)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.title)
+                                Text(row.text).font(.caption).foregroundStyle(palette.onSurfaceVariant)
+                            }
+                        }
+                        .disabled(!row.available || workspace.building)
+                    }
+                }
+                if let error = workspace.error {
+                    Section { Text(error).foregroundStyle(palette.error) }
+                }
+                Section {
+                    Text(
+                        "Not authorised for CUI or classified information. Only the threats go to the server, to have their masks drawn; nothing is kept. Open the pack in ForeFlight from the share sheet, or AirDrop it to the iPad that runs it."
+                    )
+                    .font(.footnote).foregroundStyle(palette.onSurfaceVariant)
+                }
+            }
+            .navigationTitle("Send to ForeFlight")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if workspace.building {
+                        ProgressView().accessibilityLabel("Making the content pack")
+                    } else {
+                        Button("Send") {
+                            Task {
+                                if let file = await workspace.send(name: name), let url = SharedFiles.write(file) {
+                                    sharing = SharedURL(url: url)
+                                } else if workspace.error == nil {
+                                    workspace.error = "The content pack could not be made ready to share."
+                                }
+                            }
+                        }
+                        .disabled(!sendable)
+                    }
+                }
+            }
+            .task { await workspace.refresh() }
+            .sheet(item: $sharing, onDismiss: { dismiss() }) { shared in
+                ShareSheet(url: shared.url).presentationDetents([.medium, .large])
+            }
+        }
+    }
+}

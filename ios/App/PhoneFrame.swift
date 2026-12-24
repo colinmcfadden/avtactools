@@ -140,7 +140,7 @@ struct PhoneFrame: View {
                         RowButton(title: "Library", symbol: "books.vertical", showTitle: false) { frame.library = frame.libraryTab }
                     }
                 }
-                AccountMenu(display: display)
+                AccountMenu(display: display) { frame.foreFlight = true }
             }
         }
         .frame(minHeight: Metrics.mapControl, alignment: .top)

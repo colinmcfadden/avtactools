@@ -425,6 +425,27 @@ public final class RouteWorkspace {
         return ExportFile(fileName: RouteHandoff.setFileName(set.name), bytes: Data(RouteHandoff.setGpx(set.routes).utf8))
     }
 
+    /// The set as ForeFlight is to have it: a GPX file for each route of two points or more, in the set's order (the web's
+    /// `buildSetRouteGpxFiles`). ForeFlight joins the routes of one GPX into one flight plan, with a straight line from each route's end
+    /// to the next one's start (the owner, 2026-12-06), so a route reaches it as itself only in a file of its own. Names that clash are
+    /// numbered, so no file is written over another.
+    public func shareSetEach() -> [ExportFile] {
+        guard let set = session.active else { return [] }
+        var taken = Set<String>()
+        return RouteHandoff.exportableRoutes(set.routes).map { route in
+            let file = RouteHandoff.fileName(route, extension: "gpx")
+            let stem = (file as NSString).deletingPathExtension
+            var name = file
+            var n = 2
+            while taken.contains(name.lowercased()) {
+                name = "\(stem) \(n).gpx"
+                n += 1
+            }
+            taken.insert(name.lowercased())
+            return ExportFile(fileName: name, bytes: Data(RouteHandoff.gpx(route).utf8))
+        }
+    }
+
     /// ForeFlight's own link for a route (`foreflightmobile://maps/search?q=…`), which opens it in ForeFlight's map.
     public func foreFlightLink(_ routeId: String) -> URL? {
         guard let route = session.active?.route(routeId), route.points.count >= 2 else { return nil }

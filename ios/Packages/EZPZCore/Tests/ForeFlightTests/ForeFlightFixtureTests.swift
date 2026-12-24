@@ -153,3 +153,11 @@ import ZIPFoundation
         #expect(String(decoding: manifest, as: UTF8.self) == pack.files[0].text)
     }
 }
+
+@Suite struct ForeFlightLinkTests {
+    @Test func aPlaceIsItsLatLongInForeFlightsSearch() {
+        #expect(
+            ForeFlightLinks.place(LatLon(lat: 34.783817, lon: -84.08219))?.absoluteString
+                == "foreflightmobile://maps/search?q=34.783817%2F-84.082190")
+    }
+}

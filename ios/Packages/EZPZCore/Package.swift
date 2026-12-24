@@ -57,7 +57,9 @@ let package = Package(
         // LZ/PZ records, the open set, analysis, weather and the aircraft profiles, so `swift test` holds them; the screens draw them.
         .target(
             name: "CoreDocuments",
-            dependencies: ["CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS", "CoreFormats"]),
+            dependencies: [
+                "CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS", "CoreFormats", "ForeFlight",
+            ]),
         // Android's core-formats: AMPS `.msnx` read, written and edited in place, `.LPS` and `.ths` read by our own SQLite reader, the
         // `.ths` export's rows, what a file is by its content, and a route handed to other apps as GPX or Garmin FPL. Every file is
         // hostile input.
@@ -87,7 +89,10 @@ let package = Package(
         .testTarget(name: "CoreAuthTests", dependencies: ["CoreAuth", "CoreNetwork", "CoreSync", "CoreTesting"]),
         .testTarget(
             name: "CoreDocumentsTests",
-            dependencies: ["CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting", "CoreFormats"]),
+            dependencies: [
+                "CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting", "CoreFormats", "ForeFlight",
+                .product(name: "ZIPFoundation", package: "ZIPFoundation"),
+            ]),
         .testTarget(
             name: "CoreFormatsTests",
             dependencies: [

@@ -35,6 +35,8 @@ final class AppServices {
     let undo: UndoAcross
     /// The map overlays brought in for this session.
     let overlays: OverlayWorkspace
+    /// Send to ForeFlight: the open mission as one content pack.
+    let foreFlight: ForeFlightWorkspace
     /// The files brought in, waiting for the review.
     let imports: ImportQueue
     private let mapHandler: MapHandler
@@ -113,6 +115,7 @@ final class AppServices {
                 return nil
             })
         overlays = OverlayWorkspace()
+        foreFlight = ForeFlightWorkspace(lz: lz, routes: routes, measures: measures, points: points, threats: threats)
         imports = ImportQueue()
         mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, threats: threats, map: map)
         map.interaction = mapHandler

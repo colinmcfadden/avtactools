@@ -76,6 +76,23 @@ func routeWorkspace() -> RouteWorkspace {
         #expect(w.error == nil)
     }
 
+    @Test func aSetGoesToForeFlightAsAGpxForEachRoute() async throws {
+        let w = routeWorkspace()
+        for _ in 0..<2 {
+            await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))
+            w.addAtCrosshair(LatLon(lat: 34.61, lon: -84.21))
+            w.finishDrawing()
+        }
+        let first = try #require(w.session.active?.routes.first)
+        w.renameRoute(first.id, "BLUE")
+        let second = try #require(w.session.active?.routes.last)
+        w.renameRoute(second.id, "BLUE")
+        let files = w.shareSetEach()
+        #expect(files.map(\.fileName) == ["BLUE.gpx", "BLUE 2.gpx"])
+        // One route in each file.
+        #expect(files.allSatisfy { String(decoding: $0.bytes, as: UTF8.self).components(separatedBy: "<rte>").count == 2 })
+    }
+
     @Test func aPointsRoleIsChangedByThePlansRules() async throws {
         let w = routeWorkspace()
         await w.startSketch(first: LatLon(lat: 34.6, lon: -84.2))

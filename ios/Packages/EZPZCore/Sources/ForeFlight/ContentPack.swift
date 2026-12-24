@@ -68,6 +68,14 @@ public enum ContentPack {
         public let lzs: Int
         public let lines: Int
         public let points: Int
+
+        public init(routes: Int, routePoints: Int, lzs: Int, lines: Int, points: Int) {
+            self.routes = routes
+            self.routePoints = routePoints
+            self.lzs = lzs
+            self.lines = lines
+            self.points = points
+        }
     }
 
     // MARK: Names

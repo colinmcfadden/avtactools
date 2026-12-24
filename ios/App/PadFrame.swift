@@ -129,6 +129,11 @@ struct PadFrame: View {
                 .keyboardShortcut("i", modifiers: .command)
             RowButton(title: "Library", symbol: "books.vertical", showTitle: titled) { frame.library = frame.libraryTab }
                 .keyboardShortcut("l", modifiers: .command)
+            if services.mayExport {
+                RowButton(title: "ForeFlight", symbol: "airplane", showTitle: titled) { frame.foreFlight = true }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                    .accessibilityLabel("Send to ForeFlight")
+            }
         }
     }
 

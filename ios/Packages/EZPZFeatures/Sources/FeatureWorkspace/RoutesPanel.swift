@@ -23,6 +23,7 @@ public struct RoutesPanel: View {
     @State private var renaming: SketchRoute?
     @State private var confirmDelete: OpenRouteSet?
     @State private var sharing: SharedURL?
+    @State private var sharingMany: SharedURLs?
     @State private var exportWarning: String?
     @State private var moving: SketchRoute?
     @State private var combining: SketchRoute?
@@ -104,6 +105,7 @@ public struct RoutesPanel: View {
             Text("It is deleted from the Library on every device. This cannot be undone.")
         }
         .sheet(item: $sharing) { shared in ShareSheet(url: shared.url).presentationDetents([.medium, .large]) }
+        .sheet(item: $sharingMany) { shared in ShareSheet(urls: shared.urls).presentationDetents([.medium, .large]) }
         .sheet(item: $moving) { route in
             MoveRouteSheet(
                 route: route, fromName: workspace.session.active?.name ?? "", destinations: workspace.moveDestinations,
@@ -174,7 +176,9 @@ public struct RoutesPanel: View {
                         Task { share(await workspace.exportSet()) }
                     }
                     .disabled(set.routes.isEmpty)
-                    Button("Share every route as one GPX", systemImage: "point.3.connected.trianglepath.dotted") {
+                    Button("Send to ForeFlight: a GPX for each route", systemImage: "airplane") { shareEach() }
+                        .disabled(set.routes.isEmpty)
+                    Button("Share every route as one GPX (other apps)", systemImage: "point.3.connected.trianglepath.dotted") {
                         share(workspace.shareSet())
                     }
                     .disabled(set.routes.isEmpty)
@@ -225,9 +229,13 @@ public struct RoutesPanel: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(held ? .isSelected : [])
+            .onDrag { dragged(route) }
             .contextMenu {
                 Button("Open in ForeFlight", systemImage: "airplane") {
-                    if let url = workspace.foreFlightLink(route.id) { openURL(url) }
+                    // Without ForeFlight on this device the route goes to the share sheet, to AirDrop to the iPad that runs it.
+                    if let url = workspace.foreFlightLink(route.id) {
+                        openURL(url) { opened in if !opened { share(workspace.shareRoute(route.id, .gpx)) } }
+                    }
                 }
                 Button("Share as GPX", systemImage: "square.and.arrow.up") { share(workspace.shareRoute(route.id, .gpx)) }
                 Button("Share as Garmin flight plan (.fpl)", systemImage: "square.and.arrow.up") {
@@ -246,6 +254,30 @@ public struct RoutesPanel: View {
                     Button("Delete route", systemImage: "trash", role: .destructive) { workspace.deleteRoute(route.id) }
                 }
             }
+        }
+    }
+
+    /// A route dragged out of the app (onto ForeFlight beside it on an iPad): its GPX, as the share sheet would hand it on.
+    private func dragged(_ route: SketchRoute) -> NSItemProvider {
+        guard let file = workspace.shareRoute(route.id, .gpx), let url = SharedFiles.write(file),
+            let provider = NSItemProvider(contentsOf: url)
+        else { return NSItemProvider() }
+        provider.suggestedName = file.fileName
+        return provider
+    }
+
+    /// The set's routes to the share sheet, a GPX file for each, as ForeFlight is to have them.
+    private func shareEach() {
+        let files = workspace.shareSetEach()
+        if files.isEmpty {
+            workspace.error = "No route in this set has two points to share."
+            return
+        }
+        let urls = files.compactMap(SharedFiles.write)
+        if urls.count == files.count {
+            sharingMany = SharedURLs(urls: urls)
+        } else {
+            workspace.error = "The files could not be made ready to share."
         }
     }
 

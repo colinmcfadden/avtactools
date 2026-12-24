@@ -3,6 +3,7 @@ import CoreGeo
 import CoreModel
 import CorePlanning
 import DesignSystem
+import ForeFlight
 import SwiftUI
 
 /// The open LZ/PZ's card: its name and *Save* (which names it: autosave stays, owner decision 1), its grid, the analysis, the summary
@@ -19,6 +20,7 @@ struct LzCard: View {
     @State private var refusal: String?
     @FocusState private var nameFocused: Bool
     @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -33,7 +35,10 @@ struct LzCard: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Target \(grid). Shows it on the map")
-                        .contextMenu { Button("Share grid…", systemImage: "square.and.arrow.up", action: shareTarget) }
+                        .contextMenu {
+                            Button("Share grid…", systemImage: "square.and.arrow.up", action: shareTarget)
+                            Button("Show in ForeFlight", systemImage: "airplane", action: showInForeFlight)
+                        }
                     }
                 }
                 Spacer()
@@ -50,6 +55,8 @@ struct LzCard: View {
                         BarButton(title: "LZ card", symbol: "doc.richtext", prominent: false, role: nil, action: makeCard)
                     }
                     BarButton(title: "Share grid", symbol: "qrcode", prominent: false, role: nil, action: shareTarget)
+                    BarButton(title: "ForeFlight", symbol: "airplane", prominent: false, role: nil, action: showInForeFlight)
+                        .accessibilityLabel("Show in ForeFlight")
                 }
             }
         }
@@ -58,6 +65,12 @@ struct LzCard: View {
         .onChange(of: workspace.analysis.status) { old, new in
             if old.runningId != nil, new == .idle { workspace.analysisSettled() }
         }
+    }
+
+    /// The target in ForeFlight's map, by its own link; without ForeFlight on this device, the grid's share sheet instead.
+    private func showInForeFlight() {
+        guard let t = diagram.target, let url = ForeFlightLinks.place(LatLon(lat: t.lat, lon: t.lon)) else { return }
+        openURL(url) { opened in if !opened { shareTarget() } }
     }
 
     private func shareTarget() {
