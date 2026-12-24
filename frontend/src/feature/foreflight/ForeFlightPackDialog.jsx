@@ -45,9 +45,9 @@ const ForeFlightPackDialog = ({ mission, threatSets = [], notify, onClose }) => 
 
   const rows = [
     ["routes", "Routes", contents.routes ? `${plural(contents.routes, "route")}, ${plural(contents.routePoints, "waypoint")}` : "No routes", contents.routes > 0],
-    ["lzs", "LZ/PZs", contents.lzs ? `${plural(contents.lzs, "LZ/PZ")} with their graphics and backstops` : "No LZ/PZs", contents.lzs > 0],
+    ["lzs", "LZ/PZs", contents.lzs ? `${plural(contents.lzs, "LZ/PZ")} with ${contents.lzs === 1 ? "its" : "their"} graphics and backstops` : "No LZ/PZs", contents.lzs > 0],
     ["measures", "Control measures", contents.lines ? `${plural(contents.lines, "line")}: FLOTs and phase lines` : "No FLOTs or phase lines", contents.lines > 0],
-    ["threats", "Threats", threats ? `${plural(threats, "threat")} with their terrain masks (made by the server)` : "No threats are open", threats > 0],
+    ["threats", "Threats", threats ? `${plural(threats, "threat")} with ${threats === 1 ? "its terrain mask" : "their terrain masks"} (made by the server)` : "No threats are open", threats > 0],
     ["grid", "MGRS grid", "Lines over the mission's area", contents.routes + contents.lzs + contents.points > 0],
     ["points", "Local points", contents.points ? `${plural(contents.points, "point")}, as waypoints` : "No local points", contents.points > 0],
   ];
@@ -97,7 +97,7 @@ const ForeFlightPackDialog = ({ mission, threatSets = [], notify, onClose }) => 
       subtitle={`${mission.name || "The mission"} as one ForeFlight content pack: layers and user waypoints.`}
       icon="send"
       onClose={onClose}
-      note="Not authorised for CUI or classified information. Only threats go to the server, to have their masks drawn; nothing is kept."
+      note="Not authorised for CUI or classified information."
       footer={
         <>
           <button type="button" className="ui-btn" onClick={onClose}>Cancel</button>
@@ -122,6 +122,7 @@ const ForeFlightPackDialog = ({ mission, threatSets = [], notify, onClose }) => 
       {error && <div role="alert" className="ui-field__hint ui-field__hint--error">{error}</div>}
       <div className="ui-field__hint">
         Open the .zip on the iPad (AirDrop, Mail or Files) and share it to ForeFlight. A pack sent again under the same name is a newer version.
+        Only threats go to the server, to have their masks drawn; nothing is kept.
       </div>
     </Dialog>
   );
