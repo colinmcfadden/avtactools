@@ -25,6 +25,7 @@ contracts/
 │  ├─ localpoints/  parse.json                      reference: the web app
 │  ├─ threats/      parse.json, export.json, sets.json, send.json, kmz.json   reference: the web app (read, the saved document, what is sent), the backend (write)
 │  ├─ foreflight/   rings.json, names.json, shapes.json, pack.json   reference: the web app (feature/foreflight/, the ForeFlight content pack)
+│  ├─ overlay/      plan.json   reference: the web app (missionOverlay/overlayPlan.js, a mission overlay's arithmetic and words)
 │  ├─ brief/        compile.json (reference: the web, feature/brief/compile.js), light.json (reference: Skyfield, scripts/light_fixtures.py),
 │  │                sandtable.json (reference: the web, feature/brief/sandtableSteps.js, read from compile.json's models),
 │  │                sandtable-fit.json (reference: the web's fitInsets, and Leaflet's own flyToBounds framing),
@@ -95,6 +96,7 @@ reference is.
 | `threats/kmz.json` | — | `backend/tests/test_threat_kmz_fixture.py` (the real route's answer to each body of `send.json`, over a made-up terrain) | iOS `CoreFormats` (the file reads back as an overlay) |
 | `foreflight/rings.json` | `frontend/src/contracts/foreflightFixtures.test.js` | `backend/tests/test_foreflight_rings.py` (the server's `mask_rings.is_simple` judges each ring alike) | iOS `ForeFlight` (`SimpleRing`) |
 | `foreflight/names.json`, `shapes.json`, `pack.json` | `frontend/src/contracts/foreflightFixtures.test.js` | — | iOS `ForeFlight` (the waypoint names, colours and escapes; the shapes; every layer's KML and the pack's files, byte for byte) |
+| `overlay/plan.json` | `frontend/src/contracts/overlayFixtures.test.js` (rounded to 9 decimals: two maths libraries differ past that) | — | iOS `CoreMap` (`OverlayPlan`: the area, zoom, pieces, limits, and what is said of size and time) |
 | `packs/ops.json` | `frontend/src/contracts/packOpsFixtures.test.js` | `backend/tests/test_pack_ops.py` (the server applies every mission-pack edit with it) | `core-missionpacks` (`PackOps`: every case, strictly: status, reason, null kept apart from absent, keys in JavaScript's order; `PackOpsFixtureTest`) |
 | `packs/ops-brief.json` | `frontend/src/contracts/packOpsFixtures.test.js` | `backend/tests/test_pack_ops.py` | `core-missionpacks` (`PackOpsFixtureTest`, its cases beside `ops.json`'s, as strictly) |
 | `packs/ops-threatset.json` | `frontend/src/contracts/packOpsFixtures.test.js` | `backend/tests/test_pack_ops.py` | `core-missionpacks` (`PackOpsFixtureTest`, its cases beside `ops.json`'s, as strictly) |
