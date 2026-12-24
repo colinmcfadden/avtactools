@@ -235,7 +235,7 @@ class ActionTests(unittest.TestCase):
             except Exception as error:  # noqa: BLE001
                 errors.append(error)
 
-        acts = (lambda: state.take_number(self.root, DEC),
+        acts = (lambda: state.take_number(self.root, DEC, now=now),
                 lambda: state.schedule(self.root, "2026-12-24.1", "Ann", now),
                 lambda: state.switch(self.root, "2026-10-29.1", "Bob", now) if self.held()["live"] is None else None)
         threads = [threading.Thread(target=run, args=(a,)) for a in acts]
