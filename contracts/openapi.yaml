@@ -1703,6 +1703,289 @@ paths:
         "400":
           description: No picture was sent. The body is a page, not JSON.
 
+  /api/overlay-jobs:
+    post:
+      operationId: createOverlayJob
+      summary: Start a mission overlay made in the background
+      description: |
+        A mission overlay (AGENTS.md §4, *Mission overlay*): the planning layers the client drew, in pieces, made into
+        one MBTiles or GeoTIFF file for ForeFlight, with or without the USGS topo map under it. The client makes a job
+        here with the area, sends the pieces with something drawn in them (`…/pieces`), starts it (`…/start`), asks how
+        it stands every few seconds (`GET …/{job_id}`, which keeps it wanted: one nobody asks about for 120 s is stopped
+        and let go of) and, once it is `done`, downloads the file from its `download` link, which needs no token.
+
+        **Each person has one job**: a new one stops and lets go of the last. A job never started is let go of after 15
+        minutes, a failed or cancelled one is told for 10, and a file made is kept for 30. Nothing is kept beyond that,
+        and no place is in any URL. Every route but the file's needs the `exports` entitlement (403 `feature_disabled`).
+
+        The area is given in **device pixels at one zoom**: `zoom` (0 to 20, on a tenth; whole for MBTiles) and `left`,
+        `top`, `width`, `height` in that zoom's global pixels (the world being `256 × 2^zoom` a side). An MBTiles area lies
+        on whole 256-pixel tiles, at most 64,000 at its top zoom; a GeoTIFF at most 10,000 pixels a side; under the topo
+        map the zoom is at most 16. It is cut into pieces of 2,048 pixels a side from its top left corner, piece
+        `(column, row)` covering `left + 2048·column` across and `top + 2048·row` down. Every answer is `Cache-Control:
+        no-store`. A refusal is `{code, error}`: `code` is stable, `error` is for people.
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [format, zoom, left, top, width, height]
+              properties:
+                format: { type: string, enum: [mbtiles, geotiff] }
+                base: { type: string, enum: [none, usgs-topo], description: "`none` when left out: see-through, over ForeFlight's own chart." }
+                name: { type: string, description: "What ForeFlight lists the layer as, and the file's name: letters, digits, spaces and `.()-` kept, at most 60; `MISSION OVERLAY` when nothing is left." }
+                zoom: { type: string, description: "A number, on a tenth (`15`, `16.3`)." }
+                left: { type: string, description: "A whole number." }
+                top: { type: string, description: "A whole number." }
+                width: { type: string, description: "A whole number, at least 1." }
+                height: { type: string, description: "A whole number, at least 1." }
+      responses:
+        "201":
+          description: The job, `receiving` its pieces.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayJob" }
+        "400":
+          description: "`bad_format`, `bad_base`, `bad_area` (no area, off its tiles, past 85°, a zoom the map does not draw at), `too_fine` (finer than the topo map's level 16)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "403":
+          description: "`feature_disabled`: the account has not got `exports`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "413":
+          description: "`too_large`: more tiles or pixels than the format takes."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "503":
+          description: "`busy`: too many overlays are being made by everyone. Try again in a few minutes."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+
+  /api/overlay-jobs/{job_id}:
+    parameters:
+      - $ref: "#/components/parameters/OverlayJobId"
+    get:
+      operationId: getOverlayJob
+      summary: How a mission overlay job stands
+      description: |
+        Asked every few seconds while the job is `queued` or `running`: a job nobody asks about for 120 s is stopped.
+        Once `done` it carries `download`; once `failed`, `code` and `error`.
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayJob" }
+        "403":
+          description: "`feature_disabled`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "404":
+          description: "`not_found`: no such job of the caller's (never made, let go of, or someone else's)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+    delete:
+      operationId: cancelOverlayJob
+      summary: Stop a mission overlay job and let go of everything it has
+      description: "Always `{cancelled: true}`, whether or not there was such a job of the caller's."
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+      responses:
+        "200":
+          description: Stopped, or there was nothing to stop.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cancelled]
+                properties:
+                  cancelled: { type: boolean, enum: [true] }
+        "403":
+          description: "`feature_disabled`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+
+  /api/overlay-jobs/{job_id}/pieces:
+    parameters:
+      - $ref: "#/components/parameters/OverlayJobId"
+    post:
+      operationId: addOverlayJobPieces
+      summary: Send some of a mission overlay job's pieces
+      description: |
+        Multipart, each part a PNG of 2,048 pixels a side named `piece-<column>-<row>` (each at most 999), only the
+        pieces the area has. Send only those with something drawn in them: a piece not sent is transparent. As many
+        requests as their size needs, under 90 MB each; at most 24 MB a piece and 1 GB a job. A piece sent again
+        replaces the last. A piece is checked by its PNG header only; one that cannot be decoded fails the job once it
+        is made (`bad_image`).
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              description: "Parts named `piece-<column>-<row>`, each a PNG (`format: binary`)."
+              additionalProperties: { type: string, format: binary }
+      responses:
+        "200":
+          description: The job, its `pieces` counting what it has.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayJob" }
+        "400":
+          description: "`bad_pieces` (a part that is not a piece of this area), `bad_image` (not a PNG of 2,048 pixels a side)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "403":
+          description: "`feature_disabled`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "404":
+          description: "`not_found`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "409":
+          description: "`started`: the job is no longer receiving pieces."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "413":
+          description: "`too_large`: over 90 MB in one request, a piece over 24 MB, or the job's pieces over 1 GB."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+
+  /api/overlay-jobs/{job_id}/start:
+    parameters:
+      - $ref: "#/components/parameters/OverlayJobId"
+    post:
+      operationId: startOverlayJob
+      summary: Queue a mission overlay job to be made
+      description: |
+        The server makes one overlay at a time, and waits while an analysis runs. No body.
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+      responses:
+        "202":
+          description: The job, `queued`, `ahead` saying how many are before it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayJob" }
+        "400":
+          description: "`empty`: no base map and no piece sent, so nothing to make."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "403":
+          description: "`feature_disabled`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "404":
+          description: "`not_found`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "409":
+          description: "`started`: started already."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+        "503":
+          description: "`busy` (too many waiting to be made) or `no_room` (no room on the server's disk for a file this large now)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+
+  /api/overlay-jobs/{job_id}/file/{token}:
+    parameters:
+      - $ref: "#/components/parameters/OverlayJobId"
+      - name: token
+        in: path
+        required: true
+        description: The link's random token, from the job's `download`.
+        schema: { type: string }
+    get:
+      operationId: getOverlayJobFile
+      summary: The mission overlay file a job made
+      description: |
+        **Public: no bearer token**, so a browser (or a system download) can follow the link straight to disk. The URL is
+        the job's `download`, which is relative to the API's base (it starts `/overlay-jobs/`: put `/api` before it on a
+        server root). An attachment named `<name>.mbtiles` or `<name>.tif`. Ranges are answered (206), so a download cut
+        off can go on, and `ETag` / `Last-Modified` with them. Kept 30 minutes after it is made, or until the job is
+        cancelled or a new one made.
+      parameters:
+        - $ref: "#/components/parameters/ClientHeader"
+        - name: Range
+          in: header
+          required: false
+          schema: { type: string, example: bytes=0-15 }
+      responses:
+        "200":
+          description: The file.
+          headers:
+            Content-Disposition:
+              schema: { type: string, example: 'attachment; filename="OP DK.mbtiles"' }
+            Cache-Control:
+              schema: { type: string, example: no-store }
+            X-Content-Type-Options:
+              schema: { type: string, enum: [nosniff] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary, description: An MBTiles file (SQLite). }
+            image/tiff:
+              schema: { type: string, format: binary, description: A GeoTIFF in EPSG:4326. }
+        "206":
+          description: The part of the file the `Range` asked for, with `Content-Range`.
+          headers:
+            Accept-Ranges:
+              schema: { type: string, enum: [bytes] }
+            Content-Range:
+              schema: { type: string, example: bytes 0-15/24576 }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+            image/tiff:
+              schema: { type: string, format: binary }
+        "416":
+          description: A `Range` past the file's end. The body is a page, not JSON.
+        "404":
+          description: "`gone`: no such file for that token (not made yet, let go of, or a wrong token)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverlayRefusal" }
+
   /api/elevations:
     post:
       operationId: elevations
@@ -3411,6 +3694,12 @@ components:
       in: path
       required: true
       schema: { type: integer }
+    OverlayJobId:
+      name: job_id
+      in: path
+      required: true
+      description: The job's `id`, as `POST /api/overlay-jobs` answered it.
+      schema: { type: string }
 
   securitySchemes:
     bearer:
@@ -4200,6 +4489,49 @@ components:
                     minItems: 4
                     maxItems: 4
                     items: { type: number }
+
+    OverlayJob:
+      type: object
+      additionalProperties: false
+      required: [id, state, stage, done, total, ahead, pieces]
+      description: How a mission overlay job stands, for its owner.
+      properties:
+        id: { type: string, description: "The job's id: random, URL-safe." }
+        state:
+          type: string
+          enum: [receiving, queued, running, done, failed, cancelled]
+          description: |
+            `receiving` its pieces until started; `queued` to be made; `running`; then `done` (with `download`),
+            `failed` (with `code` and `error`) or `cancelled` (a running job stopped by a cancel or a new job).
+        stage:
+          type: string
+          nullable: true
+          enum: [fetching, writing]
+          description: "While `running`: `fetching` the topo map (a GeoTIFF's), then `writing`. Null until then and once `done`; a failed job keeps the stage it failed in."
+        done: { type: integer, description: "Of `total`, how many the stage has done. Equal to `total` once `done`." }
+        total: { type: integer, description: "What the stage has to do (tiles, or a GeoTIFF's rows); 0 until it is running." }
+        ahead: { type: integer, description: "While `queued`, how many jobs are before it (the one being made counted); else 0." }
+        pieces: { type: integer, description: "How many pieces the job has been sent." }
+        download:
+          type: string
+          description: |
+            Once `done`: the file's link, `/overlay-jobs/<id>/file/<token>`, relative to the API's base, which ends in
+            `/api` (AGENTS.md §14). Needs no bearer token.
+        code:
+          type: string
+          description: |
+            Once `failed`: `base_unavailable` (the USGS topo map could not be fetched), `bad_image` (a piece could not be
+            read), `empty` (nothing drawn in the area), `too_large`, or `failed` (a fault of the server's).
+        error: { type: string, description: "Once `failed`: why, for people." }
+
+    OverlayRefusal:
+      type: object
+      additionalProperties: false
+      required: [code, error]
+      description: A refusal of a mission overlay route. `code` is stable and meant for the app; `error` is for people.
+      properties:
+        code: { type: string }
+        error: { type: string }
 
     ChartRefusal:
       type: object

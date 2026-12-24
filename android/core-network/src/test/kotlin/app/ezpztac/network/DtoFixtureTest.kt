@@ -200,6 +200,8 @@ class DtoFixtureTest {
             // Bodies that are a status word only, not a record.
             .filterNot { it in setOf("logout", "lz: delete", "route: delete", "pointset: delete", "brief: delete", "threatset: delete", "aircraft: delete", "account deletion") }
             .filterNot { it in documents }
+            // The mission overlay's jobs: the web's and iOS's, which Android does not make (it has no mission overlay yet).
+            .filterNot { it.startsWith("overlay-jobs: ") }
         assertTrue(uncovered.isEmpty(), "recorded responses with no type decoding them: $uncovered")
     }
 
