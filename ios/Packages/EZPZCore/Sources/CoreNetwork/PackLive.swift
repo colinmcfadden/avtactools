@@ -108,8 +108,8 @@ final class PackLiveSocket: NSObject, PackLiveConnection, URLSessionWebSocketDel
         self.request = request
         self.pack = pack
         self.user = user
-        // One place more than may wait, so the end is never refused for want of room.
-        (messages, out) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(Self.maxBuffered + 1))
+        // Two places more than may wait: the message that is one too many, and the end, which must never be refused for want of room.
+        (messages, out) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(Self.maxBuffered + 2))
         super.init()
     }
 
@@ -141,7 +141,7 @@ final class PackLiveSocket: NSObject, PackLiveConnection, URLSessionWebSocketDel
         let pinging = Task { [weak self] in
             while !Task.isCancelled {
                 guard (try? await Task.sleep(for: .seconds(Self.pingSeconds))) != nil else { return }
-                socket.sendPing { error in if error != nil { self?.end(LiveClosed(1006)) } }
+                socket.sendPing { [weak self] error in if error != nil { self?.end(LiveClosed(1006)) } }
             }
         }
         // Every token the session gets while it is this account's; once it is nobody's, or someone else's, the stream ends.
@@ -187,7 +187,7 @@ final class PackLiveSocket: NSObject, PackLiveConnection, URLSessionWebSocketDel
         if case .welcome = message { state.withLock { $0.welcomed = true } }
         let full = state.withLock { state -> Bool in
             guard !state.ended else { return false }
-            if case .enqueued(let left) = out.yield(message) { return left == 0 }
+            if case .enqueued(let left) = out.yield(message) { return left <= 1 }
             return true
         }
         if full { end(LiveClosed(1013, "too_slow")) }

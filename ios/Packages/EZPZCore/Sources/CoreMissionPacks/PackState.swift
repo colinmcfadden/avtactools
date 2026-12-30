@@ -73,11 +73,11 @@ public struct PackTiming: Sendable {
 
 /// What the packs ask of time: the device's own in the app, a clock a test moves by hand in the tests.
 public struct PackClock: Sendable {
-    public var sleep: @Sendable (_ milliseconds: Int) async throws -> Void
+    public var sleep: @MainActor @Sendable (_ milliseconds: Int) async throws -> Void
     /// Milliseconds since 1970.
     public var now: @Sendable () -> Int
 
-    public init(sleep: @escaping @Sendable (Int) async throws -> Void, now: @escaping @Sendable () -> Int) {
+    public init(sleep: @escaping @MainActor @Sendable (Int) async throws -> Void, now: @escaping @Sendable () -> Int) {
         self.sleep = sleep
         self.now = now
     }

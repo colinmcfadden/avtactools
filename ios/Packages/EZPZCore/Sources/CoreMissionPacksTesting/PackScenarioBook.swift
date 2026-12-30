@@ -200,7 +200,8 @@ public enum PackScenarioBook {
             try await eventually("Sam's device hears he may only view") { s.b.state?.readOnly == true }
             try expectEqual(nil, try await s.b.edit(answer("2.b", "500-1 day")))
             try expectEqual("read_only", try await s.b.edit(heading(10)))
-            try expectEqual("read_only", try await s.b.edit(answer("2.d", "11:15"), heading(10)))  // with anything else in it, not a brief's
+            // One edit with anything else in it is not a brief's.
+            try expectEqual("read_only", try await s.b.edit(answer("2.d", "11:15"), heading(10)))
             try await s.b.sent(s.pack)
             try expectEqual("500-1 day", answer(in: try await env.data(s.pack, s.colin, "br-1"), "2.b"))
 

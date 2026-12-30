@@ -119,7 +119,7 @@ public final class PackDevice {
     /// How many times an engine asked for a sync in the background.
     public private(set) var backgroundSyncs = 0
     /// The engine the app runs now.
-    public private(set) var engine: PackEngine!
+    public private(set) lazy var engine = makeEngine()
 
     private let api: any PackApi
     private let timing: PackTiming
@@ -133,7 +133,6 @@ public final class PackDevice {
         self.store = store
         self.api = api
         self.timing = timing
-        engine = makeEngine()
     }
 
     /// The open pack as the screens see it, and one of its items.
