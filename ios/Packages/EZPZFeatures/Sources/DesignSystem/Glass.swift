@@ -54,27 +54,61 @@ public struct MapButton: View {
     }
 }
 
-/// A toast: words in the palette's inverse roles (dark ones at night), at the top of whatever shows it.
+/// A toast: words in the palette's inverse roles (dark ones at night), at the top of whatever shows it, and at most one thing to do.
 public struct Toast: Equatable, Identifiable, Sendable {
+    public struct Action: Sendable {
+        public let title: String
+        let run: @MainActor @Sendable () -> Void
+        public init(_ title: String, run: @escaping @MainActor @Sendable () -> Void) {
+            self.title = title
+            self.run = run
+        }
+    }
     public let id = UUID()
     public let text: String
-    public init(_ text: String) { self.text = text }
+    public let action: Action?
+    public init(_ text: String, action: Action? = nil) {
+        self.text = text
+        self.action = action
+    }
+    public static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
 }
 
 public struct ToastView: View {
     let toast: Toast
+    let done: () -> Void
     @Environment(\.palette) private var palette
 
-    public init(_ toast: Toast) { self.toast = toast }
+    public init(_ toast: Toast, done: @escaping () -> Void = {}) {
+        self.toast = toast
+        self.done = done
+    }
 
     public var body: some View {
-        Text(toast.text)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(palette.inverseOnSurface)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(palette.inverseSurface, in: Capsule())
-            .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
-            .accessibilityAddTraits(.isStaticText)
+        HStack(spacing: 12) {
+            Text(toast.text)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(palette.inverseOnSurface)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isStaticText)
+            if let action = toast.action {
+                Button(action.title) {
+                    done()
+                    action.run()
+                }
+                .buttonStyle(.plain)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(palette.inversePrimary)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+                .fixedSize()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(palette.inverseSurface, in: RoundedRectangle(cornerRadius: 22))
+        .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
+        .frame(maxWidth: 520)
+        .padding(.horizontal, 16)
     }
 }

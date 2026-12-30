@@ -16,6 +16,7 @@ public struct LzPlan: View {
     @State private var aircraftOpen = false
     @Environment(\.palette) private var palette
     @Environment(\.undoAcross) private var undoAcross
+    @Environment(\.pack) private var pack
 
     public init(workspace: LzWorkspace, crosshair: @escaping () -> LatLon?) {
         self.workspace = workspace
@@ -25,7 +26,11 @@ public struct LzPlan: View {
     private var editor: GraphicsEditor { workspace.editor }
 
     public var body: some View {
+        let locked = pack?.locks(workspace.session.activeId)
         VStack(alignment: .leading, spacing: 14) {
+            if locked != nil, let words = pack?.lock?.pane {
+                Label(words, systemImage: "lock.fill").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            }
             if let words = editor.error ?? workspace.placement.error {
                 Banner(words, tone: .error) {
                     editor.dismissError()
@@ -34,8 +39,8 @@ public struct LzPlan: View {
             }
             aircraftRow
             SectionLabel("Tools")
-            tools
-            if let building, editor.inspector?.kind != .unit {
+            tools.disabled(locked != nil)
+            if let building, locked == nil, editor.inspector?.kind != .unit {
                 UnitBuilder(draft: building, applying: false) { draft in
                     editor.addUnit(draft, at: crosshair())
                     self.building = nil
@@ -43,12 +48,13 @@ public struct LzPlan: View {
                     self.building = nil
                 }
             }
-            undoRow
+            undoRow.disabled(locked != nil)
             ForEach(editor.alerts, id: \.self) { Banner($0, tone: .warning) }
             if let inspector = editor.inspector {
                 SectionLabel("Held")
                 InspectorView(workspace: workspace, inspector: inspector, crosshair: crosshair)
                     .id(inspector.ref)
+                    .disabled(locked != nil)
             }
             if !editor.rows.isEmpty {
                 SectionLabel("Placed")

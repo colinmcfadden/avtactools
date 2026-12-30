@@ -43,7 +43,7 @@ public final class AppShell {
     public private(set) var ownership: Ownership?
     /// An emailed sign-in link the app was opened with, for the sign-in screens; cleared once handled.
     public private(set) var link: AuthRoute?
-    /// An invitation's token, kept until the person can open packs (accepting it is the mission packs' step, I8).
+    /// An invitation's token, kept until the person can open packs (`PackServices.invite`).
     public private(set) var inviteToken: String?
     /// Why the last clearing of another account's plans failed, if it did.
     public private(set) var problem: String?
@@ -188,6 +188,9 @@ public final class AppShell {
     }
 
     public func linkHandled() { link = nil }
+
+    /// The invitation `token` is done with: accepted, or refused for good. One opened since stays.
+    public func inviteHandled(_ token: String) { if inviteToken == token { inviteToken = nil } }
 
     /// Waits for the work under way, for tests.
     public func settle() async {

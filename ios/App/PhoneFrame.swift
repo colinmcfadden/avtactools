@@ -1,5 +1,6 @@
 import DesignSystem
 import FeatureMap
+import FeaturePacks
 import FeatureWorkspace
 import SwiftUI
 
@@ -16,7 +17,6 @@ struct PhoneFrame: View {
     @State private var sheetTop: CGFloat?
     /// The top of the bar over the readout (a drawing's, a tool's, what is held), when one shows: the rail stops above it.
     @State private var barTop: CGFloat?
-    @State private var toast: Toast?
     @Environment(\.palette) private var palette
     @Environment(AppServices.self) private var services
 
@@ -52,11 +52,13 @@ struct PhoneFrame: View {
                 MapMenu(store: map, press: press, extra: lzMenuItems(services, map, press))
                     .padding(.bottom, covered)
             }
-            if let toast {
-                ToastView(toast)
-                    .padding(.top, (frame.hidden ? safe.top : rowBottom) + 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            VStack(spacing: 8) {
+                PackAttentionLine(pack: frame.hidden ? nil : services.packs.home.open)
+                    // Clear of the map's buttons.
+                    .padding(.horizontal, 12 + Metrics.mapControl + 8)
+                ToastHost(map)
             }
+            .padding(.top, (frame.hidden ? safe.top : rowBottom) + 8)
         }
         .frame(width: window.width, height: window.height)
         .coordinateSpace(.named("phone"))
@@ -68,7 +70,6 @@ struct PhoneFrame: View {
         .onDisappear { map.setAvoid("phone.status", nil) }
         .onChange(of: frame.hidden) { setPadding() }
         .onChange(of: window) { setPadding() }
-        .onChange(of: map.toast) { _, words in show(words) }
     }
 
     /// Under the map's two buttons, a gap apart as a group of their own.
@@ -128,7 +129,9 @@ struct PhoneFrame: View {
                 MapSearchField(store: map, text: $frame.searchText, open: $frame.searchOpen, foldable: true)
             } else {
                 MapSearchField(store: map, text: $frame.searchText, open: $frame.searchOpen, foldable: true)
-                WorkspaceCapsule().layoutPriority(1)
+                if services.packs.home.available {
+                    WorkspaceCapsule(pack: services.packs.home.open) { frame.switcher = true }.layoutPriority(1)
+                }
                 Spacer(minLength: 0)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
@@ -155,17 +158,6 @@ struct PhoneFrame: View {
         map.setPadding(MapInsets(top: frame.hidden ? safe.top : rowBottom, bottom: covered > 0 ? covered : safe.bottom))
         // The status bar is told on its own: the row's box goes with the frame, the status bar's never does.
         map.setAvoid("phone.status", CGRect(x: 0, y: 0, width: window.width, height: safe.top))
-    }
-
-    private func show(_ words: String?) {
-        guard let words else { return }
-        map.toast = nil
-        let next = Toast(words)
-        withAnimation { toast = next }
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            if toast == next { withAnimation { toast = nil } }
-        }
     }
 }
 
@@ -195,7 +187,8 @@ private struct PhoneSheet: View {
             PanelContent(
                 panel: frame.panel, map: map, pick: { frame.picking = true }, openRoutes: { frame.choose(.routes) },
                 browse: { frame.library = frame.libraryTab },
-                makeCard: { frame.card = LzCardSheet.Subject(services.lz) })
+                makeCard: { frame.card = LzCardSheet.Subject(services.lz) }, looking: detent != Self.peek && !frame.covered,
+                opened: { frame.choose($0) })
         }
         .safeAreaInset(edge: .bottom) { PanelTabs(frame: frame) }
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { top($0) }
@@ -205,6 +198,10 @@ private struct PhoneSheet: View {
         .interactiveDismissDisabled()
         .presentationBackground { if palette.mode == .night { palette.surfaceContainerLow } }
         .modifier(ImportPresenters(frame: frame, map: map))
+        .sheet(isPresented: $frame.switcher) { SwitcherHost(frame: frame).environment(\.palette, palette) }
+        // A pack picked in the switcher shows its panel, raised.
+        .onChange(of: services.packs.home.arrivals) { if detent == Self.peek { detent = .medium } }
+        .modifier(PackSight())
         .appTheme(night: display.night)
     }
 }

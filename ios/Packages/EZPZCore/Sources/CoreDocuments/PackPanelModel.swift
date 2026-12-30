@@ -117,7 +117,7 @@ public enum PackPanelWords {
 
     /// What a notice says, in a toast; nil for what is said elsewhere (a pack gone, or paused). `stillOpen`: that pack is still open and
     /// there, since an item also leaves the editor when its pack goes, which is not its removal.
-    static func notice(_ notice: PackNotice, pack name: String?, stillOpen: Bool = true) -> PackToast? {
+    public static func notice(_ notice: PackNotice, pack name: String?, stillOpen: Bool = true) -> PackToast? {
         let pack = name ?? "the pack"
         switch notice {
         case .refused(_, _, let reason): return PackToast("That change was not saved to the pack: \(why(reason)).")
@@ -133,9 +133,9 @@ public enum PackPanelWords {
             let what = saved.count == 1 ? "A change" : "\(saved.count) changes"
             let why = reasons.sorted().compactMap { lostWords[$0] }.first ?? "the pack would not take them"
             let names = saved.map { "“\($0.name)”" }.joined(separator: ", ")
-            let where_ =
+            let place =
                 saved.isEmpty ? "" : saved.count == 1 ? " It is in your Library as \(names)." : " They are in your Library: \(names)."
-            return PackToast("\(what) to \(packName ?? pack) could not be saved: \(why).\(where_)", library: saved.first?.kind)
+            return PackToast("\(what) to \(packName ?? pack) could not be saved: \(why).\(place)", library: saved.first?.kind)
         case .dropped(_, let count, let reasons):
             let what = count == 1 ? "One of your changes was" : "\(count) of your changes were"
             let why = reasons.sorted().compactMap { lostWords[$0] }.first ?? "the pack would not take them"

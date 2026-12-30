@@ -21,6 +21,7 @@ public struct RoutePlanView: View {
     @State private var typedPlace = ""
     @State private var placeRefusal: String?
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
     @Environment(\.dynamicTypeSize) private var textSize
 
     public init(workspace: RouteWorkspace, route: SketchRoute, table: Bool = false, crosshair: @escaping () -> LatLon?) {
@@ -30,6 +31,9 @@ public struct RoutePlanView: View {
         self.crosshair = crosshair
     }
 
+    /// The set is a read-only pack's: its plan is read, and nothing in it is typed.
+    private var locked: Bool { pack?.locks(workspace.session.activeId) != nil }
+
     public var body: some View {
         let result = RouteCalc.computeRoutePlan(route.points, route.plan, elevationsFt: route.elevations)
         VStack(alignment: .leading, spacing: 12) {
@@ -37,6 +41,9 @@ public struct RoutePlanView: View {
                 Circle().fill(Color(hexRGB: route.color) ?? .gray).frame(width: 12, height: 12)
                 Text("\(route.name) · plan").font(.headline)
                 Spacer()
+            }
+            if locked, let words = pack?.lock?.pane {
+                Label(words, systemImage: "lock.fill").font(.caption).foregroundStyle(palette.onSurfaceVariant)
             }
             if let totals = result.totals {
                 Text(
@@ -47,9 +54,9 @@ public struct RoutePlanView: View {
             }
             ForEach(result.warnings, id: \.self) { Text($0).font(.caption).foregroundStyle(palette.warning) }
             routeWide
-            fetchRow
+            fetchRow.disabled(locked)
             if let held = workspace.selection.held?.pointId, let point = route.points.first(where: { $0.id == held }) {
-                move(point, held)
+                move(point, held).disabled(locked)
             }
             Button {
                 workspace.addShapingPoint(route.id, at: crosshair())
@@ -59,6 +66,7 @@ public struct RoutePlanView: View {
                     systemImage: "plus.circle")
             }
             .buttonStyle(.bordered)
+            .disabled(locked)
             if table && !textSize.isAccessibilitySize {
                 NavLogTable(workspace: workspace, route: route, result: result)
             } else {
@@ -71,6 +79,7 @@ public struct RoutePlanView: View {
                 }
             }
         }
+        .environment(\.planLocked, locked)
         .padding(table ? 8 : 14)
         .background(palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 16))
     }
@@ -232,6 +241,7 @@ struct PlanTextField: View {
     @State private var visit = UUID()
     @FocusState private var focused: Bool
     @Environment(\.palette) private var palette
+    @Environment(\.planLocked) private var locked
 
     init(label: String, placeholder: String = "", shown: String, caps: Bool = false, apply: @escaping (String, AnyHashable) -> String?) {
         self.label = label
@@ -251,6 +261,7 @@ struct PlanTextField: View {
                 .textInputAutocapitalization(caps ? .characters : .never)
                 .focused($focused)
                 .onSubmit { focused = false }
+                .disabled(locked)
                 .onChange(of: text) { _, typed in
                     guard focused, typed != shown else { return }
                     // A name is applied when the field is left: each keystroke would snap the point to a local point part-way.
@@ -270,4 +281,9 @@ struct PlanTextField: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+extension EnvironmentValues {
+    /// The route shown is a read-only pack's, so the plan's fields take no typing.
+    @Entry var planLocked = false
 }

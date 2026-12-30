@@ -42,6 +42,7 @@ public struct LibraryPage: View {
     @State private var confirmDelete: Item?
     @State private var refusal: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.packLinks) private var links
     @Environment(\.palette) private var palette
 
     public init(
@@ -68,6 +69,8 @@ public struct LibraryPage: View {
         var conflict: Bool
         var pending: Bool
         var lines = false
+        /// An imported mission: its file is its own, so it goes in no pack.
+        var mission = false
     }
 
     public var body: some View {
@@ -164,7 +167,7 @@ public struct LibraryPage: View {
                         : s.isMission
                             ? "Mission · \(RouteWords.count(s.routeCount, "route"))" : RouteWords.count(s.routeCount, "route"),
                     grid: "", updatedAt: s.updatedAt, open: open, conflict: s.conflictOf != nil,
-                    pending: s.sync == .pending, lines: lines)
+                    pending: s.sync == .pending, lines: lines, mission: s.isMission)
             }
         case .points:
             list = points.sets.filter { !$0.session }.map { s in
@@ -206,6 +209,7 @@ public struct LibraryPage: View {
                 HStack(spacing: 6) {
                     if item.open { tag(tab == .points || tab == .threats ? "On the map" : "Open", palette.accent) }
                     if item.conflict { tag("Conflict copy", palette.warning) }
+                    if links?.adding == item.id { tag("Adding to the pack…", palette.accent) }
                     if item.pending { tag("Waiting to sync", palette.onSurfaceVariant) }
                     if let when = Self.when(item.updatedAt) {
                         Text(when).font(.caption2).foregroundStyle(palette.onSurfaceVariant)
@@ -213,7 +217,11 @@ public struct LibraryPage: View {
                 }
             }
             Spacer(minLength: 4)
-            if tab != .points {
+            if let open = links?.openPack, let add = links?.addToOpen, !item.mission, !item.conflict {
+                // A pack is open: what the Library is open for is most likely a copy of one of these in it.
+                Button("Add") { add(kind, item.id, item.name) }.buttonStyle(.borderedProminent).disabled(links?.adding != nil)
+                    .accessibilityLabel("Add \(item.name) to \(open)")
+            } else if tab != .points {
                 Button("Open") { Task { await open(item) } }.buttonStyle(.bordered)
             }
             Menu {
@@ -222,11 +230,22 @@ public struct LibraryPage: View {
                     renaming = item
                 }
                 Button("Duplicate", systemImage: "plus.square.on.square") { Task { await duplicate(item) } }
+                // A conflict is settled first.
+                if !item.mission, !item.conflict { AddToPackItems(kind: kind, record: item.id, name: item.name) }
                 Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = item }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
             }
             .accessibilityLabel("More for \(item.name)")
+        }
+    }
+
+    private var kind: RecordKind {
+        switch tab {
+        case .lz: .lz
+        case .routes: .route
+        case .points: .pointSet
+        case .threats: .threatSet
         }
     }
 
