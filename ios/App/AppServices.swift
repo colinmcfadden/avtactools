@@ -10,6 +10,7 @@ import CoreSync
 import FeatureMap
 import FeatureWorkspace
 import Foundation
+import SwiftUI
 import UIKit
 
 /// What the app is made of below its screens, made once at launch: the API client over the Keychain's session, the GRDB database in
@@ -44,6 +45,13 @@ final class AppServices {
     let imports: ImportQueue
     /// The mission packs: the engine, the open pack in the editors, and their screens.
     let packs: PackServices
+    /// The documents: the Library's, the open pack's, and their files on this device.
+    let documents: DocumentsWorkspace
+    /// The last phase and pack gate told, by whichever window told it.
+    @ObservationIgnored private var phase: ScenePhase?
+    @ObservationIgnored private var packGate: PackServices.Gate?
+    /// The one window the plan is in (`PlanningWindow`).
+    var planningWindow: UUID?
     private let mapHandler: MapHandler
     /// The database could not be opened where it lives, so this launch keeps its plans in memory only.
     let databaseProblem: Bool
@@ -81,7 +89,10 @@ final class AppServices {
             hooks: ShellHooks(
                 startSyncing: { await relay.services?.sync() },
                 signedOut: { await relay.services?.signedOut() },
-                configured: { config in await map.configure(mapboxToken: config.mapbox.publicToken, charts: Self.charts(config)) }))
+                configured: { config in
+                    await map.configure(mapboxToken: config.mapbox.publicToken, charts: Self.charts(config))
+                    await MainActor.run { relay.services?.documents.converts = config.services.documentConversion }
+                }))
         let records = SyncRepository(store: observed)
         let asks = ServicesSync { Task { @MainActor in await relay.services?.sync() } }
         // The packs' engine comes before the editors, whose sessions send a pack's items to its stores and the rest to the Library.
@@ -131,6 +142,9 @@ final class AppServices {
                 engine: packEngine, keeper: keeper, stores: packItems, lz: lz, routes: routes, measures: measures, threats: threatStore,
                 threatsOn: { relay.services?.shell.auth.user?.hasFeature("threats") == true }), keeper: keeper, records: records,
             sync: { asks.requestSync() }, upload: { await relay.services?.upload($0) ?? Uploaded(ran: false) })
+        documents = DocumentsWorkspace(
+            api: ApiDocumentApi(client), sync: records, requests: asks,
+            files: DocumentFiles(dir: Self.documentsFolder(), source: ApiDocumentFileSource(client)))
         undo = UndoAcross(
             sources: { [lz, routes] in [lz.undoSource, routes.undoSource] },
             draft: { [lz, routes] in
@@ -170,7 +184,11 @@ final class AppServices {
         Task { [threats] in
             for await kinds in observed.changes() where kinds.contains(.threatSet) { await threats.reload() }
         }
+        Task { [documents] in
+            for await kinds in observed.changes() where kinds.contains(.document) { await documents.reload() }
+        }
         joinImports(map)
+        joinDocuments(map)
     }
 
     /// What the review brings each kind in by: a mission and a route file as a set of routes opened on the map (which goes to them),
@@ -228,20 +246,24 @@ final class AppServices {
     }
 
     /// Files another app opened with this one, or the person picked or dropped: read now, while the grant lasts, and held for the review.
-    func bringIn(_ urls: [URL]) {
+    func bringIn(_ urls: [URL], prefer: ImportDestination? = nil) {
         var files: [(name: String, bytes: Data)] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                // A copy the system put in our inbox for this: read, it goes, so nothing about a mission waits there to be backed up.
+                if url.pathComponents.contains("Inbox") { try? FileManager.default.removeItem(at: url) }
+            }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             if size > ImportQueue.maxBytes {
                 imports.refusedNote = "\(url.lastPathComponent) was left out: it is over 32 MB."
                 continue
             }
-            if let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) { files.append((url.lastPathComponent, bytes)) }
+            if let bytes = try? Data(contentsOf: url, options: []) { files.append((url.lastPathComponent, bytes)) }
         }
         guard !files.isEmpty else { return }
-        Task { await imports.add(files) }
+        Task { await imports.add(files, prefer: prefer) }
     }
 
     func start() { shell.start() }
@@ -252,6 +274,19 @@ final class AppServices {
     }
 
     /// The app came to the front: the server's word on this version may have changed, and there may be changes to bring in.
+    func phaseIs(_ now: ScenePhase) {
+        guard now != phase else { return }
+        phase = now
+        if now == .active { cameToFront() }
+        if now == .background { wentToBack() }
+    }
+
+    func gateIs(_ gate: PackServices.Gate) {
+        guard gate != packGate else { return }
+        packGate = gate
+        packs.apply(gate)
+    }
+
     func cameToFront() {
         shell.cameToFront()
         SharedFiles.clearPast()
@@ -321,6 +356,7 @@ final class AppServices {
         await measures.restore()
         await points.reload()
         await threatsAllowed()
+        await documentsAllowed()
         await lz.aircraft.refreshQuietly()
     }
 
@@ -367,6 +403,7 @@ final class AppServices {
         points.signedOut()
         measures.signedOut()
         await threats.signedOut()
+        await documents.signedOut()
         overlays.signedOut()
         missionOverlay.signedOut()
         imports.signedOut()

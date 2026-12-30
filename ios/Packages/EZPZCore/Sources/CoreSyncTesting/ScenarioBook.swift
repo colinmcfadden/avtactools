@@ -50,6 +50,7 @@ public func content(_ kind: RecordKind, _ tag: String) -> JSONObject {
     case .brief: doc(("version", 1), ("template", "amb"), ("note", tag))
     // The server refuses a set with no list of threats (an empty list is a set too).
     case .threatSet: JSONObject([("version", .number(1)), ("note", .string(tag)), ("threats", .array([]))])
+    case .document: doc(("version", 1), ("note", tag))  // never queued: only ever pulled
     }
 }
 
@@ -105,6 +106,7 @@ extension Env {
                 case .pointSet: change.type == "pointset"
                 case .brief: change.type == "brief"
                 case .threatSet: change.type == "threatset"
+                case .document: change.type == "document"
                 }
             return matches && !change.deleted
         }
@@ -117,7 +119,7 @@ public struct Scenario: Sendable, CustomStringConvertible {
     public let perKind: Bool
     public let run: @Sendable (any Env, RecordKind) async throws -> Void
 
-    public var kinds: [RecordKind] { perKind ? RecordKind.allCases : [.lz] }
+    public var kinds: [RecordKind] { perKind ? RecordKind.allCases.filter { !$0.changedOnline } : [.lz] }
     public var description: String { name }
 }
 

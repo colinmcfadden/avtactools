@@ -93,8 +93,12 @@ public struct ApiSyncApi: SyncApi {
         case .threatSet:
             let saved = try await client.createThreatSet(name: record.name, data: record.data, clientUuid: record.uuid, idempotencyKey: key)
             return Remote(serverId: saved.value.summary.id, revision: saved.value.summary.revision, created: saved.created)
+        case .document: throw Self.neverQueued
         }
     }
+
+    /// A document is changed online (`SyncRepository` queues none), so one in the outbox is refused for good rather than tried for ever.
+    private static let neverQueued = ApiError(status: 400, code: "never_queued", message: "A document is changed online, never queued.")
 
     public func update(_ record: LocalRecord, baseRevision: Int, key: String, file: FilePart?) async throws -> Remote {
         guard let id = record.serverId else { throw StoreError("an update needs the server's id") }
@@ -134,6 +138,7 @@ public struct ApiSyncApi: SyncApi {
                     id: id, baseRevision: baseRevision, name: record.name, data: record.data, idempotencyKey: key
                 )
                 .summary)
+        case .document: throw Self.neverQueued
         }
     }
 
@@ -146,6 +151,7 @@ public struct ApiSyncApi: SyncApi {
         case .pointSet: try await client.deletePointSet(id: id, baseRevision: baseRevision, idempotencyKey: key)
         case .brief: try await client.deleteBrief(id: id, baseRevision: baseRevision, idempotencyKey: key)
         case .threatSet: try await client.deleteThreatSet(id: id, baseRevision: baseRevision, idempotencyKey: key)
+        case .document: throw Self.neverQueued
         }
     }
 
@@ -182,7 +188,7 @@ public func serverCopyOf(_ kind: RecordKind, _ server: JSONObject) -> ServerCopy
     case .aircraft: data = server
     case .route, .mission: data = server["route_data"]?.objectValue
     case .pointSet: data = server["points"].flatMap(pointSetDocument)
-    case .brief, .threatSet: data = server["data"]?.objectValue
+    case .brief, .threatSet, .document: data = server["data"]?.objectValue
     }
     guard let data else { return nil }
     return ServerCopy(

@@ -119,7 +119,7 @@ public actor FakeServer: SyncApi {
                     ("kind", .string("mission")), ("route_data", .object(r.data)), ("has_file", .bool(r.file != nil)),
                     ("file_name", r.fileName.map { .string($0) } ?? .null),
                 ])
-        case .brief, .threatSet: return o(common + [("data", .object(r.data)), ("updated_at", .string(updatedAt(r.seq)))])
+        case .brief, .threatSet, .document: return o(common + [("data", .object(r.data)), ("updated_at", .string(updatedAt(r.seq)))])
         }
     }
 
@@ -233,6 +233,7 @@ public actor FakeServer: SyncApi {
         case .pointSet: "pointset"
         case .brief: "brief"
         case .threatSet: "threatset"
+        case .document: "document"
         }
     }
 

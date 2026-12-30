@@ -345,15 +345,23 @@ public struct ImportReview: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { queue.cancel() }
+                    Button("Cancel") { queue.cancel() }.disabled(queue.importing)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(queue.importable > 1 ? "Import \(queue.importable)" : "Import") { Task { await queue.run() } }
-                        .disabled(queue.importable == 0 || queue.importing)
+                    if queue.importing {
+                        ProgressView().accessibilityLabel("Importing")
+                    } else {
+                        Button(verb) { Task { await queue.run() } }.disabled(queue.importable == 0)
+                    }
                 }
             }
         }
         .interactiveDismissDisabled(queue.importing)
+    }
+
+    private var verb: String {
+        let again = queue.waiting.contains { $0.failure != nil && $0.detected.found != nil } ? "Try again" : "Import"
+        return queue.importable > 1 ? "\(again == "Import" ? "Import" : "Try") \(queue.importable)" : again
     }
 
     @ViewBuilder private func row(_ file: WaitingFile) -> some View {
@@ -380,34 +388,49 @@ public struct ImportReview: View {
                     .foregroundStyle(palette.onSurfaceVariant)
             } else {
                 TextField("Name", text: Binding(get: { file.name }, set: { queue.rename(file.id, $0) }))
-                    .textInputAutocapitalization(.characters)
+                    // A document keeps its name as typed; the planning items are named in capitals, as everywhere else.
+                    .textInputAutocapitalization(isDocument(file) ? .sentences : .characters)
+            }
+            if let failure = file.failure {
+                Text(failure).font(.callout).foregroundStyle(palette.error).fixedSize(horizontal: false, vertical: true)
+            }
+            if let kept = file.kept {
+                Text(kept).font(.caption).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
             }
             if file.places.count > 1 {
                 Picker("Goes to", selection: Binding(get: { file.destination ?? .library }, set: { queue.setDestination(file.id, $0) })) {
-                    ForEach(file.places, id: \.self) { place in Text(Self.place(place)).tag(place) }
+                    ForEach(file.places, id: \.self) { place in Text(self.place(place)).tag(place) }
                 }
                 .pickerStyle(.segmented)
             } else if let place = file.places.first {
-                Text(Self.goes(place))
+                Text(goes(place))
                     .font(.caption).foregroundStyle(palette.onSurfaceVariant)
             }
         }
     }
 
-    private static func place(_ place: ImportDestination) -> String {
+    private var packName: String { queue.documentRules().pack ?? "the pack" }
+
+    private func place(_ place: ImportDestination) -> String {
         switch place {
+        case .pack: packName
         case .library: "Library"
         case .session: "This session"
         case .device: "This device"
         }
     }
 
-    private static func goes(_ place: ImportDestination) -> String {
+    private func goes(_ place: ImportDestination) -> String {
         switch place {
+        case .pack: "Everyone in \(packName) can read it"
         case .library: "Goes to the Library"
         case .session: "Held for this session: not saved"
         case .device: "Joins the threats on this device only, cleared when you sign out"
         }
+    }
+
+    private func isDocument(_ file: WaitingFile) -> Bool {
+        if case .document = file.detected.found { true } else { false }
     }
 
     private func isMission(_ file: WaitingFile) -> Bool {

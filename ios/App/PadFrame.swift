@@ -89,7 +89,7 @@ struct PadFrame: View {
             }
         }
         .frame(width: window.width, height: window.height)
-        .modifier(ImportPresenters(frame: frame, map: map))
+        .modifier(ImportPresenters(frame: frame, map: map, display: display))
         .animation(.easeInOut(duration: 0.3), value: frame.sidebar)
         .animation(.easeInOut(duration: 0.3), value: frame.inspector)
         .onChange(of: leading, initial: true) { setPadding() }
@@ -158,7 +158,8 @@ struct PadFrame: View {
                     panel: frame.panel, map: map, planElsewhere: true, pick: { frame.picking = true },
                     openRoutes: { frame.choose(.routes) },
                     browse: { frame.library = frame.libraryTab },
-                    makeCard: { frame.card = LzCardSheet.Subject(services.lz) }, looking: !frame.covered, opened: { frame.choose($0) }
+                    makeCard: { frame.card = LzCardSheet.Subject(services.lz) }, uploadDocument: { frame.pickDocuments(.pack) },
+                    looking: !frame.covered, opened: { frame.choose($0) }
                 ).padding(-8)
             }
         }

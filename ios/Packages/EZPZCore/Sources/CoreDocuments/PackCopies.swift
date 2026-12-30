@@ -128,6 +128,11 @@ public final class PackCopies {
     /// The item each Library record goes into the open pack as, kept until it is in.
     @ObservationIgnored private var openItems: [String: String] = [:]
 
+    /// Has the server copy a pack's document to this person's Library; why not, in words, or nil once it has.
+    @ObservationIgnored public var saveDocument: (_ pack: String, _ item: String, _ name: String) async -> String? = { _, _, _ in
+        "Documents cannot be saved to the Library here."
+    }
+
     public init(
         api: any PackScreensApi, workspace: PackWorkspace, copier: LibraryToPack, keeper: any PackKeeper, sync: @escaping () -> Void,
         clock: PackClock = .system
@@ -163,7 +168,9 @@ public final class PackCopies {
 
     private func say(_ user: Int, _ toast: PackToast) { if self.user == user { toasts.say(toast) } }
     private func newItem(_ kind: RecordKind) -> String {
-        let kinds: [RecordKind: PackSentences.Kind] = [.lz: .lz, .route: .route, .pointSet: .pointset, .threatSet: .threatset]
+        let kinds: [RecordKind: PackSentences.Kind] = [
+            .lz: .lz, .route: .route, .pointSet: .pointset, .threatSet: .threatset, .document: .document,
+        ]
         return PackSentences.packItemId(kinds[kind] ?? .lz, UUID().uuidString.lowercased())
     }
 
@@ -533,6 +540,8 @@ public final class PackCopies {
         let cannot = "That item could not be saved to your Library."
         do { try await workspace.flushOpen() } catch { return "The last change to it could not be saved, so no copy was made." }
         guard workspace.state?.uuid == asked.pack else { return "\(asked.packName) is not open here now." }
+        // A document's content is the server's to write, so it makes the copy, naming the same files.
+        if asked.kind == "document" { return await saveDocument(asked.pack, asked.item, name) }
         guard let data = workspace.seenData(asked.item) else {
             return PackMessages.words(PackFailure(status: 404, code: "item_not_found"))
         }

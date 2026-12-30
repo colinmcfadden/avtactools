@@ -56,7 +56,8 @@ struct PhoneFrame: View {
                 PackAttentionLine(pack: frame.hidden ? nil : services.packs.home.open)
                     // Clear of the map's buttons.
                     .padding(.horizontal, 12 + Metrics.mapControl + 8)
-                if frame.library == nil { ToastHost(map) }
+                // A sheet at its full height covers this: it says them itself.
+                if frame.library == nil, !frame.sheetTall || frame.hidden { ToastHost(map) }
             }
             .padding(.top, (frame.hidden ? safe.top : rowBottom) + 8)
         }
@@ -187,17 +188,20 @@ private struct PhoneSheet: View {
             PanelContent(
                 panel: frame.panel, map: map, pick: { frame.picking = true }, openRoutes: { frame.choose(.routes) },
                 browse: { frame.library = frame.libraryTab },
-                makeCard: { frame.card = LzCardSheet.Subject(services.lz) }, looking: detent != Self.peek && !frame.covered,
+                makeCard: { frame.card = LzCardSheet.Subject(services.lz) }, uploadDocument: { frame.pickDocuments(.pack) },
+                looking: detent != Self.peek && !frame.covered,
                 opened: { frame.choose($0) })
         }
         .safeAreaInset(edge: .bottom) { PanelTabs(frame: frame) }
+        .overlay(alignment: .top) { if frame.sheetTall, !frame.covered { ToastHost(map).padding(.top, 24) } }
+        .onChange(of: detent, initial: true) { _, now in frame.sheetTall = now == .large }
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { top($0) }
         .presentationDetents([Self.peek, .medium, .large], selection: $detent)
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
         .presentationBackground { if palette.mode == .night { palette.surfaceContainerLow } }
-        .modifier(ImportPresenters(frame: frame, map: map))
+        .modifier(ImportPresenters(frame: frame, map: map, display: display))
         .sheet(isPresented: $frame.switcher) { SwitcherHost(frame: frame).environment(\.palette, palette) }
         // A pack picked in the switcher shows its panel, raised.
         .onChange(of: services.packs.home.arrivals) { if detent == Self.peek { detent = .medium } }

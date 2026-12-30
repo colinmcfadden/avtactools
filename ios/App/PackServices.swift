@@ -163,7 +163,7 @@ final class PackServices {
     }
 
     private static func tab(_ kind: String) -> LibraryPage.Tab? {
-        ["lz": .lz, "route": .routes, "pointset": .points, "threatset": .threats][kind]
+        ["lz": .lz, "route": .routes, "pointset": .points, "threatset": .threats, "document": .documents][kind]
     }
 
     // MARK: On the map

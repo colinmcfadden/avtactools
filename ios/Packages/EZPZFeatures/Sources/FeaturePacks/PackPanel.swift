@@ -2,9 +2,24 @@ import CoreDocuments
 import CoreMissionPacks
 import DesignSystem
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Pack panel (Android's `PackPanelContent`): how the open pack stands, what it is for and who is in it, then its items by kind or its
 /// history, newest first. While it is in sight, what someone else changed is taken as seen.
+/// What an editor with documents can do with the pack's: a new version from a file chosen, and an upload through the import review.
+public struct PackDocumentActions {
+    let types: [UTType]
+    let newVersion: (_ item: String, _ name: String, _ file: URL) -> Void
+    let upload: () -> Void
+
+    public init(types: [UTType], newVersion: @escaping (_ item: String, _ name: String, _ file: URL) -> Void, upload: @escaping () -> Void)
+    {
+        self.types = types
+        self.newVersion = newVersion
+        self.upload = upload
+    }
+}
+
 public struct PackPanel: View {
     @Bindable var model: PackPanelModel
     let home: PackHome
@@ -14,6 +29,10 @@ public struct PackPanel: View {
     let members: (_ invite: Bool) -> Void
     let opened: (PackPanelModel.Kind) -> Void
     let addFromLibrary: () -> Void
+    /// Nil where this person cannot upload documents; every member reads them.
+    let documents: PackDocumentActions?
+    @State private var versionOf: PackItemRow?
+    @State private var choosing = false
     @State private var renaming: PackItemRow?
     @State private var typed = ""
     @State private var refusal: String?
@@ -24,7 +43,7 @@ public struct PackPanel: View {
 
     public init(
         model: PackPanelModel, home: PackHome, copies: PackCopies, looking: Bool, members: @escaping (_ invite: Bool) -> Void,
-        opened: @escaping (PackPanelModel.Kind) -> Void, addFromLibrary: @escaping () -> Void
+        opened: @escaping (PackPanelModel.Kind) -> Void, addFromLibrary: @escaping () -> Void, documents: PackDocumentActions? = nil
     ) {
         self.model = model
         self.home = home
@@ -33,6 +52,7 @@ public struct PackPanel: View {
         self.members = members
         self.opened = opened
         self.addFromLibrary = addFromLibrary
+        self.documents = documents
     }
 
     public var body: some View {
@@ -61,13 +81,16 @@ public struct PackPanel: View {
         .alert(
             "Rename for everyone", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming
         ) { item in
-            TextField("Name", text: $typed).textInputAutocapitalization(.characters)
+            TextField("Name", text: $typed).textInputAutocapitalization(renaming?.kind == "document" ? .sentences : .characters)
             Button("Rename") {
                 Task { refusal = await model.rename(item.id, to: typed) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Everyone in the pack sees the new name.")
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: documents?.types ?? [.pdf]) { result in
+            if let item = versionOf, case .success(let url) = result { documents?.newVersion(item.id, item.name, url) }
         }
         .confirmationDialog(
             removing.map { "Remove \($0.name) from the pack?" } ?? "",
@@ -168,6 +191,9 @@ public struct PackPanel: View {
     @ViewBuilder private func foot(_ pack: OpenPackFacts) -> some View {
         Button("Add from Library", systemImage: "plus", action: addFromLibrary).buttonStyle(.bordered).fixedSize()
             .accessibilityHint("Copies of your own items")
+        if let documents {
+            Button("Upload document", systemImage: "arrow.up.doc", action: documents.upload).buttonStyle(.bordered).fixedSize()
+        }
         if pack.owner {
             Button("Finish pack", systemImage: "lock") { home.askFinish() }.buttonStyle(.bordered).fixedSize()
                 .accessibilityHint("Makes it read-only for everyone")
@@ -281,12 +307,18 @@ public struct PackPanel: View {
                         Button("Close here", systemImage: "xmark") { Task { await model.closeHere(item.id) } }
                     }
                 } else if item.canOpen {
-                    Button("Open", systemImage: "eye") { Task { if let kind = await model.open(item.id) { opened(kind) } } }
+                    Button(item.kind == "document" ? "Read" : "Open", systemImage: item.kind == "document" ? "book" : "eye") {
+                        Task { if let kind = await model.open(item.id) { opened(kind) } }
+                    }
                 }
                 if update { Button("Update from original…", systemImage: "arrow.clockwise") { copies.askUpdate(item.id) } }
-                if item.kind != "document" {
-                    Button("Save a copy to Library…", systemImage: "books.vertical") { copies.askSave(item.id) }
+                if item.kind == "document", pack.canEdit, documents != nil {
+                    Button("New version…", systemImage: "arrow.triangle.2.circlepath.doc.on.clipboard") {
+                        versionOf = item
+                        choosing = true
+                    }
                 }
+                Button("Save a copy to Library…", systemImage: "books.vertical") { copies.askSave(item.id) }
                 if pack.canEdit {
                     Button("Rename…", systemImage: "pencil") {
                         (typed, refusal, renaming) = (item.name, nil, item)

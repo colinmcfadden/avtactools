@@ -41,6 +41,26 @@ public final class ForeFlightWorkspace {
 
     /// How many LZ/PZs open have a card: the analysed ones.
     public private(set) var cardCount = 0
+    /// A document that can go with the mission: the open pack's, else the Library's.
+    public struct DocumentChoice: Identifiable, Equatable, Sendable {
+        public var id: DocumentKey
+        public var name: String
+        public var detail: String
+
+        public init(id: DocumentKey, name: String, detail: String) {
+            self.id = id
+            self.name = name
+            self.detail = detail
+        }
+    }
+    /// The documents there are to send, the ones ticked, and the LZ/PZ whose waypoint they go on (nil: the first). Ticked each time and
+    /// never remembered, since what a paper says is not for every pack.
+    @ObservationIgnored public var documents: () -> [DocumentChoice] = { [] }
+    @ObservationIgnored public var documentPdf: (DocumentKey) async throws -> Data = { _ in throw CocoaError(.fileNoSuchFile) }
+    public var ticked: Set<DocumentKey> = []
+    public var documentsOn: String?
+    /// The LZ/PZs open that have a waypoint to hang a document on, in order.
+    public private(set) var places: [(id: String, name: String)] = []
     /// What is being done, while a pack is built.
     public private(set) var doing: String?
     /// Draws an LZ/PZ's card as a PDF (the app's, since it draws the map); without one no card is offered.
@@ -106,7 +126,12 @@ public final class ForeFlightWorkspace {
     /// service that refuses at once is asked again (USGS's answers an odd 502 under load); one that does not answer ends them all, rather
     /// than each card waiting for its map in turn. (The brief's PDF joins this list when iOS has briefs.)
     private func attachments(_ skipped: inout [String]) async -> [ContentPack.Attachment] {
-        guard choices.cards, choices.pack.lzs, let drawCard else { return [] }
+        guard choices.pack.lzs else { return [] }
+        return await cards(&skipped) + papers(&skipped)
+    }
+
+    private func cards(_ skipped: inout [String]) async -> [ContentPack.Attachment] {
+        guard choices.cards, let drawCard else { return [] }
         var out: [ContentPack.Attachment] = []
         var silent = false
         for (i, diagram) in await diagrams().enumerated() where Self.hasCard(diagram) {
@@ -123,6 +148,23 @@ public final class ForeFlightWorkspace {
                 out.append(ContentPack.Attachment(lz: i, title: "\(form.label) card", bytes: page))
             } else {
                 skipped.append("\(diagram.name)'s card: its map could not be drawn")
+            }
+        }
+        return out
+    }
+
+    /// The documents ticked, on the waypoint of the LZ/PZ chosen. One that could not be had is left out and named.
+    private func papers(_ skipped: inout [String]) async -> [ContentPack.Attachment] {
+        let chosen = documents().filter { ticked.contains($0.id) }
+        let targets = await diagrams().enumerated().filter { $1.target != nil }
+        guard !chosen.isEmpty, let on = targets.first(where: { $1.id == documentsOn }) ?? targets.first else { return [] }
+        var out: [ContentPack.Attachment] = []
+        for document in chosen {
+            doing = "Fetching \(document.name)…"
+            if let bytes = try? await documentPdf(document.id) {
+                out.append(ContentPack.Attachment(lz: on.offset, title: document.name, bytes: bytes))
+            } else {
+                skipped.append("\(document.name): it is not on this device and could not be fetched")
             }
         }
         return out
@@ -153,7 +195,10 @@ public final class ForeFlightWorkspace {
     /// Counts what each choice carries, for the sheet.
     public func refresh() async {
         contents = ContentPack.contents(await mission(name: defaultName))
-        cardCount = drawCard == nil ? 0 : await diagrams().filter(Self.hasCard).count
+        let open = await diagrams()
+        cardCount = drawCard == nil ? 0 : open.filter(Self.hasCard).count
+        places = open.filter { $0.target != nil }.map { ($0.id, $0.name) }
+        ticked.formIntersection(documents().map(\.id))
     }
 
     /// The next version of the pack of this name, so a pack sent again is newer.

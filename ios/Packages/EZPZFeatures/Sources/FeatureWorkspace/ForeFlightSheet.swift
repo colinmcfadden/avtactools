@@ -77,6 +77,45 @@ public struct ForeFlightSheet: View {
     /// What is sent: only what is chosen and there to send.
     private var sendable: Bool { rows.contains { $0.available && $0.key != \.cards && workspace.choices[keyPath: $0.key] } }
 
+    /// The mission's documents, each ticked for this pack alone, and the LZ/PZ whose waypoint opens them.
+    @ViewBuilder private var papers: some View {
+        let documents = workspace.documents()
+        if !documents.isEmpty {
+            let can = workspace.choices.pack.lzs && !workspace.places.isEmpty
+            Section {
+                ForEach(documents) { document in
+                    Toggle(
+                        isOn: Binding(
+                            get: { can && workspace.ticked.contains(document.id) },
+                            set: { if $0 { workspace.ticked.insert(document.id) } else { workspace.ticked.remove(document.id) } })
+                    ) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(document.name)
+                            Text(document.detail).font(.caption).foregroundStyle(palette.onSurfaceVariant)
+                        }
+                    }
+                }
+                if can, workspace.places.count > 1, !workspace.ticked.isEmpty {
+                    Picker(
+                        "On the waypoint of",
+                        selection: Binding(
+                            get: { workspace.documentsOn ?? workspace.places.first?.id ?? "" }, set: { workspace.documentsOn = $0 })
+                    ) {
+                        ForEach(workspace.places, id: \.id) { Text($0.name).tag($0.id) }
+                    }
+                }
+            } header: {
+                Text("Documents")
+            } footer: {
+                Text(
+                    can
+                        ? "Each goes as a PDF on an LZ/PZ's waypoint. Tick them each time."
+                        : "A document goes on an LZ/PZ's waypoint: open one with a target, and send the LZ/PZs.")
+            }
+            .disabled(!can || workspace.building)
+        }
+    }
+
     public var body: some View {
         NavigationStack {
             Form {
@@ -116,6 +155,7 @@ public struct ForeFlightSheet: View {
                         .disabled(!row.available || workspace.building)
                     }
                 }
+                papers
                 Section {
                     Button("Make one picture instead…", systemImage: "square.3.layers.3d", action: overlay).disabled(workspace.building)
                 } footer: {
@@ -123,7 +163,7 @@ public struct ForeFlightSheet: View {
                 }
                 Section {
                     Text(
-                        "Not authorised for CUI or classified information. Only the threats go to the server, to have their masks drawn; nothing is kept. A card's map comes from USGS or the FAA. Open the pack in ForeFlight from the share sheet, or AirDrop it to the iPad that runs it."
+                        "Not authorised for CUI or classified information. Only the threats go to the server, to have their masks drawn; nothing is kept. Send only documents that are unclassified. A card's map comes from USGS or the FAA. Open the pack in ForeFlight from the share sheet, or AirDrop it to the iPad that runs it."
                     )
                     .font(.footnote).foregroundStyle(palette.onSurfaceVariant)
                 }
@@ -149,7 +189,10 @@ public struct ForeFlightSheet: View {
                     }
                 }
             }
-            .task { await workspace.refresh() }
+            .task {
+                workspace.ticked = []
+                await workspace.refresh()
+            }
             // Once shared the sheet goes, unless something was left out of the pack, which it stays to say.
             .sheet(item: $sharing, onDismiss: { if workspace.leftOut == nil { dismiss() } }) { shared in
                 ShareSheet(url: shared.url).presentationDetents([.medium, .large])

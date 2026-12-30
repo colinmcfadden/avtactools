@@ -44,6 +44,8 @@ public struct LibraryPackKeeper: PackKeeper {
         guard let kind = Self.kinds[version.kind] else { return .nothingToKeep(key: version.key, reason: "unknown_kind") }
         if kind == .brief, !(await keepsBriefs()) { return .nothingToKeep(key: version.key, reason: "mission_brief_off") }
         if kind == .threatSet, !(await keepsThreats()) { return .nothingToKeep(key: version.key, reason: "threats_off") }
+        // Only the server makes a document: a rename or a removal it refused leaves nothing of it to keep here.
+        if kind.changedOnline { return .nothingToKeep(key: version.key, reason: "unreadable") }
         guard let document = Self.document(kind, version) else {
             return .nothingToKeep(key: version.key, reason: kind == .pointSet ? PackPoints.emptyPointSet : "unreadable")
         }
@@ -76,7 +78,7 @@ public struct LibraryPackKeeper: PackKeeper {
     }
 
     static let kinds: [String: RecordKind] = [
-        "lz": .lz, "route": .route, "pointset": .pointSet, "brief": .brief, "threatset": .threatSet,
+        "lz": .lz, "route": .route, "pointset": .pointSet, "brief": .brief, "threatset": .threatSet, "document": .document,
     ]
 
     /// The Library record a kept version is saved as, named by its key so that keeping it twice makes one record.

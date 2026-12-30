@@ -80,6 +80,7 @@ public enum PackPanelWords {
             return count(routes, "route")
         case "pointset": return count(item.data.arrayValue?.count ?? 0, "point")
         case "threatset": return count(size("threats"), "threat")
+        case "document": return DocumentInfo(item.data).flatMap { $0.detail.isEmpty ? nil : $0.detail }
         default: return nil
         }
     }
@@ -251,6 +252,9 @@ public final class PackPanelModel {
     @ObservationIgnored private var acting = false
     @ObservationIgnored private var listening: Task<Void, Never>?
 
+    /// Reads a document of the pack in the viewer; the app sets it.
+    @ObservationIgnored public var read: (DocumentKey) -> Void = { _ in }
+
     static let page = 500
     static let seenDelay = 1_500
 
@@ -352,15 +356,19 @@ public final class PackPanelModel {
             meta: [PackPanelWords.detail(item), by, when.isEmpty ? nil : when].compactMap { $0 }.joined(separator: " · "),
             fromLibrary: PackFacts.fromLibrary(item), original: PackFacts.original(item),
             openBy: PackFacts.hasItOpen(glance.withItOpen(item.uuid)), openHere: workspace.openItems.contains(item.uuid),
-            canOpen: ["lz", "route", "threatset"].contains(item.kind), closingRemoves: workspace.closingRemoves(item))
+            canOpen: ["lz", "route", "threatset", "document"].contains(item.kind), closingRemoves: workspace.closingRemoves(item))
     }
 
     /// Opens `id` in its editor: which panel it is in, or nil when it was not opened (said in a toast).
     public func open(_ id: String) async -> Kind? {
         guard let item = workspace.state?.item(id) else { return nil }
-        let later = ["pointset": "Point sets", "document": "Documents", "maplayer": "Map layers"]
+        let later = ["pointset": "Point sets", "maplayer": "Map layers"]
         if let kind = later[item.kind] {
             toasts.say(PackToast("\(kind) from a pack do not open in this app yet."))
+            return nil
+        }
+        if item.kind == "document" {
+            read(.pack(workspace.state?.uuid ?? "", item: id))
             return nil
         }
         guard await workspace.openItem(id) else {
@@ -487,7 +495,8 @@ public final class PackPanelModel {
     public func history(zone: TimeZone = .current, now: Date = Date()) -> [PackHistoryGroup] {
         let names = Dictionary(itemNames.map { ($0.id, $0.name) }, uniquingKeysWith: { $1 })
         // A filter whose person or item has gone keeps nothing back.
-        let person = home.open?.members.contains { $0.user == person } == true ? person : nil
+        let asked = person
+        let person = home.open?.members.contains(where: { $0.user == asked }) == true ? asked : nil
         let item = item.flatMap { names[$0] == nil ? nil : $0 }
         let lines = PackHistory.lines(events, since: since)
             .filter { person == nil || $0[0].actor.id == person }

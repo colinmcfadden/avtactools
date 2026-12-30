@@ -446,7 +446,8 @@ public final class PackWorkspace {
     /// in words.
     public func renameItem(_ item: String, to typed: String) async -> String? {
         guard let state = engine.open.value, let found = state.item(item) else { return Self.words("missing") }
-        let name = Js.trim(typed).uppercased()
+        // A document keeps its name as typed (an OPORD's title); the planning items are named in capitals, as everywhere else.
+        let name = found.kind == "document" ? Js.trim(typed) : Js.trim(typed).uppercased()
         if name.isEmpty { return "Enter a name." }
         if name.unicodeScalars.count > 100 { return "Enter a name of up to 100 characters." }
         if name.utf16.elementsEqual(found.name.utf16) { return nil }

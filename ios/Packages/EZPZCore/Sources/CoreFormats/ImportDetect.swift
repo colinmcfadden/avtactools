@@ -6,7 +6,7 @@ import Foundation
 /// mailed around often loses its extension, or gains `.zip`, so a zip holding a mission's parts is a mission (`.msnx`) and one holding a
 /// KML is a map overlay (`.kmz`); a SQLite database is local points (`.LPS`) or threats (`.ths`) by the tables it holds; an XML file is
 /// what its root element says (a KML, a GPX or a Garmin flight plan). The name only decides which to try first. Each is read once here so
-/// the review can say what is in it, and what was read goes on to the import.
+/// the review can say what is in it, and what was read goes on to the import. A document (`DocumentDetect`) is told by its content too.
 public enum ImportDetect {
     /// What a file comes to: one of the kinds the app brings in, with what was read of it.
     public enum Found: Sendable {
@@ -16,6 +16,9 @@ public enum ImportDetect {
         case threats([Threat])
         case routes(RouteFiles.RouteFile)
         case overlay(Overlay)
+        /// A document for the server to keep as a PDF; its type as the server names it, or `office` for a legacy file its name does not
+        /// settle.
+        case document(type: String)
     }
 
     /// One file as the review shows it: what it is, a line saying what is in it, the name it would be brought in under, and anything
@@ -34,6 +37,7 @@ public enum ImportDetect {
             case .threats: "Threats"
             case .routes: "Route file"
             case .overlay: "Map overlay"
+            case .document: "Document"
             case nil: "Not brought in"
             }
         }
@@ -41,13 +45,16 @@ public enum ImportDetect {
 
     private static let overlayExtensions: Set<String> = ["kmz", "kml"]
     private static let routeExtensions: Set<String> = ["gpx", "fpl"]
-    private static let imageExtensions: Set<String> = ["tif", "tiff", "geotiff", "png", "jpg", "jpeg", "pgw", "jgw", "tfw"]
+    private static let layerExtensions: Set<String> = ["tif", "tiff", "geotiff", "pgw", "jgw", "tfw", "mbtiles"]
+    static let layers = "Map layers (a GeoTIFF, an MBTiles, a georeferenced PDF) can be brought in on the web only, for now."
 
     /// The file named `fileName` whose bytes are `bytes`. Never throws: a file that cannot be read says so in `error`.
     public static func detect(fileName: String, bytes: Data) -> Detected {
         let ext = extensionOf(fileName)
         do {
+            if let type = DocumentDetect.marked(bytes, ext: ext) { return try document(fileName, bytes, type) }
             if bytes.starts(with: [0x50, 0x4B, 0x03, 0x04]) { return try zip(fileName, bytes) }
+            if DocumentDetect.isTiff(bytes) { return refused(layers) }
             if bytes.starts(with: SqliteReader.magic) {
                 let order: [(String, Data) throws -> Detected] = ext == "ths" ? [threats, points] : [points, threats]
                 do {
@@ -57,22 +64,46 @@ public enum ImportDetect {
                     throw first
                 }
             }
+            // After the formats whose mark is at the very start: a PDF's may be a little way in.
+            if DocumentDetect.isPdf(bytes) { return try document(fileName, bytes, "pdf") }
             let root = rootElement(bytes)
             if root == "kml" { return try overlay(fileName, bytes) }
             if root == "gpx" || root == "flight-plan" { return try routeFile(fileName, bytes) }
             // Named as one but not one: the reader for what it claims to be says what is wrong with it.
             if overlayExtensions.contains(ext) { return try overlay(fileName, bytes) }
             if routeExtensions.contains(ext) { return try routeFile(fileName, bytes) }
+            if ext == "txt" || ext == "csv" {
+                guard DocumentDetect.readsAsText(bytes) else { return refused("This file is named as text but is not text.") }
+                guard bytes.count <= DocumentDetect.textMaxBytes else {
+                    return refused("This file is larger than 5 MB, the most a text or CSV document can be.")
+                }
+                return try document(fileName, bytes, ext)
+            }
         } catch {
             let words = (error as? FormatError)?.message ?? "\(error)"
             return refused(words.hasPrefix("This file ") ? words : "This file could not be read: \(words)")
         }
-        if imageExtensions.contains(ext) {
-            return refused("A picture laid on the map (a GeoTIFF or a PNG with its world file) can be brought in on the web only, for now.")
-        }
-        return refused(
-            "This isn't a file EZ/PZ brings in: a mission (.msnx), local points (.LPS), threats (.ths), a route (.gpx, .fpl) or a map overlay (.kmz, .kml)."
-        )
+        return refused(layerExtensions.contains(ext) ? layers : notOurs)
+    }
+
+    /// What is said of a file the app does not bring in, and of a document to an account without documents.
+    public static let notOurs =
+        "This isn't a file EZ/PZ brings in: a mission (.msnx), local points (.LPS), threats (.ths), a route (.gpx, .fpl) or a map overlay (.kmz, .kml)."
+
+    private static func document(_ fileName: String, _ bytes: Data, _ type: String) throws -> Detected {
+        guard bytes.count <= DocumentDetect.maxBytes else { throw FormatError(DocumentDetect.tooLarge) }
+        return Detected(
+            found: .document(type: type), summary: DocumentDetect.labels[type] ?? "Document", name: documentName(fileName), notes: [],
+            error: nil)
+    }
+
+    /// The name a document would be given: the file's less its extension, as typed (an OPORD's title keeps its case), at most 100
+    /// characters.
+    public static func documentName(_ fileName: String) -> String {
+        let base = String(fileName.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last ?? "")
+        let stem = base.lastIndex(of: ".").flatMap { $0 > base.startIndex ? String(base[..<$0]) : nil } ?? base
+        let trimmed = String(String.UnicodeScalarView(Js.trim(stem).unicodeScalars.prefix(100)))
+        return trimmed.isEmpty ? "DOCUMENT" : trimmed
     }
 
     private static func refused(_ words: String) -> Detected {
@@ -131,6 +162,7 @@ public enum ImportDetect {
     /// A zip is told apart by what it holds: an `.msnx` holds XML too, and may be called anything. A mission first; a zip that is not
     /// one but holds a KML is an overlay; anything else is refused in the mission reader's words.
     private static func zip(_ fileName: String, _ bytes: Data) throws -> Detected {
+        if let type = DocumentDetect.office(bytes) { return try document(fileName, bytes, type) }
         do {
             return try mission(fileName, bytes)
         } catch let asMission {

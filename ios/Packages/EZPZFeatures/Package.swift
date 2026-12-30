@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "FeatureAuth", targets: ["FeatureAuth"]),
         .library(name: "FeatureWorkspace", targets: ["FeatureWorkspace"]),
         .library(name: "FeaturePacks", targets: ["FeaturePacks"]),
+        .library(name: "FeatureDocuments", targets: ["FeatureDocuments"]),
     ],
     dependencies: [
         .package(path: "../EZPZCore"),
@@ -77,6 +78,15 @@ let package = Package(
                 .product(name: "CoreMap", package: "EZPZCore"),
                 .product(name: "CoreNetwork", package: "EZPZCore"),
                 .product(name: "CoreSync", package: "EZPZCore"),
+            ]),
+        // The document viewer (Android's feature-documents): PDFKit over the file kept on the device, and find over the server's text.
+        .target(
+            name: "FeatureDocuments",
+            dependencies: [
+                "DesignSystem",
+                .product(name: "CoreDocuments", package: "EZPZCore"),
+                .product(name: "CoreModel", package: "EZPZCore"),
+                .product(name: "CoreNetwork", package: "EZPZCore"),
             ]),
     ]
 )

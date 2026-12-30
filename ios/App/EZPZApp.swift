@@ -1,5 +1,6 @@
 import AppIntents
 import CoreAuth
+import CoreDocuments
 import DesignSystem
 import FeatureAuth
 import FeatureMap
@@ -23,18 +24,40 @@ struct EZPZApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            GateView(services: services, map: map, display: display)
+        WindowGroup(id: "plan") {
+            PlanningWindow { GateView(services: services, map: map, display: display) }
                 .environment(services)
                 .appTheme(night: display.night)
-                .task { services.start() }
+                .modifier(AppLife(services: services, phase: phase))
                 .onOpenURL { services.open($0) }
-                .onChange(of: PackServices.gate(services.shell), initial: true) { _, gate in services.packs.apply(gate) }
-                .onChange(of: phase) { _, now in
-                    if now == .active { services.cameToFront() }
-                    if now == .background { services.wentToBack() }
-                }
+                // A file or a link comes to the plan's window, never to a new one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        // A document in a window of its own, beside the plan (iPad).
+        WindowGroup(id: "document", for: DocumentKey.self) { $key in
+            if let key {
+                DocumentWindow(key: key, map: map).environment(services).appTheme(night: display.night)
+                    // The plan's window may have been closed under this one, or not opened yet: the system brings each window back itself.
+                    .modifier(AppLife(services: services, phase: phase))
+                    .handlesExternalEvents(preferring: [], allowing: [])
+            }
+        }
+        .handlesExternalEvents(matching: [])
+    }
+}
+
+/// What the app does as it starts, as the way in changes, and as it comes to the front and goes to the back: the app's, whichever of its
+/// windows is there to hear of it, and once however many are.
+private struct AppLife: ViewModifier {
+    let services: AppServices
+    /// The app's, not one window's.
+    let phase: ScenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task { services.start() }
+            .onChange(of: PackServices.gate(services.shell), initial: true) { _, gate in services.gateIs(gate) }
+            .onChange(of: phase) { _, now in services.phaseIs(now) }
     }
 }
 

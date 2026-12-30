@@ -50,6 +50,11 @@ public final class AppDatabase: Sendable {
         migrator.registerMigration("packs") { db in
             for sql in packTables { try db.execute(sql: sql) }
         }
+        // Documents were passed over by the builds before them, with the cursor: it is forgotten once, so they are pulled. A replayed page
+        // is harmless (a change at its revision is not applied again).
+        migrator.registerMigration("documents") { db in
+            try db.execute(sql: "DELETE FROM sync_state WHERE `key` = 'cursor'")
+        }
         return migrator
     }
 

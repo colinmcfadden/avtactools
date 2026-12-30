@@ -72,6 +72,8 @@ import Testing
         let queue = try DatabaseQueue()
         try AppDatabase.migrator.migrate(queue, upTo: "sync")
         try queue.write { try $0.execute(sql: "INSERT INTO sync_state (`key`, value) VALUES ('cursor', 7)") }
+        try AppDatabase.migrator.migrate(queue, upTo: "packs")
+        #expect(try queue.read { try Int.fetchOne($0, sql: "SELECT value FROM sync_state") } == 7)
         try AppDatabase.migrator.migrate(queue)
         let (cursor, packs) = try queue.read { db in
             (
@@ -79,6 +81,7 @@ import Testing
                 try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM pack")
             )
         }
-        #expect(cursor == 7 && packs == 0)
+        // The documents' migration forgets the cursor, so the documents passed over before it are pulled.
+        #expect(cursor == nil && packs == 0)
     }
 }

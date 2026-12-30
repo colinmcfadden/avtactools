@@ -71,7 +71,7 @@ import Testing
     }
 
     @Test func whatCannotBeReadSaysWhyInWords() {
-        let junk = ImportDetect.detect(fileName: "notes.txt", bytes: Data("hello".utf8))
+        let junk = ImportDetect.detect(fileName: "notes.log", bytes: Data("hello".utf8))
         #expect(junk.found == nil)
         #expect(junk.error?.hasPrefix("This isn't a file EZ/PZ brings in") == true)
         let broken = ImportDetect.detect(fileName: "x.gpx", bytes: Data("<gpx><wpt".utf8))

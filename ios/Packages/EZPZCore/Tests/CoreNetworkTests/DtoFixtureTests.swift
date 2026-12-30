@@ -1,4 +1,5 @@
 import CoreJS
+import Foundation
 import Testing
 
 @testable import CoreNetwork
@@ -46,6 +47,14 @@ struct DtoFixtureTests {
         "threatset: list": many(ThreatSetSummary.self),
         "threatset: get": one(ThreatSetFull.self),
         "threatset: update": one(ThreatSetSummary.self),
+        "document: upload": one(DocumentSummary.self),
+        "document: upload again with the same identity": one(DocumentSummary.self),
+        "document: an Excel file": one(DocumentSummary.self),
+        "document: a scan": one(DocumentSummary.self),
+        "document: list": many(DocumentSummary.self),
+        "document: get": one(DocumentFull.self),
+        "document: rename": one(DocumentSummary.self),
+        "document: a new version": one(DocumentSummary.self),
         "aircraft: list with no profiles of my own": many(AircraftProfileDto.self),
         "aircraft: create": one(AircraftProfileDto.self),
         "aircraft: list": many(AircraftProfileDto.self),
@@ -152,8 +161,6 @@ struct DtoFixtureTests {
     /// Successes of these routes that a later step reads (the weather at a planned time is the brief's, I9).
     static let later: Set<String> = [
         "weather: at a planned time, from the TAF", "weather: at a time no TAF covers, the observation",
-        // The documents step (docs/DOCUMENTS.md §7).
-        "pack document: its text",
     ]
 
     /// Successes whose body is a status the client does not read (it reads the status code alone).
@@ -162,7 +169,11 @@ struct DtoFixtureTests {
         "account deletion",
         // Files, taken as they come.
         "threats-kmz", "threats-kmz: as kml", "generate-excel", "overlay-jobs: the file", "overlay-jobs: part of the file",
-        "overlay-jobs: delete", "overlay-jobs: delete one that is gone", "pack document: its PDF",
+        "overlay-jobs: delete", "overlay-jobs: delete one that is gone", "pack document: its PDF", "document: its PDF",
+        "document: its original",
+        "document: delete",
+        // Kept as the bytes their hash names, then read as page text (`thePageTextIsRead`).
+        "document: its text", "pack document: its text",
     ]
 
     /// The routes this step's client calls. Every success recorded for them must have a decoder above.
@@ -170,7 +181,7 @@ struct DtoFixtureTests {
         "/api/config", "/api/auth/", "/api/lz", "/api/routes", "/api/pointsets", "/api/briefs", "/api/threatsets",
         "/api/aircraft-profiles", "/api/sync/changes", "/api/analyze-field", "/api/terrain-analysis", "/api/elevations", "/api/weather",
         "/api/route-winds", "/api/threat-mask", "/api/threats-kmz", "/api/generate-excel",
-        "/api/overlay-jobs", "/api/packs", "/api/teams", "/api/invites", "/api/users",
+        "/api/overlay-jobs", "/api/packs", "/api/teams", "/api/invites", "/api/users", "/api/documents",
     ]
 
     @Test(arguments: decoders.keys.sorted())
@@ -178,6 +189,14 @@ struct DtoFixtureTests {
         let entry = Recorded.entry(name)
         #expect((200..<300).contains(entry.status))
         try Self.decoders[name]!(entry.body!)
+    }
+
+    @Test(arguments: ["document: its text", "pack document: its text"])
+    func thePageTextIsRead(_ name: String) throws {
+        let body = Recorded.entry(name).body!
+        let text = try DocumentText(reading: Data(body.serializedUTF8))
+        #expect(text.pages.count == body["pages"]?.arrayValue?.count && text.pages.contains { $0?.isEmpty == false })
+        #expect(throws: ApiError.self) { try DocumentText(reading: Data("[]".utf8)) }
     }
 
     @Test func everySuccessOfTheseRoutesIsCovered() {

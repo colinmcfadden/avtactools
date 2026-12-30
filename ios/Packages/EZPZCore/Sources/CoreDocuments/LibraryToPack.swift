@@ -99,7 +99,8 @@ public final class LibraryToPack {
         case .route: "route"
         case .pointSet: "pointset"
         case .threatSet: "threatset"
-        default: nil
+        case .document: "document"
+        case .mission, .aircraft, .brief: nil
         }
     }
 
