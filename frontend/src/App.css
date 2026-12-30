@@ -1983,6 +1983,17 @@ input:checked + .slider:before {
   color: #8b95a1 !important;
 }
 
+/* A long press on the map opens the app's menu (Leaflet's TapHold on an iPad or iPhone), and iOS's own callout for a
+   map tile (Save Image, Copy) would open over it. Links and popups keep theirs: the app's menu never opens there. */
+.leaflet-container,
+.leaflet-container img {
+  -webkit-touch-callout: none;
+}
+.leaflet-container a[href],
+.leaflet-popup {
+  -webkit-touch-callout: default;
+}
+
 /* Global scrollbars (WebKit) — thin, neutral */
 ::-webkit-scrollbar {
   width: 8px;
