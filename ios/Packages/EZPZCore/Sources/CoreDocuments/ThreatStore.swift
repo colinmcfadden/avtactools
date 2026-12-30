@@ -1,5 +1,6 @@
 import CoreJS
 import CoreModel
+import CoreNetwork
 import CoreSync
 import CryptoKit
 import Foundation

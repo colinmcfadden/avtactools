@@ -47,6 +47,9 @@ public actor ApiClient {
     private let clock: ClientClock
     private let refreshTimeout: TimeInterval
     private let stateStream = StateStream<AuthState>(.unknown)
+    // Moves on whenever the stored session is replaced, cleared or ended: a refresh changes no `state`, but a pack's live stream has to
+    // pass the new token on.
+    private let sessionStream = StateStream<Int>(0)
 
     // One refresh at a time, and an edit of the stored user never between a refresh's write and the call waiting on it.
     private var locked = false
@@ -70,6 +73,10 @@ public actor ApiClient {
 
     /// The state now, then every change.
     public nonisolated func states() -> AsyncStream<AuthState> { stateStream.values() }
+
+    /// A tick now, and one each time the stored session changes (a sign-in, a refresh, a sign-out, an ended session): what it is then is
+    /// read from the store (`storedSession`), which is written before the tick.
+    public nonisolated func sessionChanges() -> AsyncStream<Int> { sessionStream.values() }
 
     /// Reads the stored session, once in the life of the process; after that it returns the state as it is. The shell asks at launch,
     /// and so does a sync the system starts, in either order or at once: a second read would put back what the first found over what
@@ -101,6 +108,7 @@ public actor ApiClient {
             stored.verifiedAtEpochSeconds = nowSeconds()
             await sessions.write(stored)
             stateStream.set(.signedIn(user))
+            sessionStream.set(sessionStream.value + 1)
         }
         release()
     }
@@ -134,6 +142,7 @@ public actor ApiClient {
         }
         await sessions.clear()
         stateStream.set(.signedOut(.notSignedIn, code: nil))
+        sessionStream.set(sessionStream.value + 1)
         return acknowledged
     }
 
@@ -217,12 +226,14 @@ public actor ApiClient {
             verifiedAtEpochSeconds: nowSeconds())
         await sessions.write(session)  // before anything relies on it
         stateStream.set(.signedIn(tokens.user))
+        sessionStream.set(sessionStream.value + 1)
         return session
     }
 
     /// The server ended the session. The note left in its place is what lets a later launch say so (`restore`).
     private func end(_ code: String?, _ message: String) async -> ApiError {
         await sessions.end(EndedSession(code: code))
+        sessionStream.set(sessionStream.value + 1)
         return endedWithoutStoring(.sessionEnded, code, message)
     }
 
