@@ -21,6 +21,7 @@ public struct ThreatsPanel: View {
     @State private var askRemove: ThreatEntry?
     @State private var sharing: SharedURL?
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     public init(
         threats: ThreatsWorkspace, crosshair: @escaping () -> LatLon?, pick: @escaping () -> Void, browse: @escaping () -> Void,
@@ -50,7 +51,8 @@ public struct ThreatsPanel: View {
                 BarButton(title: "Add threat", symbol: "plus", prominent: true, role: nil) { threats.beginAdd(at: crosshair()) }
                 BarButton(title: "Import .ths", symbol: "square.and.arrow.down", prominent: false, role: nil, action: pick)
             }
-            if store.saves {
+            .disabled(locked || pack?.loaded == false)
+            if store.saves || pack != nil {
                 ForEach(store.sets) { set in setCard(set) }
                 if store.sets.isEmpty { nothing }
             } else if threats.entries.isEmpty {
@@ -91,8 +93,22 @@ public struct ThreatsPanel: View {
 
     // MARK: Where they are kept
 
+    private var locked: Bool { pack?.lock != nil }
+
     @ViewBuilder private var kept: some View {
-        if store.saves {
+        if let pack {
+            PackListHead(count: store.sets.count)
+            if let words = pack.lockedLine {
+                Label(words, systemImage: "lock.fill").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            } else if pack.loaded {
+                Text(
+                    "\(pack.savedLine) Which are hidden, and their terrain masks, stay yours. Your own threats come back when you leave the pack."
+                )
+                .font(.caption).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
+            } else {
+                PackNote(empty: nil)
+            }
+        } else if store.saves {
             HStack(alignment: .firstTextBaseline) {
                 Text("Saved to your Library as you work, and here again when you sign back in.")
                     .font(.caption).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
@@ -107,8 +123,11 @@ public struct ThreatsPanel: View {
     }
 
     private var nothing: some View {
-        Text("No threats yet. Add threat puts one at the crosshair\(grid.map { ", \($0)" } ?? "").")
-            .font(.callout).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
+        Text(
+            locked
+                ? "No threats in this pack." : "No threats yet. Add threat puts one at the crosshair\(grid.map { ", \($0)" } ?? "")."
+        )
+        .font(.callout).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
     }
 
     private var grid: String? { crosshair().map(ThreatWords.grid) }
@@ -131,12 +150,14 @@ public struct ThreatsPanel: View {
                 case .notSaved: chip("Not saved", palette.error)
                 }
                 Menu {
-                    if set.id != store.activeSet {
+                    if set.id != store.activeSet, !locked {
                         Button("Put new threats here", systemImage: "plus.circle") { store.setActive(set.id) }
                     }
-                    Button("Rename…", systemImage: "pencil") {
-                        typedName = set.name
-                        renaming = set
+                    if !locked {
+                        Button("Rename…", systemImage: "pencil") {
+                            typedName = set.name
+                            renaming = set
+                        }
                     }
                     if !set.entries.isEmpty {
                         Menu("Share this set", systemImage: "square.and.arrow.up") {
@@ -146,7 +167,12 @@ public struct ThreatsPanel: View {
                         }
                     }
                     Divider()
-                    Button("Close", systemImage: "xmark") { Task { await threats.closeSet(set.id) } }
+                    if pack != nil {
+                        PackItemItems(id: set.id) { Task { await threats.closeSet(set.id) } }
+                    } else {
+                        AddToPackItems(kind: .threatSet, record: set.id, name: set.name)
+                        Button("Close", systemImage: "xmark") { Task { await threats.closeSet(set.id) } }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
                 }
@@ -202,13 +228,15 @@ public struct ThreatsPanel: View {
                 icon(entry.visible ? "eye" : "eye.slash", entry.visible ? "Hide \(entry.threat.name)" : "Show \(entry.threat.name)") {
                     threats.toggleVisible(entry.id)
                 }
-                Menu {
-                    Button("Edit…", systemImage: "pencil") { threats.beginEdit(entry.id) }
-                    Button("Remove…", systemImage: "trash", role: .destructive) { askRemove = entry }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 40, height: 44).contentShape(Rectangle())
+                if !locked {
+                    Menu {
+                        Button("Edit…", systemImage: "pencil") { threats.beginEdit(entry.id) }
+                        Button("Remove…", systemImage: "trash", role: .destructive) { askRemove = entry }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 40, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("More for \(entry.threat.name)")
                 }
-                .accessibilityLabel("More for \(entry.threat.name)")
             }
             .padding(.vertical, 4)
         }
@@ -306,6 +334,7 @@ struct ThreatSymbol: View {
     @State private var drawn: RenderedSymbol?
     @Environment(\.displayScale) private var scale
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     var body: some View {
         ZStack {
@@ -330,6 +359,7 @@ struct ThreatSymbol: View {
 public struct ThreatMapBar: View {
     @Bindable var threats: ThreatsWorkspace
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     public init(threats: ThreatsWorkspace) { self.threats = threats }
 
@@ -343,13 +373,15 @@ public struct ThreatMapBar: View {
                             .foregroundStyle(palette.onSurfaceVariant)
                     }
                     Spacer()
-                    Button {
-                        threats.beginEdit(entry.id)
-                    } label: {
-                        Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                    if pack?.lock == nil {
+                        Button {
+                            threats.beginEdit(entry.id)
+                        } label: {
+                            Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Edit it")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit it")
                     Button {
                         threats.putDown()
                     } label: {

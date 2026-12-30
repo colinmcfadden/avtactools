@@ -20,6 +20,12 @@ public struct Conflict: Sendable, Equatable {
     public var kind: RecordKind
     public var original: String
     public var copy: String
+
+    public init(kind: RecordKind, original: String, copy: String) {
+        self.kind = kind
+        self.original = original
+        self.copy = copy
+    }
 }
 
 /// What a sync did.
@@ -576,6 +582,7 @@ public actor SyncEngine: ConflictResolver {
         case "pointset": kind = .pointSet
         case "brief": kind = .brief
         case "threatset": kind = .threatSet
+        case "document": kind = .document
         default: return SyncReport()  // a collection a newer server adds: not ours to read
         }
         let local = try tx.record(kind, change.clientUuid)

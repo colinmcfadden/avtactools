@@ -55,6 +55,36 @@ import ZIPFoundation
         #expect(ff.nextVersion("OP DK") == 3)
     }
 
+    /// While a mission pack is open the mission is the pack's, never the person's own LZ/PZs, which are set aside.
+    @Test func anOpenMissionPackIsTheMission() async throws {
+        let lz = try await workspace()
+        _ = try #require(await lz.newAt(LatLon(lat: 34.6, lon: -84.2)))
+        let (ff, _) = hub(lz, routeWorkspace())
+        let data = try JSONTree.parse(
+            #"{"target":{"lat":34.7,"lon":-84.3,"mgrs":"16S GD 1 1"},"status":"analyzed","graphics":{},"analysis":{}}"#)
+        let routes = try JSONTree.parse(##"{"version":1,"routes":[{"id":"r1","name":"R","color":"#ff0000","points":[]}]}"##)
+        ff.openPack = {
+            .init(
+                name: "OP DK",
+                items: [
+                    .init(id: "pack:p:a", kind: "lz", name: "LZ ROBIN", data: data),
+                    .init(id: "pack:p:b", kind: "route", name: "ROUTES 1", data: routes),
+                ])
+        }
+        #expect(ff.defaultName == "OP DK")
+        let mission = await ff.mission(name: ff.defaultName)
+        #expect(mission["lzs"]?.arrayValue?.elements.map { $0["name"]?.stringValue } == ["LZ ROBIN"])
+        #expect(mission["routeSets"]?.arrayValue?.elements.map { $0["name"]?.stringValue } == ["ROUTES 1"])
+        ff.documents = { [.init(id: .pack("p", item: "d"), name: "OPORD", detail: "6 pages")] }
+        ff.documentPdf = { _ in Data("%PDF-1.4".utf8) }
+        await ff.refresh()
+        #expect(ff.places.map(\.name) == ["LZ ROBIN"])
+        ff.ticked = [.pack("p", item: "d")]
+        let file = try #require(await ff.send(name: "OP DK"))
+        let paths = try Archive(data: file.bytes, accessMode: .read).map(\.path)
+        #expect(paths.contains { $0.hasPrefix("OP DK/navdata/") && $0.hasSuffix("OPORD.PDF") })
+    }
+
     @Test func choicesAreKeptAndNothingChosenIsNothingToSend() async throws {
         let lz = try await workspace()
         _ = await lz.newAt(LatLon(lat: 34.6, lon: -84.2))

@@ -1,6 +1,7 @@
 import CoreGeo
 import CoreJS
 import CoreMap
+import CoreMissionPacks
 import CoreModel
 import CoreNetwork
 import CorePlanning
@@ -35,8 +36,13 @@ public struct OpenLz: Equatable, Sendable, Identifiable {
     public var status: DiagramStatus
     public var sync: SyncStatus?
     public var conflictOf: String?
+    /// What holds of it in the open pack; nil for the person's own.
+    public var pack: PackRowFacts?
 
-    public init(id: String, name: String, grid: String?, status: DiagramStatus, sync: SyncStatus?, conflictOf: String?) {
+    public init(
+        id: String, name: String, grid: String?, status: DiagramStatus, sync: SyncStatus?, conflictOf: String?, pack: PackRowFacts? = nil
+    ) {
+        self.pack = pack
         self.id = id
         self.name = name
         self.grid = grid
@@ -96,6 +102,10 @@ public final class LzWorkspace {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var drag: Drag?
     @ObservationIgnored private var restored = false
+    /// The mission packs' half of what is done here; nil until packs are joined to the editors.
+    @ObservationIgnored weak var packs: PackWorkspace?
+    // Each of the open pack's LZ/PZs as last read for its row: read again only when its data is another instance.
+    @ObservationIgnored private var packRows: [String: (data: JSONTree, grid: String?, status: DiagramStatus)] = [:]
 
     public init(
         repository: DiagramRepository, session: DiagramSession, open: OpenDiagrams, analysis: AnalysisService, weather: WeatherService,
@@ -126,7 +136,10 @@ public final class LzWorkspace {
     }
 
     /// The open LZ/PZs, in the order they were opened, the one on the map included.
+    ///
+    /// While a mission pack is open they are the pack's, in the order they were added; the person's own are set aside.
     public var openList: [OpenLz] {
+        if let glance = packs?.glance { return packList(glance) }
         let byId = Dictionary(library.map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
         return open.ids.compactMap { id in
             if let active = session.active, active.id == id {
@@ -139,11 +152,40 @@ public final class LzWorkspace {
         }
     }
 
+    private func packList(_ glance: PackGlance) -> [OpenLz] {
+        var rows: [String: (data: JSONTree, grid: String?, status: DiagramStatus)] = [:]
+        let list = glance.items.filter { $0.kind == "lz" }.map { item -> OpenLz in
+            let id = glance.localId(item)
+            let facts = PackRowFacts(glance, item)
+            if let active = session.active, active.id == id {
+                return OpenLz(
+                    id: id, name: active.name, grid: active.target?.mgrs, status: active.status, sync: nil, conflictOf: nil, pack: facts)
+            }
+            let row: (data: JSONTree, grid: String?, status: DiagramStatus)
+            if let known = packRows[id], known.data.isIdentical(to: item.data) {
+                row = known
+            } else {
+                let d = LzPackKind().fromItem(id, item, own: nil)
+                row = (item.data, d.target?.mgrs, d.status)
+            }
+            rows[id] = row
+            return OpenLz(id: id, name: item.name, grid: row.grid, status: row.status, sync: nil, conflictOf: nil, pack: facts)
+        }
+        packRows = rows
+        return list
+    }
+
     /// Opens the LZ/PZ that was on the map at the last launch, once, if it is still among the open ones.
     public func restore() async {
-        guard !restored else { return }
+        // The person's own wait while a pack is open: this is asked again as it is left.
+        guard !restored, packs?.state == nil else { return }
         restored = true
         await reload()
+        // The pack open last may have come back meanwhile: the person's own wait until it is left.
+        guard packs?.state == nil else {
+            restored = false
+            return
+        }
         // One gone since (deleted elsewhere, another account's) is the list to start from, not a fault to tell of.
         guard session.active == nil, let last = defaults.string(forKey: Keys.last), open.ids.contains(last),
             library.contains(where: { $0.id == last })
@@ -164,6 +206,15 @@ public final class LzWorkspace {
             error = "That is not a position."
             return nil
         }
+        if let packs, packs.state != nil {
+            if packs.lock != nil {
+                error = PackFacts.nothingNew
+                return nil
+            }
+            error = nil
+            guard await packs.createLz(DiagramTarget(lat: at.lat, lon: at.lon, mgrs: mgrs)) != nil else { return nil }
+            return session.active
+        }
         return await run("The LZ/PZ could not be made.") {
             let name = LzNames.next(self.library.map(\.name))
             let made = try await self.repository.create(target: DiagramTarget(lat: at.lat, lon: at.lon, mgrs: mgrs), name: name)
@@ -176,15 +227,56 @@ public final class LzWorkspace {
     /// Opens `id` on the map, writing whatever was open first.
     @discardableResult
     public func openLz(_ id: String) async -> Bool {
-        await run("That LZ/PZ could not be opened.") { try await self.switchTo(id) } ?? false
+        if let packs, packs.state != nil {
+            guard let ref = PackRef.parse(id) else {
+                error = Self.ownInPack
+                return false
+            }
+            if await packs.openItem(ref.item) { return true }
+            if error == nil { error = "That LZ/PZ is no longer in the pack." }
+            return false
+        }
+        return await run("That LZ/PZ could not be opened.") { try await self.switchTo(id) } ?? false
     }
 
-    private func switchTo(_ id: String) async throws -> Bool {
+    static let ownInPack = "Your own LZ/PZs open in Personal: switch to it from the workspace to open this one."
+
+    /// Puts down and ends whatever is being done on the open one.
+    func letGo() {
         placement.end()
         boundary.cancel()
         backstop.cancel()
         editor.deselect()
         heldCorner = nil
+        drag = nil
+    }
+
+    /// Opens LZ/PZ `id` of the open pack: never among the person's own open ones, nor the one opened again at the next launch.
+    func openPacks(_ id: String) async -> Bool {
+        if session.activeId == id { return true }
+        letGo()
+        guard (try? await session.open(id)) == true else { return false }
+        afterOpening()
+        return true
+    }
+
+    /// The person's own, closed as a pack opens (it was written first). Its id, to come back to; nil with none open.
+    func setAside() async -> String? {
+        guard let id = session.activeId, PackRef.parse(id) == nil else { return nil }
+        letGo()
+        try? await session.close()
+        return id
+    }
+
+    /// The pack is left: the one set aside is on the map again, or what a launch into a pack never opened.
+    func comeBack(_ id: String?) async {
+        packRows = [:]
+        guard session.active == nil else { return }
+        if let id { _ = await run("That LZ/PZ could not be opened.") { try await self.switchTo(id) } } else { await restore() }
+    }
+
+    private func switchTo(_ id: String) async throws -> Bool {
+        letGo()
         guard try await session.open(id) else {
             open.remove(id)
             error = "That LZ/PZ is no longer here."
@@ -207,6 +299,10 @@ public final class LzWorkspace {
 
     /// Takes `id` out of the open set (the LZ/PZ stays in the Library); the one on the map closes, and the last still open opens.
     public func close(_ id: String) async {
+        if let ref = PackRef.parse(id) {
+            await packs?.closeHere(ref.item)
+            return
+        }
         _ = await run("That LZ/PZ could not be closed.") {
             self.open.remove(id)
             if self.session.activeId == id {
@@ -224,6 +320,10 @@ public final class LzWorkspace {
 
     /// Deletes `id` for good (asked first by the screen); undo cannot bring it back.
     public func delete(_ id: String) async {
+        if let ref = PackRef.parse(id) {
+            if let why = await packs?.removeItem(ref.item) { error = why }
+            return
+        }
         _ = await run("That LZ/PZ could not be deleted.") {
             if self.session.activeId == id { try await self.session.close() }
             self.open.remove(id)
@@ -241,6 +341,14 @@ public final class LzWorkspace {
         let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let active = session.active else { return "Open an LZ/PZ first." }
         if name.isEmpty { return "Enter a name." }
+        if PackRef.parse(active.id) != nil {
+            // A pack's is renamed for everyone in it, and takes any name, its own LZ/PZ n included.
+            if let why = session.lockedReason { return why }
+            if name.unicodeScalars.count > maxName { return "Enter a name of up to \(maxName) characters." }
+            session.edit("Rename") { DiagramOps.setName($0, name.uppercased()) }
+            Task { try? await session.flush() }
+            return nil
+        }
         if LzNames.isMadeUp(name) { return LzNames.madeUpRefused }
         if name.unicodeScalars.count > maxName { return "Enter a name of up to \(maxName) characters." }
         let free = LzNames.free(name, library.filter { $0.uuid != active.id }.map(\.name))
@@ -285,6 +393,7 @@ public final class LzWorkspace {
     /// Whether the open one is saved as the web's `savedId` says (named and analysed): *Save* shows *Saved*.
     public var activeSaved: Bool {
         guard let d = session.active else { return false }
+        if PackRef.parse(d.id) != nil { return true }  // saved to the pack as it changes
         return LzNames.isSaved(name: d.name, status: d.status, conflictOf: library.first { $0.uuid == d.id }?.conflictOf)
     }
 
@@ -295,6 +404,11 @@ public final class LzWorkspace {
 
     public func analyze() {
         guard let id = session.activeId else { return }
+        // Asked of nobody in a read-only pack: what came back would be put back.
+        if let why = session.lockedReason {
+            error = why
+            return
+        }
         analysis.analyze(id)
     }
 
@@ -436,6 +550,7 @@ public final class LzWorkspace {
         }
         heldCorner = nil
         editor.select(held)
+        if session.lockedReason != nil { return true }  // held, so its bar answers the press; nothing of it moves
         drag = Drag(mode: mode, finger: at, key: UUID())
         return true
     }
@@ -528,6 +643,7 @@ public final class LzWorkspace {
     @discardableResult
     public func deleteHeldCorner() -> String? {
         guard let corner = heldCorner else { return "No corner is held." }
+        if let why = session.lockedReason { return why }
         guard let d = session.active else { return "Open an LZ/PZ first." }
         let points = DiagramGeometry.polygon(corner.drawn ? d.analysis.customLZ : d.analysis.detectedLZ)
         guard points.indices.contains(corner.index) else {
@@ -561,11 +677,7 @@ public final class LzWorkspace {
 
     /// Writes and closes what is open and forgets what the device knows of the last account's places.
     public func signedOut() async {
-        placement.end()
-        boundary.cancel()
-        backstop.cancel()
-        editor.deselect()
-        heldCorner = nil
+        letGo()
         try? await session.close()
         analysis.clear()
         weather.clear()

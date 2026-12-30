@@ -30,6 +30,10 @@ public struct RoutesPanel: View {
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
     @Environment(\.undoAcross) private var undoAcross
+    @Environment(\.pack) private var pack
+    @Environment(\.packLinks) private var links
+
+    private var locked: Bool { pack?.locks(workspace.session.activeId) != nil }
 
     public init(
         workspace: RouteWorkspace, measures: MeasuresWorkspace? = nil, planElsewhere: Bool = false,
@@ -56,13 +60,20 @@ public struct RoutesPanel: View {
                 RoutePlanView(workspace: workspace, route: route, crosshair: crosshair)
             }
             let others = workspace.openList.filter { $0.id != workspace.session.activeId }
-            if !others.isEmpty {
+            if pack != nil {
+                PackListHead(count: workspace.openList.count)
+                ForEach(others) { set in row(set, open: true) }
+                PackNote(
+                    empty: workspace.openList.isEmpty ? "No route sets in this pack yet. A route sketched here goes into it." : nil)
+            } else if !others.isEmpty {
                 SectionLabel("Also open")
                 ForEach(others) { set in row(set, open: true) }
             }
             let lines = measures?.ids ?? []
             let library = workspace.library.filter { !workspace.open.ids.contains($0.uuid) && !lines.contains($0.uuid) }
-            if !library.isEmpty {
+            if pack != nil {
+                // The person's own are set aside while a pack is open.
+            } else if !library.isEmpty {
                 SectionLabel("In the Library")
                 ForEach(library) { s in
                     row(
@@ -95,14 +106,17 @@ public struct RoutesPanel: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            confirmDelete.map { "Delete \($0.name)?" } ?? "",
+            confirmDelete.map { pack == nil ? "Delete \($0.name)?" : "Remove \($0.name) from the pack?" } ?? "",
             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
             titleVisibility: .visible, presenting: confirmDelete
         ) { set in
-            Button("Delete", role: .destructive) { Task { await workspace.delete(set.id) } }
+            Button(pack == nil ? "Delete" : "Remove from pack", role: .destructive) { Task { await workspace.delete(set.id) } }
             Button("Keep it", role: .cancel) {}
         } message: { _ in
-            Text("It is deleted from the Library on every device. This cannot be undone.")
+            Text(
+                pack == nil
+                    ? "It is deleted from the Library on every device. This cannot be undone."
+                    : "It goes for everyone in the pack.")
         }
         .sheet(item: $sharing) { shared in ShareSheet(url: shared.url).presentationDetents([.medium, .large]) }
         .sheet(item: $sharingMany) { shared in ShareSheet(urls: shared.urls).presentationDetents([.medium, .large]) }
@@ -137,7 +151,7 @@ public struct RoutesPanel: View {
                 Label("Sketch a route", systemImage: "pencil.and.scribble")
             }
             .buttonStyle(.borderedProminent)
-            .disabled(workspace.busy || workspace.sketching.draft != nil)
+            .disabled(workspace.busy || workspace.sketching.draft != nil || pack?.lock != nil || pack?.loaded == false)
         }
     }
 
@@ -155,11 +169,13 @@ public struct RoutesPanel: View {
                         naming = true
                     }
                     .buttonStyle(.bordered)
-                } else if set.mission == nil && !RouteSetNames.isMadeUp(set.name) {
+                } else if pack?.item(of: set.id) == nil && set.mission == nil && !RouteSetNames.isMadeUp(set.name) {
                     Label("Saved", systemImage: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(palette.success)
                 }
                 Menu {
-                    if let undoAcross {
+                    if locked {
+                        // Nothing of a read-only pack is taken back or put back.
+                    } else if let undoAcross {
                         Button(UndoRow.words("Undo", undoAcross.undoLabel), systemImage: "arrow.uturn.backward") { undoAcross.undo() }
                             .disabled(!undoAcross.canUndo)
                         Button(UndoRow.words("Redo", undoAcross.redoLabel), systemImage: "arrow.uturn.forward") { undoAcross.redo() }
@@ -183,12 +199,18 @@ public struct RoutesPanel: View {
                     }
                     .disabled(set.routes.isEmpty)
                     Divider()
-                    Button("Close", systemImage: "xmark") { Task { await workspace.close(set.id) } }
+                    if pack?.item(of: set.id) != nil {
+                        PackItemItems(id: set.id) { Task { await workspace.close(set.id) } }
+                    } else {
+                        if set.mission == nil { AddToPackItems(kind: .route, record: set.id, name: set.name) }
+                        Button("Close", systemImage: "xmark") { Task { await workspace.close(set.id) } }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("More for \(set.name)")
             }
+            PackSavedLine(id: set.id)
             if set.mission != nil {
                 Text("An AMPS mission: its routes are its file's. Points can be moved and their values changed.")
                     .font(.caption).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
@@ -243,6 +265,8 @@ public struct RoutesPanel: View {
                 }
                 if workspace.session.active?.mission == nil {
                     Button("Export this route for AMPS", systemImage: "doc.badge.arrow.up") { share(workspace.exportRoute(route.id)) }
+                }
+                if workspace.session.active?.mission == nil, !locked {
                     Button("Rename…", systemImage: "pencil") {
                         typedName = route.name
                         renaming = route
@@ -313,6 +337,7 @@ public struct RoutesPanel: View {
                         ].compactMap { $0 }.joined(separator: " · ")
                     )
                     .font(.caption).foregroundStyle(palette.onSurfaceVariant).lineLimit(2)
+                    PackRowNotes(facts: set.pack)
                 }
                 Spacer(minLength: 0)
             }
@@ -321,8 +346,16 @@ public struct RoutesPanel: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if open { Button("Close", systemImage: "xmark") { Task { await workspace.close(set.id) } } }
-            Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = set }
+            if let item = pack?.item(of: set.id) {
+                Button("Save a copy to Library…", systemImage: "books.vertical") { links?.saveCopy(item.uuid) }
+                if pack?.lock == nil {
+                    Button("Remove from pack…", systemImage: "trash", role: .destructive) { confirmDelete = set }
+                }
+            } else {
+                if open { Button("Close", systemImage: "xmark") { Task { await workspace.close(set.id) } } }
+                if !set.isMission { AddToPackItems(kind: .route, record: set.id, name: set.name) }
+                Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = set }
+            }
         }
         .accessibilityHint("Opens it on the map.")
     }
@@ -364,6 +397,7 @@ public struct RouteMapBar: View {
     let options: () -> Void
     @State private var refusal: String?
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     public init(workspace: RouteWorkspace, crosshair: @escaping () -> LatLon?, options: @escaping () -> Void) {
         self.workspace = workspace
@@ -432,7 +466,7 @@ public struct RouteMapBar: View {
                         }
                         .buttonStyle(.bordered)
                         .tint(role == r ? palette.accent : nil)
-                        .disabled(mission)
+                        .disabled(mission || pack?.locks(workspace.session.activeId) != nil)
                         .accessibilityLabel("\(r.label): \(r.meaning)" + (r.standardName.map { ", named \($0)" } ?? ""))
                         .accessibilityAddTraits(role == r ? .isSelected : [])
                     }

@@ -15,6 +15,8 @@ public final class DrawingMode {
     }
 
     public private(set) var held: Kind?
+    /// Why nothing may be drawn with `kind` at all (a read-only mission pack is open), or nil.
+    @ObservationIgnored var lock: @MainActor (_ kind: Kind) -> String? = { _ in nil }
 
     public init() {}
 
@@ -26,6 +28,7 @@ public final class DrawingMode {
     }
 
     public func refusal(_ kind: Kind) -> String? {
+        if let locked = lock(kind) { return locked }
         guard let held, held != kind else { return nil }
         return "Finish or cancel the \(held.noun) first."
     }

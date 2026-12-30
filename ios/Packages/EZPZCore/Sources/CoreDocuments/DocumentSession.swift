@@ -1,3 +1,4 @@
+import CoreNetwork
 import Observation
 
 /// The order of everything a person does, across documents: each step to undo takes the next place in it (the web's `nextStepSeq`),
@@ -63,7 +64,9 @@ public class DocumentSession<D: Equatable & Sendable> {
     public static var maxUndo: Int { 100 }
 
     /// The open document, as the screens and the map should show it now (edits not yet saved included).
-    public private(set) var active: D?
+    public private(set) var active: D? {
+        didSet { if oldValue.map(idOf) != active.map(idOf) { activeIdChanged.forEach { $0() } } }
+    }
     /// True while the last write of the open document failed: its changes are still here, and the next save tries again.
     public private(set) var saveFailed = false
     public private(set) var undoDepth = 0
@@ -73,6 +76,14 @@ public class DocumentSession<D: Equatable & Sendable> {
     /// The step an undo would take back, and the one a redo would make again.
     public private(set) var undoTop: StepMark?
     public private(set) var redoTop: StepMark?
+
+    /// Told each time another document (or none) is the open one.
+    @ObservationIgnored var activeIdChanged: [() -> Void] = []
+    /// Why document `id` may not be changed (an item of a read-only mission pack), or nil. Every edit, undo and redo asks it before
+    /// anything is changed; what is not an edit (`setQuietly`: a base map, someone else's change) does not.
+    @ObservationIgnored public var refusal: @MainActor (_ id: String) -> String? = { _ in nil }
+    /// Told why an edit was refused, for the person to hear.
+    @ObservationIgnored public var refused: @MainActor (String) -> Void = { _ in }
 
     @ObservationIgnored private let store: DocumentStore<D>
     @ObservationIgnored private let idOf: (D) -> String
@@ -126,6 +137,15 @@ public class DocumentSession<D: Equatable & Sendable> {
 
     /// The id of the open document.
     public var activeId: String? { active.map(idOf) }
+
+    /// Why the open document may not be changed now, or nil.
+    public var lockedReason: String? { activeId.flatMap(refusal) }
+
+    private var locked: Bool {
+        guard let why = lockedReason else { return false }
+        refused(why)
+        return true
+    }
 
     /// Opens a document, saving whatever was open first. False if it is not there.
     @discardableResult
@@ -205,7 +225,7 @@ public class DocumentSession<D: Equatable & Sendable> {
     public func edit(_ label: String, coalesce: AnyHashable? = nil, link: String? = nil, _ change: (D) -> D) {
         guard let before = active else { return }
         let after = tidy(before, change(before))
-        if after == before { return }
+        if after == before || locked { return }
         let seq = StepOrder.next()
         if let coalesce, let last = undo.last, last.key == coalesce {
             if after == last.before {
@@ -235,6 +255,20 @@ public class DocumentSession<D: Equatable & Sendable> {
         apply(after)
     }
 
+    /// A change that undo never brings back (a route moved to another set, which would then be in both): applied to the open document
+    /// and to every version undo and redo hold, the steps it empties going with it.
+    public func changeForGood(_ change: @escaping (D) -> D) {
+        guard let before = active else { return }
+        let change = settled(change)
+        func kept(_ steps: [Step]) -> [Step] {
+            steps.map { $0.with(change($0.before), change($0.after)) }.filter { $0.before != $0.after }
+        }
+        undo = kept(undo)
+        redo = kept(redo)
+        let after = change(before)
+        if after != before { apply(after) } else { publishDepths() }
+    }
+
     private func settled(_ change: @escaping (D) -> D) -> (D) -> D {
         let tidy = self.tidy
         return { d in tidy(d, change(d)) }
@@ -258,6 +292,7 @@ public class DocumentSession<D: Equatable & Sendable> {
     /// Undoes the last edit; its label, or nil if there was nothing.
     @discardableResult
     public func undoLast() -> String? {
+        if undo.isEmpty || locked { return nil }
         guard var step = undo.popLast() else { return nil }
         step.undoneSeq = StepOrder.next()
         step.key = nil
@@ -268,6 +303,7 @@ public class DocumentSession<D: Equatable & Sendable> {
 
     @discardableResult
     public func redoLast() -> String? {
+        if redo.isEmpty || locked { return nil }
         guard var step = redo.popLast() else { return nil }
         step.undoneSeq = nil
         undo.append(step)
@@ -295,6 +331,8 @@ public class DocumentSession<D: Equatable & Sendable> {
         let wait = self.wait
         pending = Task { [weak self] in
             do { try await wait(Self.saveAfterStill) } catch { return }
+            if Task.isCancelled { return }
+            self?.pending = nil  // over: a change owed after this waits anew
             // A write of its own, which a later edit's cancelling this wait never cuts off half way. Nothing may escape: the change
             // stays owed (`saveFailed`), and the next flush or edit tries again.
             Task { try? await self?.write() }

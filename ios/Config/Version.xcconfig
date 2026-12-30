@@ -6,7 +6,7 @@ CURRENT_PROJECT_VERSION = 1
 
 // The API majors this build talks (AGENTS.md §6), the twin of `ezpz.apiMajors` in android/gradle.properties. Read by
 // contracts/scripts/api_version.py, which fails while a client supports none the server serves.
-EZPZ_API_MAJORS = 1 2
+EZPZ_API_MAJORS = 1 2 3
 
 // A placeholder, as Android's: the bundle id is permanent once published and is the owner's to choose (docs/IOS_PLAN.md §15).
 EZPZ_BUNDLE_ID = app.ezpztac.unreleased

@@ -1,6 +1,6 @@
 # Documents — plan
 
-Status: **decided** (2026-11-22; the owner's answers are §13). D1 to D3 (the server, the web, Android) are built and D4 (iOS) is planned. **Two follow-ups are decided (the owner, 2026-12-02)**: D5, more formats with the original kept for download (§16), **its server and web built** (D5a, D5b: §16.8) and Android and iOS next, and D6, a Google Drive folder in a pack, as a link and then as files picked from Drive (§17), not built; the questions are §18 and the answers §19. The owner asked for a place to keep the OPORD and the other papers of a mission
+Status: **decided** (2026-11-22; the owner's answers are §13). D1 to D4 (the server, the web, Android, iOS) are built. **Two follow-ups are decided (the owner, 2026-12-02)**: D5, more formats with the original kept for download (§16), **its server and web built** (D5a, D5b: §16.8), iOS with them (D4), and Android next, and D6, a Google Drive folder in a pack, as a link and then as files picked from Drive (§17), not built; the questions are §18 and the answers §19. The owner asked for a place to keep the OPORD and the other papers of a mission
 beside its plan, to look through quickly while planning: a document is uploaded to a person's **Library** or into a **Mission Pack**,
 where it sits in the Pack panel's **Items** beside the LZ/PZs, route sets and point sets. Word, Excel, PowerPoint and PDF are taken, and
 every one is **shown as a PDF**, on the web, Android and later iOS. It is **not an editor**: a document is read, never changed, with a
@@ -381,10 +381,11 @@ pack's documents and opens them). Launching is taking the key out of `DEFAULT_OF
 
 ### 9.4 iOS
 
-**Planned in `docs/IOS_PLAN.md` §1.5** (D4, 2026-11-30), its step **ID**, after mission packs (I8). In short:
+**Built** (2026-12-30) as `docs/IOS_PLAN.md` §1.5 says (D4), its step **ID**, with D5's formats and *Open original*; what building it taught is AGENTS.md
+§17, *Documents (ID)*. In short:
 
 - **The same rules as Android's.** `CoreSync` takes the kind from I2, the step that first writes it, so no iOS build needs the cursor
-  forgotten as Android's version 6 does; changes online; the files kept by hash and checked; the Library's tab, the Pack panel's group, the
+  forgotten as Android's version 6 does (I2 did not, so ID's migration forgets it once); changes online; the files kept by hash and checked; the Library's tab, the Pack panel's group, the
   one import review.
 - **PDFKit's `PDFView`** for the viewer, with the shared search rule over the server's text: PDFKit's own search is not used. Drawing the
   hit from PDFKit's selection, which Android cannot, comes later.
@@ -423,9 +424,9 @@ updated in the same commit, a PR to `develop`.
 | **D1 Server** | `saved_document`; `documents/` (the store's root, `convert` through Gotenberg, `pdf` checks and text with pypdf), `/api/documents` and its files, the feed's `document`, the pack routes and the `document` kind (`pack_ops`, `apply_ops`'s refusal, copy in and out, update from original, item files), deletion of files (§5.3) and the sweep, account deletion, `/api/config`'s `documentConversion`, the entitlement; on the web only `packOps.js`'s kind and the fixtures it writes (`ops-document.json`), since the server is held to them, and `packApi`'s calls for the pack's document routes (its test wants one for every pack route in the spec); OpenAPI 3.0.0 with recorded responses, and on Android only core-network's types for them (`DtoFixtureTest` decodes every recording strictly); tests (each limit, each refusal, a hostile PDF, idempotent upload, files deleted only when nothing names them) | D0 |
 | **D2 Web** | The Library's tab, the upload review, Import and a drop, the OOXML sniff, the Pack panel's group, the viewer (pdf.js), find in the document (`documentSearch.js`, `documents/search.json`), `apiSupport.json`; USER_GUIDE. No sentences of the client's: the server writes a document's (an upload, a copy, a new version), and a rename's or removal's are the kinds' shared ones (`packSentences.js`), so `describe.json` has none to add | D1 |
 | **D3 Android** | core-network, `RecordKind.DOCUMENT`, `DocumentFiles`, `feature-documents`, the Library tab, the Pack panel's group, Import and the share target, `FileKinds`, the ports held to the fixtures, `ezpz.apiMajors`; AGENTS.md §17, `docs/HANDOFF.md`. **Built** (`feat/documents-android`), with database version 6 and the upload's priority by method (§9.2); not yet run on a device | D1 (D2 for the fixtures it writes) |
-| **D4 iOS** | The section of §9.4 in `docs/IOS_PLAN.md`. **Planned** (its §1.5, 2026-11-30); built as the iOS plan's step ID | the iOS plan on `develop` |
+| **D4 iOS** | The section of §9.4 in `docs/IOS_PLAN.md`. **Built** (2026-12-30) as the iOS plan's step ID | the iOS plan on `develop` |
 | launch | Take `documents` out of `DEFAULT_OFF` (the owner) | D2, D3 tried on a device |
-| **D5** | More formats and the original kept (§16): D5a server, D5b web, D5c Android, then iOS's §1.5. **D5a and D5b built** (§16.8); D5c and iOS next | D1 to D3 |
+| **D5** | More formats and the original kept (§16): D5a server, D5b web, D5c Android, then iOS's §1.5. **D5a, D5b and iOS's built** (§16.8); D5c next | D1 to D3 |
 | **D6** | A Google Drive folder in a pack (§17): A, the link, then B, files picked from Drive kept in step; server and web first, then Android, then iOS. **Decided** (§19), not built | D5 for B (its files are made PDFs as §16 makes them) |
 
 ---

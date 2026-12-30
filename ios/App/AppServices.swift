@@ -3,12 +3,14 @@ import CoreDatabase
 import CoreDocuments
 import CoreGeo
 import CoreMap
+import CoreMissionPacks
 import CoreModel
 import CoreNetwork
 import CoreSync
 import FeatureMap
 import FeatureWorkspace
 import Foundation
+import SwiftUI
 import UIKit
 
 /// What the app is made of below its screens, made once at launch: the API client over the Keychain's session, the GRDB database in
@@ -41,11 +43,22 @@ final class AppServices {
     let missionOverlay: MissionOverlayMaker
     /// The files brought in, waiting for the review.
     let imports: ImportQueue
+    /// The mission packs: the engine, the open pack in the editors, and their screens.
+    let packs: PackServices
+    /// The documents: the Library's, the open pack's, and their files on this device.
+    let documents: DocumentsWorkspace
+    /// The last phase and pack gate told, by whichever window told it.
+    @ObservationIgnored private var phase: ScenePhase?
+    @ObservationIgnored private var packGate: PackServices.Gate?
+    /// The one window the plan is in (`PlanningWindow`).
+    var planningWindow: UUID?
     private let mapHandler: MapHandler
     /// The database could not be opened where it lives, so this launch keeps its plans in memory only.
     let databaseProblem: Bool
     private(set) var lastSync: SyncReport?
     private var syncing = false
+    /// Asked for while one ran: it goes again, since what asked may have come too late for it.
+    private var syncAgain = false
 
     init(map: MapStore) {
         client = ApiClient(
@@ -70,24 +83,36 @@ final class AppServices {
         auth = AuthFlow(api: api)
         affiliation = AffiliationFlow(api: api)
         let support = ApiSupport(AppInfo.apiMajors) ?? ApiSupport([1])!
-        let relay = Relay()
+        let relay = Hook()
         shell = AppShell(
             version: AppInfo.version, api: support, backend: client, accounts: db.accountScope, minimum: StoredMinimumVersion(),
             hooks: ShellHooks(
                 startSyncing: { await relay.services?.sync() },
                 signedOut: { await relay.services?.signedOut() },
-                configured: { config in await map.configure(mapboxToken: config.mapbox.publicToken, charts: Self.charts(config)) }))
+                configured: { config in
+                    await map.configure(mapboxToken: config.mapbox.publicToken, charts: Self.charts(config))
+                    await MainActor.run { relay.services?.documents.converts = config.services.documentConversion }
+                }))
         let records = SyncRepository(store: observed)
         let asks = ServicesSync { Task { @MainActor in await relay.services?.sync() } }
+        // The packs' engine comes before the editors, whose sessions send a pack's items to its stores and the rest to the Library.
+        func has(_ features: String...) -> @Sendable () async -> Bool {
+            { await MainActor.run { features.allSatisfy { relay.services?.shell.auth.user?.hasFeature($0) == true } } }
+        }
+        let keeper = LibraryPackKeeper(
+            store: observed, keepsBriefs: has("mission_brief"), keepsThreats: has("threats", "cloud_save"))
+        let packEngine = PackEngine(
+            api: ApiPackApi(client), store: db.packStore, keeper: keeper, requestBackgroundDrain: { asks.requestSync() })
+        let packItems = PackWorkspace.Stores(engine: packEngine, store: db.packStore)
         let repository = DiagramRepository(sync: records, requests: asks)
-        let session = DiagramSession.diagrams(repository)
+        let session = DiagramSession.diagrams(repository, packs: packItems.lz)
         lz = LzWorkspace(
             repository: repository, session: session, open: OpenDiagrams(store: DefaultsIdList("ezpz.openDiagrams")),
             analysis: AnalysisService(api: client, session: session), weather: WeatherService(api: client, cache: WeatherFileCache()),
             aircraft: AircraftProfiles(
                 sync: records, store: FileMasterProfiles(), source: client, choice: DefaultsAircraftChoice(), requests: asks))
         let routeRepository = RouteRepository(sync: records, requests: asks)
-        let routeSession = RouteSession.routes(routeRepository)
+        let routeSession = RouteSession.routes(routeRepository, packs: packItems.routes)
         routes = RouteWorkspace(
             repository: routeRepository, session: routeSession, open: OpenRouteSets(store: DefaultsIdList("ezpz.openRouteSets")),
             planning: RoutePlanning(api: client, session: routeSession), aircraft: lz.aircraft, drawing: lz.drawing)
@@ -97,7 +122,8 @@ final class AppServices {
             repository: PointSetRepository(sync: records, requests: asks), views: DefaultsPointViewStore("ezpz.pointSetViews"))
         self.points = points
         routes.localNames = { MainActor.assumeIsolated { points.names } }
-        measures = MeasuresWorkspace(repository: routeRepository, mode: lz.drawing)
+        measures = MeasuresWorkspace(
+            repository: routeRepository, mode: lz.drawing, packSession: .routes(routeRepository, packs: packItems.measures))
         let threatStore = ThreatStore(
             vault: SealedThreatVault(url: Self.threatFile(), key: { ThreatKey.read() }),
             library: ThreatSetRepository(sync: records, requests: asks), open: OpenDiagrams(store: DefaultsIdList("ezpz.openThreatSets")))
@@ -110,6 +136,15 @@ final class AppServices {
                 guard let template = ExportTemplates.threats() else { throw CocoaError(.fileNoSuchFile) }
                 return try ThsWriter.build(threats, now: now, template: template)
             })
+        packs = PackServices(
+            client: client,
+            workspace: PackWorkspace(
+                engine: packEngine, keeper: keeper, stores: packItems, lz: lz, routes: routes, measures: measures, threats: threatStore,
+                threatsOn: { relay.services?.shell.auth.user?.hasFeature("threats") == true }), keeper: keeper, records: records,
+            sync: { asks.requestSync() }, upload: { await relay.services?.upload($0) ?? Uploaded(ran: false) })
+        documents = DocumentsWorkspace(
+            api: ApiDocumentApi(client), sync: records, requests: asks,
+            files: DocumentFiles(dir: Self.documentsFolder(), source: ApiDocumentFileSource(client)))
         undo = UndoAcross(
             sources: { [lz, routes] in [lz.undoSource, routes.undoSource] },
             draft: { [lz, routes] in
@@ -132,6 +167,7 @@ final class AppServices {
         imports = ImportQueue()
         mapHandler = MapHandler(lz: lz, routes: routes, points: points, measures: measures, threats: threats, map: map)
         map.interaction = mapHandler
+        mapHandler.pointing = { [packs] in packs.point($0) }
         relay.services = self
         Task { [lz] in
             for await kinds in observed.changes() where kinds.contains(.lz) || kinds.contains(.aircraft) { await lz.reload() }
@@ -148,7 +184,11 @@ final class AppServices {
         Task { [threats] in
             for await kinds in observed.changes() where kinds.contains(.threatSet) { await threats.reload() }
         }
+        Task { [documents] in
+            for await kinds in observed.changes() where kinds.contains(.document) { await documents.reload() }
+        }
         joinImports(map)
+        joinDocuments(map)
     }
 
     /// What the review brings each kind in by: a mission and a route file as a set of routes opened on the map (which goes to them),
@@ -206,42 +246,107 @@ final class AppServices {
     }
 
     /// Files another app opened with this one, or the person picked or dropped: read now, while the grant lasts, and held for the review.
-    func bringIn(_ urls: [URL]) {
+    func bringIn(_ urls: [URL], prefer: ImportDestination? = nil) {
         var files: [(name: String, bytes: Data)] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                // A copy the system put in our inbox for this: read, it goes, so nothing about a mission waits there to be backed up.
+                if url.pathComponents.contains("Inbox") { try? FileManager.default.removeItem(at: url) }
+            }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             if size > ImportQueue.maxBytes {
                 imports.refusedNote = "\(url.lastPathComponent) was left out: it is over 32 MB."
                 continue
             }
-            if let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) { files.append((url.lastPathComponent, bytes)) }
+            if let bytes = try? Data(contentsOf: url, options: []) { files.append((url.lastPathComponent, bytes)) }
         }
         guard !files.isEmpty else { return }
-        Task { await imports.add(files) }
+        Task { await imports.add(files, prefer: prefer) }
     }
 
     func start() { shell.start() }
 
     /// The shell's hooks reach the services through this, made before the services are: a closure cannot capture `self` in `init`.
-    @MainActor private final class Relay {
+    @MainActor private final class Hook {
         weak var services: AppServices?
     }
 
     /// The app came to the front: the server's word on this version may have changed, and there may be changes to bring in.
+    func phaseIs(_ now: ScenePhase) {
+        guard now != phase else { return }
+        phase = now
+        if now == .active { cameToFront() }
+        if now == .background { wentToBack() }
+    }
+
+    func gateIs(_ gate: PackServices.Gate) {
+        guard gate != packGate else { return }
+        packGate = gate
+        packs.apply(gate)
+    }
+
     func cameToFront() {
         shell.cameToFront()
         SharedFiles.clearPast()
+        packs.foreground(true)
+        // A pack paused for the account's sake is asked again.
+        packs.apply(PackServices.gate(shell))
         if case .ready = shell.gate { Task { await sync() } }
     }
 
-    /// One sync at a time, and none while the app may send nothing (below the minimum, or an API in common with nobody).
+    /// The app went to the back, where the system may end it without warning: what is open is written now, a pack's items into its queue.
+    func wentToBack() {
+        let task = UIApplication.shared.beginBackgroundTask()
+        Task {
+            await lz.flush()
+            await routes.flush()
+            try? await packs.workspace.flushOpen()
+            await threats.store.flush()
+            packs.foreground(false)
+            if case .ready = shell.gate { await sync() }
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    /// The Library in a line, for the switcher.
+    var libraryTally: String {
+        let lines = measures.ids
+        let counts = [
+            (lz.library.count, "LZ/PZ"), (routes.library.count { !lines.contains($0.uuid) }, "route set"),
+            (points.library.count, "point set"),
+        ].filter { $0.0 > 0 }
+        let words = counts.map { $0.1 == "LZ/PZ" ? "\($0.0) LZ/PZ" : PackPanelWords.count($0.0, $0.1) }.joined(separator: " · ")
+        return words.isEmpty ? "Your own plans, on every device you sign in on" : words
+    }
+
+    /// One sync at a time, and none while the app may send nothing (below the minimum, or an API in common with nobody). The packs' edits
+    /// go first: what a pack refused becomes a record of the Library's, which then goes up with it.
     func sync() async {
-        guard !syncing, shell.mayGoOut, case .ready = shell.gate else { return }
+        guard !syncing else {
+            syncAgain = true
+            return
+        }
+        guard shell.mayGoOut, case .ready = shell.gate else { return }
         syncing = true
         defer { syncing = false }
-        lastSync = await engine.sync()
+        repeat {
+            syncAgain = false
+            await packs.drain()
+            lastSync = await engine.sync()
+        } while syncAgain && shell.mayGoOut && shell.auth.user != nil
+    }
+
+    /// Sends the Library's waiting changes for `user` before one of its items is copied into a pack; one already running is waited for.
+    private func upload(_ user: Int) async -> Uploaded {
+        for _ in 0..<40 {
+            guard shell.auth.user?.id == user, shell.mayGoOut, case .ready = shell.gate else { return Uploaded(ran: false) }
+            let report = await engine.send()
+            if !report.skipped { return Uploaded(ran: true, report: report) }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return Uploaded(ran: false)
     }
 
     /// Once the person is in: the LZ/PZ that was on the map comes back, and the admin's airframes are asked for quietly.
@@ -251,6 +356,7 @@ final class AppServices {
         await measures.restore()
         await points.reload()
         await threatsAllowed()
+        await documentsAllowed()
         await lz.aircraft.refreshQuietly()
     }
 
@@ -291,11 +397,13 @@ final class AppServices {
     }
 
     private func signedOut() async {
+        await packs.signedOut()
         await lz.signedOut()
         await routes.signedOut()
         points.signedOut()
         measures.signedOut()
         await threats.signedOut()
+        await documents.signedOut()
         overlays.signedOut()
         missionOverlay.signedOut()
         imports.signedOut()

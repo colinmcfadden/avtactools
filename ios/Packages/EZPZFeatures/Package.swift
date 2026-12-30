@@ -12,6 +12,8 @@ let package = Package(
         .library(name: "FeatureMap", targets: ["FeatureMap"]),
         .library(name: "FeatureAuth", targets: ["FeatureAuth"]),
         .library(name: "FeatureWorkspace", targets: ["FeatureWorkspace"]),
+        .library(name: "FeaturePacks", targets: ["FeaturePacks"]),
+        .library(name: "FeatureDocuments", targets: ["FeatureDocuments"]),
     ],
     dependencies: [
         .package(path: "../EZPZCore"),
@@ -65,6 +67,26 @@ let package = Package(
                 .product(name: "CoreJS", package: "EZPZCore"),
                 .product(name: "CoreSymbols", package: "EZPZData"),
                 .product(name: "CoreTemplates", package: "EZPZData"),
+            ]),
+        // The mission packs' screens (Android's feature-packs): the switcher, the Pack panel, New pack, Members, Teams and the copies.
+        .target(
+            name: "FeaturePacks",
+            dependencies: [
+                "DesignSystem",
+                .product(name: "CoreDocuments", package: "EZPZCore"),
+                .product(name: "CoreMissionPacks", package: "EZPZCore"),
+                .product(name: "CoreMap", package: "EZPZCore"),
+                .product(name: "CoreNetwork", package: "EZPZCore"),
+                .product(name: "CoreSync", package: "EZPZCore"),
+            ]),
+        // The document viewer (Android's feature-documents): PDFKit over the file kept on the device, and find over the server's text.
+        .target(
+            name: "FeatureDocuments",
+            dependencies: [
+                "DesignSystem",
+                .product(name: "CoreDocuments", package: "EZPZCore"),
+                .product(name: "CoreModel", package: "EZPZCore"),
+                .product(name: "CoreNetwork", package: "EZPZCore"),
             ]),
     ]
 )

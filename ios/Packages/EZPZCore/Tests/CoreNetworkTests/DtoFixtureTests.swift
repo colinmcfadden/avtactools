@@ -1,4 +1,5 @@
 import CoreJS
+import Foundation
 import Testing
 
 @testable import CoreNetwork
@@ -46,10 +47,76 @@ struct DtoFixtureTests {
         "threatset: list": many(ThreatSetSummary.self),
         "threatset: get": one(ThreatSetFull.self),
         "threatset: update": one(ThreatSetSummary.self),
+        "document: upload": one(DocumentSummary.self),
+        "document: upload again with the same identity": one(DocumentSummary.self),
+        "document: an Excel file": one(DocumentSummary.self),
+        "document: a scan": one(DocumentSummary.self),
+        "document: list": many(DocumentSummary.self),
+        "document: get": one(DocumentFull.self),
+        "document: rename": one(DocumentSummary.self),
+        "document: a new version": one(DocumentSummary.self),
         "aircraft: list with no profiles of my own": many(AircraftProfileDto.self),
         "aircraft: create": one(AircraftProfileDto.self),
         "aircraft: list": many(AircraftProfileDto.self),
         "aircraft: update": one(AircraftProfileDto.self),
+        "packs": one(PacksBody.self),
+        "pack: create": one(Pack.self),
+        "pack: create again with the same uuid": one(Pack.self),
+        "pack: get": one(Pack.self),
+        "pack: get, where the live service runs": one(Pack.self),
+        "pack: access": one(PackAccess.self),
+        "pack: rename and describe": one(Pack.self),
+        "pack: share with a team": one(Pack.self),
+        "pack: finish": one(Pack.self),
+        "pack: reopen": one(Pack.self),
+        "pack: duplicate": one(Pack.self),
+        "pack: delete": one(StatusReply.self),
+        "ops: make an LZ, a route set and a point set": one(PackOpsResult.self),
+        "ops: edits, one skipped, with the events after base_seq": one(PackOpsResult.self),
+        "ops: the same batch again, answered from the log": one(PackOpsResult.self),
+        "ops: a brief in a finished pack": one(PackOpsResult.self),
+        "events: a page": one(PackEventPage.self),
+        "events: the rest": one(PackEventPage.self),
+        "seen": one(PackSeen.self),
+        "item: copy in from the library": one(PackItemReply.self),
+        "item: copy in again with the same item": one(PackItemReply.self),
+        "item: get": one(ItemBody.self),
+        "item: get, after the original and the copy both changed": one(ItemBody.self),
+        "item: update from the original": one(PackItemReply.self),
+        "item: save to the library": one(LibraryCopy.self),
+        "member: add a teammate": one(MemberBody.self),
+        "member: change a role": one(MemberBody.self),
+        "member: hand the pack over": one(MemberBody.self),
+        "member: remove": one(StatusReply.self),
+        "pack invite: by email": one(InviteReply.self),
+        "pack invite: the same address again": one(InviteReply.self),
+        "pack invite: send again": one(InviteReply.self),
+        "pack invite: withdraw": one(InviteBody.self),
+        "pack invites": one(InvitesBody.self),
+        "invites: mine, to a team": one(InvitesBody.self),
+        "invites: mine, to a pack": one(InvitesBody.self),
+        "invite: accept": one(InviteAccepted.self),
+        "invite: accept from a link": one(InviteAccepted.self),
+        "invite: decline": one(InviteBody.self),
+        "teams": one(TeamsBody.self),
+        "team: create": one(Team.self),
+        "team: get": one(Team.self),
+        "team: rename": one(Team.self),
+        "team: delete": one(StatusReply.self),
+        "team member: change a role": one(Team.self),
+        "team member: remove": one(StatusReply.self),
+        "team invite: a link": one(InviteReply.self),
+        "team invite: by email": one(InviteReply.self),
+        "team invite: withdraw": one(InviteBody.self),
+        "team invites": one(InvitesBody.self),
+        "users: search": one(UsersBody.self),
+        "users: search finds only teammates": one(UsersBody.self),
+        "pack document: upload": one(PackItemReply.self),
+        "pack document: upload again with the same item": one(PackItemReply.self),
+        "pack document: a new version": one(PackItemReply.self),
+        "pack document: copied in from the Library": one(PackItemReply.self),
+        "pack document: saved to the Library": one(LibraryCopy.self),
+        "pack document: a pack with documents": one(Pack.self),
         "register": one(Accepted.self),
         "register: the same address again looks the same": one(Accepted.self),
         "verify-email": one(Done.self),
@@ -102,7 +169,11 @@ struct DtoFixtureTests {
         "account deletion",
         // Files, taken as they come.
         "threats-kmz", "threats-kmz: as kml", "generate-excel", "overlay-jobs: the file", "overlay-jobs: part of the file",
-        "overlay-jobs: delete", "overlay-jobs: delete one that is gone",
+        "overlay-jobs: delete", "overlay-jobs: delete one that is gone", "pack document: its PDF", "document: its PDF",
+        "document: its original",
+        "document: delete",
+        // Kept as the bytes their hash names, then read as page text (`thePageTextIsRead`).
+        "document: its text", "pack document: its text",
     ]
 
     /// The routes this step's client calls. Every success recorded for them must have a decoder above.
@@ -110,7 +181,7 @@ struct DtoFixtureTests {
         "/api/config", "/api/auth/", "/api/lz", "/api/routes", "/api/pointsets", "/api/briefs", "/api/threatsets",
         "/api/aircraft-profiles", "/api/sync/changes", "/api/analyze-field", "/api/terrain-analysis", "/api/elevations", "/api/weather",
         "/api/route-winds", "/api/threat-mask", "/api/threats-kmz", "/api/generate-excel",
-        "/api/overlay-jobs",
+        "/api/overlay-jobs", "/api/packs", "/api/teams", "/api/invites", "/api/users", "/api/documents",
     ]
 
     @Test(arguments: decoders.keys.sorted())
@@ -118,6 +189,14 @@ struct DtoFixtureTests {
         let entry = Recorded.entry(name)
         #expect((200..<300).contains(entry.status))
         try Self.decoders[name]!(entry.body!)
+    }
+
+    @Test(arguments: ["document: its text", "pack document: its text"])
+    func thePageTextIsRead(_ name: String) throws {
+        let body = Recorded.entry(name).body!
+        let text = try DocumentText(reading: Data(body.serializedUTF8))
+        #expect(text.pages.count == body["pages"]?.arrayValue?.count && text.pages.contains { $0?.isEmpty == false })
+        #expect(throws: ApiError.self) { try DocumentText(reading: Data("[]".utf8)) }
     }
 
     @Test func everySuccessOfTheseRoutesIsCovered() {

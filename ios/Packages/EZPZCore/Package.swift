@@ -20,8 +20,10 @@ let package = Package(
         .library(name: "CoreDocuments", targets: ["CoreDocuments"]),
         .library(name: "CoreFormats", targets: ["CoreFormats"]),
         .library(name: "ForeFlight", targets: ["ForeFlight"]),
+        .library(name: "CoreMissionPacks", targets: ["CoreMissionPacks"]),
         .library(name: "CoreTesting", targets: ["CoreTesting"]),
         .library(name: "CoreSyncTesting", targets: ["CoreSyncTesting"]),
+        .library(name: "CoreMissionPacksTesting", targets: ["CoreMissionPacksTesting"]),
     ],
     dependencies: [
         // Zip for `.msnx`, KMZ and content packs, on the plan's owner-approved list (docs/IOS_PLAN.md §4): pure Swift over Foundation,
@@ -59,6 +61,7 @@ let package = Package(
             name: "CoreDocuments",
             dependencies: [
                 "CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS", "CoreFormats", "ForeFlight",
+                "CoreMissionPacks",
             ]),
         // Android's core-formats: AMPS `.msnx` read, written and edited in place, `.LPS` and `.ths` read by our own SQLite reader, the
         // `.ths` export's rows, what a file is by its content, and a route handed to other apps as GPX or Garmin FPL. Every file is
@@ -71,11 +74,18 @@ let package = Package(
         .target(
             name: "ForeFlight",
             dependencies: ["CoreModel", "CoreGeo", "CorePlanning", "CoreJS", .product(name: "ZIPFoundation", package: "ZIPFoundation")]),
+        // Mission packs (docs/MISSION_PACKS.md; Android's core-missionpacks): the web's feature/missionPacks ported file by file, then the
+        // client that keeps an open pack in step with the server and the engine over every pack the device works on.
+        .target(name: "CoreMissionPacks", dependencies: ["CoreNetwork", "CoreModel", "CorePlanning", "CoreJS"]),
         // Reads contracts/fixtures and compares JSON with a tolerance, and starts the real Flask server for the live tests. Test
         // support only.
         .target(name: "CoreTesting", dependencies: ["CoreJS"]),
         // The sync scenarios as plain functions, the fake server and a device: run on the fake, the real server and every store.
         .target(name: "CoreSyncTesting", dependencies: ["CoreSync", "CoreNetwork", "CoreJS", "CoreTesting"]),
+        // A pack server in memory, people's devices and the scenarios between them, run on the fake, the real server and every store.
+        .target(
+            name: "CoreMissionPacksTesting",
+            dependencies: ["CoreMissionPacks", "CoreNetwork", "CoreModel", "CoreJS", "CoreSyncTesting", "CoreTesting"]),
         .testTarget(name: "CoreJSTests", dependencies: ["CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreModelTests", dependencies: ["CoreModel", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreGeoTests", dependencies: ["CoreGeo", "CoreModel", "CoreJS", "CoreTesting"]),
@@ -86,11 +96,17 @@ let package = Package(
             dependencies: ["ForeFlight", "CoreModel", "CoreJS", "CoreTesting", .product(name: "ZIPFoundation", package: "ZIPFoundation")]),
         .testTarget(name: "CoreNetworkTests", dependencies: ["CoreNetwork", "CoreJS", "CoreTesting"]),
         .testTarget(name: "CoreSyncTests", dependencies: ["CoreSync", "CoreSyncTesting", "CoreNetwork", "CoreJS", "CoreTesting"]),
+        .testTarget(
+            name: "CoreMissionPacksTests",
+            dependencies: [
+                "CoreMissionPacks", "CoreMissionPacksTesting", "CoreNetwork", "CoreModel", "CoreJS", "CoreSyncTesting", "CoreTesting",
+            ]),
         .testTarget(name: "CoreAuthTests", dependencies: ["CoreAuth", "CoreNetwork", "CoreSync", "CoreTesting"]),
         .testTarget(
             name: "CoreDocumentsTests",
             dependencies: [
                 "CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting", "CoreFormats", "ForeFlight",
+                "CoreMissionPacks", "CoreMissionPacksTesting", "CoreSyncTesting",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
             ]),
         .testTarget(

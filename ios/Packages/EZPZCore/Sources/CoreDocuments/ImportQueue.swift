@@ -5,6 +5,8 @@ import Observation
 
 /// Where a file brought in goes, as the review offers it.
 public enum ImportDestination: String, Sendable, CaseIterable {
+    /// Into the open Mission Pack.
+    case pack
     /// Saved, and synced to the person's other devices.
     case library
     /// Held in memory for now only: never saved, gone at sign-out.
@@ -24,6 +26,50 @@ public struct WaitingFile: Identifiable, Sendable {
     /// The places this kind of file may go; one place is said, not offered.
     public var places: [ImportDestination]
     let bytes: Data
+    /// A document's identity, made once and kept through every try of it, so one sent again after a lost answer is the same document.
+    let identity = UUID().uuidString.lowercased()
+    /// Why the last try to bring it in failed: it stays in the review, to be tried again.
+    public var failure: String?
+
+    /// What is kept of a document, said in the review.
+    public var kept: String? {
+        if case .document(let type)? = detected.found { DocumentWords.kept(type) } else { nil }
+    }
+}
+
+/// What this account and server make of a document brought in (the web's `documentRules`).
+public struct DocumentRules: Sendable, Equatable {
+    /// The account has documents; it can keep them in a Library (cloud save); the server's converter runs.
+    public var on: Bool
+    public var saves: Bool
+    public var converts: Bool
+    /// The open pack's name, when this person can change it; or why it takes nothing.
+    public var pack: String?
+    public var packRefuses: String?
+
+    public init(on: Bool = false, saves: Bool = false, converts: Bool = false, pack: String? = nil, packRefuses: String? = nil) {
+        self.on = on
+        self.saves = saves
+        self.converts = converts
+        self.pack = pack
+        self.packRefuses = packRefuses
+    }
+
+    /// Where a document can go: the open pack first, else the Library, never this session.
+    var places: [ImportDestination] { (pack == nil ? [] : [.pack]) + (saves ? [.library] : []) }
+
+    /// Why a document of `type` cannot be brought in, or nil.
+    func refusal(_ type: String) -> String? {
+        if !on { return ImportDetect.notOurs }
+        if DocumentWords.needsConversion(type), !converts {
+            return "This server cannot turn this file into a PDF. Save it as a PDF and upload that."
+        }
+        if places.isEmpty {
+            return
+                "Cloud save is off for this account, so a document has nowhere to go. \(packRefuses ?? "Open a Mission Pack to upload it there.")"
+        }
+        return nil
+    }
 }
 
 /// The files brought in and waiting for the person's answer (Android's `IncomingFiles` and `IncomingViewModel`, the web's `useImports`).
@@ -51,16 +97,26 @@ public final class ImportQueue {
     @ObservationIgnored public var bringThreats: (_ threats: [Threat], _ name: String) -> Bool = { _, _ in false }
     /// Where threats go on this account: its Library, only this device for one that saves nothing, or nil for an account without threats.
     @ObservationIgnored public var threatsPlace: () -> ImportDestination? = { nil }
+    /// Uploads a document called `name` under the identity its file has here, to the Library or the open pack; why not, in words, or nil.
+    @ObservationIgnored public var bringDocument:
+        (_ fileName: String, _ bytes: Data, _ name: String, _ destination: ImportDestination, _ identity: String) async -> String? = {
+            _, _, _, _, _ in "Documents are not turned on for your account."
+        }
+    /// What this account and server make of a document, asked as it is read and again as it goes.
+    @ObservationIgnored public var documentRules: () -> DocumentRules = { DocumentRules() }
+    /// Said once the review has closed, kept while a file that failed holds it open.
+    @ObservationIgnored private var said: [String] = []
 
     public static let maxFiles = 5
-    public static let maxBytes = 32 * 1024 * 1024
+    public nonisolated static let maxBytes = 32 * 1024 * 1024
 
     public init() {}
 
     public var isOpen: Bool { !waiting.isEmpty }
 
-    /// Reads `files` and puts them in the review. Each is read off the main actor; the review opens once all are.
-    public func add(_ files: [(name: String, bytes: Data)]) async {
+    /// Reads `files` and puts them in the review. Each is read off the main actor; the review opens once all are. One brought in from the
+    /// Library's own page goes there first (`prefer`), where it may.
+    public func add(_ files: [(name: String, bytes: Data)], prefer: ImportDestination? = nil) async {
         var refused = 0
         var kept = files
         if kept.count > Self.maxFiles {
@@ -76,30 +132,54 @@ public final class ImportQueue {
         }
         let started = generation
         for file in kept {
-            let detected = await Task.detached { ImportDetect.detect(fileName: file.name, bytes: file.bytes) }.value
+            let (file, detected) = await Task.detached {
+                let file = Self.readable(file)
+                return (file, ImportDetect.detect(fileName: file.name, bytes: file.bytes))
+            }.value
             guard generation == started else { return }
             let threats = threatsPlace()
-            let places = Self.places(detected.found, threats: threats)
+            let rules = documentRules()
+            let places = Self.places(detected.found, threats: threats, documents: rules)
             waiting.append(
                 WaitingFile(
-                    id: nextId, fileName: file.name, size: file.bytes.count, detected: Self.offered(detected, threats: threats),
-                    name: detected.name, destination: places.first, places: places, bytes: file.bytes))
+                    id: nextId, fileName: file.name, size: file.bytes.count,
+                    detected: Self.offered(detected, threats: threats, documents: rules),
+                    name: detected.name, destination: prefer.flatMap { places.contains($0) ? $0 : nil } ?? places.first, places: places,
+                    bytes: file.bytes))
             nextId += 1
         }
     }
 
-    static func places(_ found: ImportDetect.Found?, threats: ImportDestination?) -> [ImportDestination] {
+    /// A phone's photo (HEIC), which the server does not take, as the JPEG it would be sent as: turned upright, with no metadata.
+    nonisolated static func readable(_ file: (name: String, bytes: Data)) -> (name: String, bytes: Data) {
+        guard DocumentDetect.isHeic(file.bytes), let jpeg = DocumentDetect.jpeg(ofHeic: file.bytes) else { return file }
+        return (ImportDetect.documentName(file.name) + ".jpg", jpeg)
+    }
+
+    static func places(
+        _ found: ImportDetect.Found?, threats: ImportDestination?, documents: DocumentRules = DocumentRules()
+    ) -> [ImportDestination] {
         switch found {
         case .points: [.library, .session]
         case .mission, .routes: [.library]
         case .overlay: [.session]
         case .threats: threats.map { [$0] } ?? []
+        case .document: documents.places
         case nil: []
         }
     }
 
     /// A threat file an account without threats, or any account, cannot bring in is refused in words.
-    static func offered(_ detected: ImportDetect.Detected, threats: ImportDestination?) -> ImportDetect.Detected {
+    /// And so is a document this account or server has nowhere to put, or cannot turn into a PDF.
+    static func offered(
+        _ detected: ImportDetect.Detected, threats: ImportDestination?, documents: DocumentRules = DocumentRules()
+    ) -> ImportDetect.Detected {
+        if case .document(let type) = detected.found, let why = documents.refusal(type) {
+            var refused = detected
+            refused.found = nil
+            refused.error = why
+            return refused
+        }
         guard case .threats(let found) = detected.found else { return detected }
         var refused = detected
         refused.found = nil
@@ -135,11 +215,26 @@ public final class ImportQueue {
         importing = true
         defer { importing = false }
         let started = generation
-        var said: [String] = []
+        settleDocuments()
         for file in waiting {
             guard generation == started else { return }
-            guard let found = file.detected.found else { continue }
+            guard let found = file.detected.found else {
+                if file.failure == nil { waiting.removeAll { $0.id == file.id } }
+                continue
+            }
             let name = file.name
+            if case .document = found {
+                guard let destination = file.destination else { continue }
+                let why = await bringDocument(file.fileName, file.bytes, name, destination, file.identity)
+                guard generation == started else { return }
+                if let why {
+                    if let i = waiting.firstIndex(where: { $0.id == file.id }) { waiting[i].failure = why }
+                } else {
+                    said.append("Uploaded “\(name)”.")
+                    waiting.removeAll { $0.id == file.id }
+                }
+                continue
+            }
             let ok: Bool
             switch found {
             case .mission: ok = await bringMission(file.fileName, file.bytes)
@@ -147,16 +242,40 @@ public final class ImportQueue {
             case .points(let set): ok = await bringPoints(set, name, file.destination == .library)
             case .overlay(let overlay): ok = bringOverlay(overlay, name)
             case .threats(let threats): ok = bringThreats(threats, name)
+            case .document: continue
             }
+            guard generation == started else { return }
             said.append(ok ? "Brought in \(file.fileName)." : "\(file.fileName) was not brought in.")
+            waiting.removeAll { $0.id == file.id }
         }
-        guard generation == started else { return }
-        waiting = []
-        outcomes = said
+        // A document that did not go stays, with why, to be tried again.
+        if waiting.isEmpty { close() }
     }
 
-    /// Closes the review, bringing nothing in.
-    public func cancel() { waiting = [] }
+    /// One meant for a pack that is no longer open, or no longer takes it, goes to the Library, or says it has nowhere to go.
+    private func settleDocuments() {
+        let rules = documentRules()
+        for i in waiting.indices {
+            guard case .document(let type)? = waiting[i].detected.found else { continue }
+            waiting[i].failure = nil
+            waiting[i].places = rules.places
+            if waiting[i].destination.map(rules.places.contains) != true { waiting[i].destination = rules.places.first }
+            if let why = rules.refusal(type) {
+                waiting[i].detected.found = nil
+                waiting[i].detected.error = why
+                waiting[i].failure = why
+            }
+        }
+    }
+
+    private func close() {
+        waiting = []
+        outcomes += said
+        said = []
+    }
+
+    /// Closes the review, bringing nothing more in.
+    public func cancel() { close() }
 
     public func takeOutcomes() -> [String] {
         defer { outcomes = [] }
@@ -167,6 +286,7 @@ public final class ImportQueue {
         generation += 1
         waiting = []
         outcomes = []
+        said = []
         refusedNote = nil
     }
 }

@@ -1,11 +1,13 @@
 /// One at a time, on the main actor: what Android's coroutine `Mutex` does for a session's open, close and save. A caller that finds
 /// it held waits its turn, in order. Not re-entrant, as the `Mutex` is not.
 @MainActor
-final class AsyncLock {
+public final class AsyncLock {
     private var held = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    func run<T>(_ body: () async throws -> T) async rethrows -> T {
+    public init() {}
+
+    public func run<T>(_ body: () async throws -> T) async rethrows -> T {
         if held {
             await withCheckedContinuation { waiting.append($0) }
         } else {

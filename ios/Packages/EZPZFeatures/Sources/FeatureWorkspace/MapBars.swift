@@ -13,6 +13,7 @@ public struct LzMapBar: View {
     /// The held thing's options: the panel at its plan, where the inspector is.
     let options: () -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     public init(workspace: LzWorkspace, crosshair: @escaping () -> LatLon?, options: @escaping () -> Void) {
         self.workspace = workspace
@@ -106,6 +107,7 @@ public struct LzMapBar: View {
                 .accessibilityLabel("Put it down")
             }
             switch extra {
+            case _ where locked: lockedWords
             case .backstop:
                 barButton("Delete backstop", "trash", role: .destructive) { workspace.editor.delete() }
                 Text("Press and hold the arrow to move it, or its head to aim it.").font(.caption)
@@ -115,6 +117,12 @@ public struct LzMapBar: View {
             }
         }
         .barCard()
+    }
+
+    /// The LZ/PZ is a read-only pack's: what is held can be looked at, not changed.
+    private var locked: Bool { pack?.locks(workspace.session.activeId) != nil }
+    private var lockedWords: some View {
+        Text(pack?.lock?.short ?? "").font(.caption).foregroundStyle(palette.onSurfaceVariant)
     }
 
     private func placement(_ placing: GraphicPlacement.Placing) -> some View {
@@ -147,15 +155,19 @@ public struct LzMapBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Put it down")
             }
-            if let rotation = inspector.rotation { TurnRow(rotation: rotation) { workspace.editor.rotate(by: $0) } }
-            if let fields = inspector.doghouse {
+            if let rotation = inspector.rotation, !locked { TurnRow(rotation: rotation) { workspace.editor.rotate(by: $0) } }
+            if let fields = inspector.doghouse, !locked {
                 DoghouseForm(editor: workspace.editor, fields: fields, on: GraphicOf(diagramId: inspector.diagramId, ref: inspector.ref))
             }
             BarRow {
                 barButton("Options", "slider.horizontal.3", action: options)
-                barButton("Delete", "trash", role: .destructive) { workspace.editor.delete() }
+                if !locked { barButton("Delete", "trash", role: .destructive) { workspace.editor.delete() } }
             }
-            Text("Press and hold it on the map to move it.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            if locked {
+                lockedWords
+            } else {
+                Text("Press and hold it on the map to move it.").font(.caption).foregroundStyle(palette.onSurfaceVariant)
+            }
         }
         .barCard()
     }
@@ -164,8 +176,12 @@ public struct LzMapBar: View {
         HStack {
             Text("Boundary corner").font(.callout.weight(.semibold))
             Spacer()
-            barButton("Delete corner", "trash", role: .destructive) {
-                if let why = workspace.deleteHeldCorner() { workspace.error = why }
+            if locked {
+                lockedWords
+            } else {
+                barButton("Delete corner", "trash", role: .destructive) {
+                    if let why = workspace.deleteHeldCorner() { workspace.error = why }
+                }
             }
             Button {
                 workspace.releaseCorner()
@@ -205,6 +221,8 @@ struct BarButton: View {
     let role: ButtonRole?
     let action: () -> Void
     @Environment(\.barCompact) private var compact
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.palette) private var palette
 
     var body: some View {
         Button(role: role, action: action) {
@@ -217,6 +235,8 @@ struct BarButton: View {
             }
             .font(.callout.weight(.semibold))
             .frame(minHeight: 36)
+            // A panel's own text colour would reach the label of a filled button.
+            .foregroundStyle(prominent && enabled ? AnyShapeStyle(palette.onPrimary) : AnyShapeStyle(.foreground))
         }
         .buttonStyle(prominent ? AnyPrimitiveButtonStyle(.borderedProminent) : AnyPrimitiveButtonStyle(.bordered))
         .accessibilityLabel(title)
@@ -237,6 +257,7 @@ public struct LzToolRail: View {
     let room: CGFloat?
     @State private var askClear = false
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     public init(workspace: LzWorkspace, room: CGFloat? = nil, crosshair: @escaping () -> LatLon?) {
         self.workspace = workspace
@@ -253,7 +274,7 @@ public struct LzToolRail: View {
     }
 
     public var body: some View {
-        if let open = workspace.session.active, open.target != nil {
+        if let open = workspace.session.active, open.target != nil, pack?.locks(open.id) == nil {
             let tools = self.tools(analysed: open.canEditGraphics)
             let fits = room.map { LzRail.fits(room: Double($0), size: Double(Metrics.mapControl), gap: 8) } ?? tools.count
             let split = LzRail.split(count: tools.count, fits: fits, on: tools.firstIndex(where: \.on))

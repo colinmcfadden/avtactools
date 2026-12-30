@@ -5,7 +5,9 @@ import Foundation
 /// server's `kind: sketch` saved route). A `.pointSet` record is the points of one `.LPS` import, its document `{"points": [...]}`. A
 /// `.mission` record is an imported AMPS mission (the server's `kind: mission`): **its file is the document** (`LocalRecord.file`), and
 /// its `data` is only the summary the server keeps beside it. A `.brief` is a mission brief kept in the Library (`/api/briefs`, which
-/// needs `mission_brief`). A `.threatSet` is a named set of threats, `{version: 1, threats: [...]}`.
+/// needs `mission_brief`). A `.threatSet` is a named set of threats, `{version: 1, threats: [...]}`. A `.document` is a document in the
+/// Library (docs/DOCUMENTS.md): its `data` names its PDF and page text by their hashes, and it is **pulled and never queued**, since only
+/// the server makes one from a file.
 ///
 /// The raw values are Android's enum names, which is how Room stores a kind: the GRDB store keeps the same text.
 public enum RecordKind: String, Sendable, CaseIterable, Hashable {
@@ -16,6 +18,10 @@ public enum RecordKind: String, Sendable, CaseIterable, Hashable {
     case mission = "MISSION"
     case brief = "BRIEF"
     case threatSet = "THREAT_SET"
+    case document = "DOCUMENT"
+
+    /// Changed online and never queued: no route takes its content from a client.
+    public var changedOnline: Bool { self == .document }
 }
 
 /// A file a record carries beside its document: an AMPS mission's `.msnx`. `id` is the SHA-256 of the bytes, so a file is kept once and

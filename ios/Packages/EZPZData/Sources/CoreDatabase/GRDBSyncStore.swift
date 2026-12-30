@@ -160,7 +160,9 @@ public struct GRDBAccountScope: AccountScope {
         try await writer.read { db in
             guard let owner = try Int.fetchOne(db, sql: "SELECT value FROM sync_state WHERE `key` = 'owner'") else { return .unclaimed }
             if owner == userId { return .yours }
-            return .someoneElses(unsyncedChanges: try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox") ?? 0)
+            // What wiping would lose: the library's changes not sent, and pack edits no pack has taken.
+            let changes = "SELECT (SELECT COUNT(*) FROM outbox) + (SELECT COUNT(*) FROM pack_op_outbox WHERE state != 'acked')"
+            return .someoneElses(unsyncedChanges: try Int.fetchOne(db, sql: changes) ?? 0)
         }
     }
 
@@ -174,7 +176,9 @@ public struct GRDBAccountScope: AccountScope {
 
     public func wipe() async throws {
         try await writer.write { db in
-            for table in ["record", "outbox", "blob", "sync_state"] { try db.execute(sql: "DELETE FROM \(table)") }
+            for table in ["record", "outbox", "blob", "sync_state", "pack", "pack_item", "pack_op_outbox", "pack_own"] {
+                try db.execute(sql: "DELETE FROM \(table)")
+            }
         }
     }
 }

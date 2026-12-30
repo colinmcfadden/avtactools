@@ -1,8 +1,10 @@
 import CoreDocuments
 import CoreFormats
+import CoreMissionPacks
 import CoreModel
 import DesignSystem
 import FeatureMap
+import FeaturePacks
 import FeatureWorkspace
 import SwiftUI
 import UniformTypeIdentifiers
@@ -21,6 +23,11 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             let inset = geo.safeAreaInsets
+            // In a window smaller than the screen the system's window buttons stand in the corner: the frame starts under them.
+            let corner = geo.containerCornerInsets.topLeading
+            let safe = EdgeInsets(
+                top: corner.width > 0 ? max(inset.top, corner.height - 8) : inset.top, leading: inset.leading, bottom: inset.bottom,
+                trailing: inset.trailing)
             let full = CGSize(
                 width: geo.size.width + inset.leading + inset.trailing, height: geo.size.height + inset.top + inset.bottom)
             let pad = full.width >= 840 && full.height >= 480
@@ -44,24 +51,29 @@ struct RootView: View {
                 RouteOverlay(store: map).frame(width: full.width, height: full.height)
                 MeasuresOverlay(store: map).frame(width: full.width, height: full.height)
                 PointNamesOverlay(store: map).frame(width: full.width, height: full.height)
+                PackPointers(map: map).frame(width: full.width, height: full.height)
                 NightDim().frame(width: full.width, height: full.height)
                 if pad {
-                    PadFrame(map: map, display: display, frame: frame, window: full, safe: inset)
+                    PadFrame(map: map, display: display, frame: frame, window: full, safe: safe)
                 } else {
-                    PhoneFrame(map: map, display: display, frame: frame, window: full, safe: inset)
+                    PhoneFrame(map: map, display: display, frame: frame, window: full, safe: safe)
                 }
             }
             .frame(width: full.width, height: full.height)
             .background(palette.background)
             .background(UndoKeys(services.undo))
             .environment(\.undoAcross, services.undo)
+            .modifier(PackSight())
             .ignoresSafeArea()
         }
         .task { await services.planningOpened() }
+        .modifier(PackFollower(map: map, frame: frame))
         .onChange(of: services.points.mapScene(), initial: true) { _, scene in map.points = scene }
         .onChange(of: services.threats.mapScene(), initial: true) { _, scene in map.threats = scene }
         // An admin may turn threats or cloud save off or on while the app is open.
         .onChange(of: services.threatFeatures) { Task { await services.threatsAllowed() } }
+        .onChange(of: services.documentFeatures) { Task { await services.documentsAllowed() } }
+        .modifier(DocumentWindows(frame: frame))
         .onChange(of: services.threats.offered) { _, offered in if !offered, frame.panel == .threats { frame.choose(.lz) } }
         // The form is presented from the frame's own sheet on a phone: a hidden frame comes back for it.
         .onChange(of: map.sharingGrid) { _, grid in if grid != nil { frame.hidden = false } }
@@ -145,6 +157,7 @@ struct RootView: View {
 struct ImportPresenters: ViewModifier {
     @Bindable var frame: FrameState
     let map: MapStore
+    let display: DisplaySettings
     @Environment(\.palette) private var palette
     @Environment(AppServices.self) private var services
 
@@ -154,9 +167,15 @@ struct ImportPresenters: ViewModifier {
             .sheet(isPresented: Binding(get: { services.imports.isOpen }, set: { if !$0 { services.imports.cancel() } })) {
                 ImportReview(queue: services.imports).environment(\.palette, palette)
             }
-            .fileImporter(isPresented: $frame.picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { services.bringIn(urls) }
+            .fileImporter(
+                isPresented: $frame.picking,
+                allowedContentTypes: frame.pickingDocuments == nil
+                    ? [.item] : DocumentTypes.offered(converts: services.documents.converts), allowsMultipleSelection: true
+            ) { result in
+                if case .success(let urls) = result { services.bringIn(urls, prefer: frame.pickingDocuments) }
+                frame.pickingDocuments = nil
             }
+            .modifier(DocumentCover(frame: frame, map: map, presents: frame.library == nil, night: display.night))
             .sheet(
                 isPresented: Binding(get: { services.threats.editing != nil }, set: { if !$0 { services.threats.cancelEdit() } })
             ) {
@@ -196,7 +215,14 @@ struct ImportPresenters: ViewModifier {
             .sheet(item: $frame.library) { tab in
                 LibraryPage(
                     lz: services.lz, routes: services.routes, points: services.points, measures: services.measures,
-                    threats: services.threats.offered && services.threats.store.saves ? services.threats : nil, tab: tab
+                    threats: services.threats.offered && services.threats.store.saves ? services.threats : nil,
+                    documents: services.documents.offered
+                        ? LibraryPage.Documents(services.documents) {
+                            frame.asked = $0
+                        } upload: {
+                            frame.pickDocuments(.library)
+                        } : nil,
+                    tab: tab
                 ) { opened, id in
                     frame.library = nil
                     switch opened {
@@ -206,10 +232,15 @@ struct ImportPresenters: ViewModifier {
                     case .threats:
                         frame.choose(.threats)
                         services.show(threatSet: id, on: map)
+                    case .documents: break
                     }
                 }
                 .environment(\.palette, palette)
+                .modifier(PackSight())
+                .modifier(LibraryCopies(copies: services.packs.copies, map: map))
+                .modifier(DocumentCover(frame: frame, map: map, presents: true, night: display.night))
             }
+            .modifier(PackPresenters(frame: frame, map: map))
     }
 }
 
@@ -255,6 +286,13 @@ final class FrameState {
     var sidebar = true
     /// The system's file picker, from Import.
     var picking = false
+    /// The phone's sheet is at its full height, over the map and what is said on it.
+    var sheetTall = false
+    /// The picker is for documents, which go here first where they may.
+    var pickingDocuments: ImportDestination?
+    /// A document asked for, until it is known where it opens; and the one over the frame.
+    var asked: DocumentKey?
+    var document: DocumentShown?
     /// The LZ card being made, as the open LZ/PZ was when it was asked for.
     var card: LzCardSheet.Subject?
     /// The Library page, open at a tab.
@@ -265,9 +303,31 @@ final class FrameState {
     var overlay: OverlaySubject?
     /// A file for the share sheet, from a shortcut.
     var shared: SharedURL?
+    /// The workspace switcher.
+    var switcher = false
+    /// The phone's sheet is lowered to its header, so its panel is not in sight.
+    var lowered = true
+
+    /// Something covers the map: nobody is pointing at it, nor looking at the panel under it.
+    var covered: Bool {
+        card != nil || library != nil || overlay != nil || shared != nil || foreFlight || picking || switcher || document != nil
+    }
 
     func clearSheets() {
+        switcher = false
         (card, library, overlay, shared, foreFlight, picking) = (nil, nil, nil, nil, false, false)
+        document = nil
+    }
+
+    /// Opens the picker for documents: the Library's page goes first, since the review is presented from the frame.
+    func pickDocuments(_ prefer: ImportDestination) {
+        let wait = library != nil
+        library = nil
+        Task {
+            if wait { try? await Task.sleep(for: .milliseconds(600)) }
+            pickingDocuments = prefer
+            picking = true
+        }
     }
 
     /// The Library's tab for the panel showing.
@@ -291,14 +351,15 @@ final class FrameState {
     }
 }
 
-/// The panels, in the bar's order (Pack comes first in a pack, I5).
+/// The panels, in the bar's order: Pack first, while a pack is open.
 enum Panel: String, CaseIterable, Identifiable {
-    case lz, routes, threats, imports
+    case pack, lz, routes, threats, imports
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .pack: "Pack"
         case .lz: "LZ/PZ"
         case .routes: "Routes"
         case .threats: "Threats"
@@ -308,6 +369,7 @@ enum Panel: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .pack: "person.2"
         case .lz: "scope"
         case .routes: "point.topleft.down.to.point.bottomright.curvepath"
         case .threats: "exclamationmark.triangle"
@@ -315,8 +377,10 @@ enum Panel: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Those the account is offered: Threats only with the `threats` feature.
-    @MainActor static func offered(_ services: AppServices) -> [Panel] { allCases.filter { $0 != .threats || services.threats.offered } }
+    /// Those there are now: Pack while one is open, Threats only for an account with them.
+    @MainActor static func offered(_ services: AppServices) -> [Panel] {
+        allCases.filter { ($0 != .threats || services.threats.offered) && ($0 != .pack || services.packs.home.open != nil) }
+    }
 }
 
 /// A panel's contents.
@@ -328,11 +392,30 @@ struct PanelContent: View {
     var openRoutes: () -> Void = {}
     var browse: () -> Void = {}
     var makeCard: () -> Void = {}
+    var uploadDocument: () -> Void = {}
+    /// The panel is in sight: nothing over it, and on a phone its sheet raised.
+    var looking = true
+    var opened: (Panel) -> Void = { _ in }
     @Environment(\.palette) private var palette
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        if panel == .lz {
+        FinishedBanner(home: services.packs.home)
+        if panel == .pack {
+            PackPanel(
+                model: services.packs.panel, home: services.packs.home, copies: services.packs.copies, looking: looking,
+                members: { services.packs.members.open(invite: $0) },
+                opened: { kind in
+                    switch kind {
+                    case .lz:
+                        opened(.lz)
+                        if let t = services.lz.session.active?.target { map.fly(to: LatLon(lat: t.lat, lon: t.lon), zoom: 16) }
+                    case .routes: opened(.routes)
+                    case .threats: opened(.threats)
+                    case .point: opened(.imports)
+                    }
+                }, addFromLibrary: browse, documents: services.packDocuments(map, upload: uploadDocument))
+        } else if panel == .lz {
             LzPanel(
                 workspace: services.lz, planElsewhere: planElsewhere, crosshair: { map.camera?.center },
                 makeCard: services.mayExport ? makeCard : nil, shareGrid: { map.sharingGrid = SharedGrid(at: $0, label: $1) }
@@ -354,6 +437,8 @@ struct PanelContent: View {
 /// What the map's long press offers: a new LZ/PZ there, and a threat for an account with them.
 @MainActor
 func lzMenuItems(_ services: AppServices, _ map: MapStore, _ press: MapPress) -> [MapMenuItem] {
+    // Nothing new goes into a read-only pack.
+    guard services.packs.workspace.lock == nil else { return [] }
     var items = [
         MapMenuItem("New LZ/PZ here", symbol: "scope") {
             Task { _ = await services.lz.newAt(press.at) }
@@ -400,32 +485,68 @@ struct AccountMenu: View {
     }
 }
 
-/// The workspace: where edits go, the Library (Personal) or a Mission Pack (I5's switcher).
-struct WorkspaceCapsule: View {
-    var compact = false
-    @Environment(\.palette) private var palette
+/// The packs' part of the root: who packs run for is asked again as things change, what they say is said, the panels follow the open pack.
+struct PackFollower: ViewModifier {
+    let map: MapStore
+    let frame: FrameState
+    @Environment(AppServices.self) private var services
 
-    var body: some View {
-        Menu {
-            Section("Workspace") {
-                Label("Personal", systemImage: "checkmark")
+    private var packs: PackServices { services.packs }
+    private var home: PackHome { packs.home }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                packs.say(on: map) { frame.library = $0 }
+                packs.panel.read = { frame.asked = $0 }
+                map.movedByHand = { if !frame.covered { packs.point($0) } }
             }
-            // A menu drops a section with nothing in it, so the note is a row of its own.
-            Section { Text("Mission Packs arrive with I5.") }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "person.fill").font(.system(size: 13, weight: .semibold))
-                Text("Personal").font(.subheadline.weight(.semibold)).lineLimit(1)
-                if !compact { Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)) }
+            // An invitation link, once the person can accept it.
+            .task(id: "\(services.shell.inviteToken ?? "") \(home.available)") { await packs.invite(services.shell, map: map) }
+            // A pack that opens shows its panel; one that is left takes it away.
+            .onChange(of: home.arrivals) {
+                frame.choose(.pack)
+                guard let wanted = packs.newPack.libraryFor else { return }
+                packs.newPack.libraryFor = nil
+                guard wanted == home.open?.uuid else { return }
+                Task {
+                    // The form's sheet is still going.
+                    try? await Task.sleep(for: .milliseconds(700))
+                    frame.library = .lz
+                }
             }
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .mapGlass()
-        .accessibilityLabel("Workspace: Personal")
+            .onChange(of: home.open?.uuid) { _, open in
+                if open == nil, frame.panel == .pack { frame.choose(.lz) }
+                packs.point(nil)
+            }
+            .onChange(of: frame.covered) { _, covered in if covered { packs.point(nil) } }
+            // Every sheet is presented from the phone's own: a hidden frame comes back for it.
+            .onChange(of: asking) { _, asking in if asking { frame.hidden = false } }
+            .onChange(of: services.threats.store.sets.map(\.id)) { packs.workspace.threatsChanged() }
+            // One thing is held at a time: a threat just added puts down what was held of the LZ/PZ.
+            .onChange(of: services.threats.heldEntry?.id) { _, held in if held != nil { services.lz.editor.deselect() } }
     }
+
+    private var asking: Bool {
+        packs.newPack.isOpen || packs.members.isOpen || packs.teams.isOpen || packs.copies.add != nil || packs.copies.update != nil
+            || packs.copies.save != nil || home.question != nil || frame.switcher
+    }
+}
+
+/// The open pack and what is offered of packs, for the panels under it.
+struct PackSight: ViewModifier {
+    @Environment(AppServices.self) private var services
+
+    func body(content: Content) -> some View {
+        content.environment(\.pack, services.packs.workspace.glance).environment(\.packLinks, services.packs.links)
+    }
+}
+
+/// Everyone else's pointers, read where they are drawn: a pack's people change many times a second, and nothing else is drawn again.
+struct PackPointers: View {
+    let map: MapStore
+    @Environment(AppServices.self) private var services
+    var body: some View { PointersOverlay(store: map, pointers: services.packs.pointers) }
 }
 
 /// Import and the Library, each a button on the row (their screens are I6 and I4).

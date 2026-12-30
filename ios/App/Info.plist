@@ -6,11 +6,11 @@
 	<string>$(EZPZ_API_MAJORS)</string>
 	<key>EZPZApiURL</key>
 	<string>$(EZPZ_API_URL)</string>
-	<!-- One planning window (docs/IOS_PLAN.md §7.4): with more, opening a file made a second over the same map and documents. -->
+	<!-- One planning window (docs/IOS_PLAN.md §7.4), which `PlanningWindow` keeps to one; the others are documents being read. -->
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
 		<key>UISceneConfigurations</key>
 		<dict/>
 	</dict>
@@ -98,6 +98,32 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.google.earth.kmz</string>
+			</array>
+		</dict>
+		<!-- Papers of the mission (docs/DOCUMENTS.md): offered in Open in, never a PDF's or a Word file's own app. -->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+				<string>com.microsoft.word.doc</string>
+				<string>com.microsoft.excel.xls</string>
+				<string>com.microsoft.powerpoint.ppt</string>
+				<string>org.openxmlformats.wordprocessingml.document</string>
+				<string>org.openxmlformats.wordprocessingml.document.macroenabled</string>
+				<string>org.openxmlformats.spreadsheetml.sheet</string>
+				<string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
+				<string>org.openxmlformats.presentationml.presentation</string>
+				<string>org.openxmlformats.presentationml.presentation.macroenabled</string>
+				<string>org.oasis-open.opendocument.text</string>
+				<string>org.oasis-open.opendocument.spreadsheet</string>
+				<string>org.oasis-open.opendocument.presentation</string>
+				<string>public.rtf</string>
 			</array>
 		</dict>
 	</array>

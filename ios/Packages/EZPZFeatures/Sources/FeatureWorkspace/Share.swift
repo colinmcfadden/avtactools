@@ -35,6 +35,18 @@ public enum SharedFiles {
         }
     }
 
+    /// A copy of a kept file under a name of its own, for another app.
+    public static func copy(_ file: URL, _ name: String) -> URL? {
+        guard let url = place(name) else { return nil }
+        do {
+            try? FileManager.default.removeItem(at: url)
+            try FileManager.default.copyItem(at: file, to: url)
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.complete, .modificationDate: Date()], ofItemAtPath: url.path)
+            return url
+        } catch { return nil }
+    }
+
     /// Everything in the folder: at sign-out, so one crew's files do not stay for the next.
     public static func clearAll() {
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appending(path: "exports"))

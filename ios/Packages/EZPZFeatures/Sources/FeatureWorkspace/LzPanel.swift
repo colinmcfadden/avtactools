@@ -19,6 +19,8 @@ public struct LzPanel: View {
     let planElsewhere: Bool
     @State private var confirmDelete: OpenLz?
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
+    @Environment(\.packLinks) private var links
 
     public init(
         workspace: LzWorkspace, planElsewhere: Bool = false, crosshair: @escaping () -> LatLon?, makeCard: (() -> Void)? = nil,
@@ -43,12 +45,18 @@ public struct LzPanel: View {
                 if !planElsewhere { LzPlan(workspace: workspace, crosshair: crosshair) }
             }
             let others = workspace.openList.filter { $0.id != workspace.session.activeId }
-            if !others.isEmpty {
+            let library = pack != nil ? [] : workspace.library.filter { s in !workspace.open.ids.contains(s.uuid) }
+            if pack != nil {
+                PackListHead(count: workspace.openList.count)
+                ForEach(others) { lz in row(lz, open: true) }
+                PackNote(empty: workspace.openList.isEmpty ? "No LZ/PZs in this pack yet. One made here goes into it." : nil)
+            } else if !others.isEmpty {
                 SectionLabel("Also open")
                 ForEach(others) { lz in row(lz, open: true) }
             }
-            let library = workspace.library.filter { s in !workspace.open.ids.contains(s.uuid) }
-            if !library.isEmpty {
+            if pack != nil {
+                // The person's own are set aside while a pack is open.
+            } else if !library.isEmpty {
                 SectionLabel("In the Library")
                 ForEach(library, id: \.uuid) { s in
                     row(
@@ -63,14 +71,17 @@ public struct LzPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .confirmationDialog(
-            confirmDelete.map { "Delete \($0.name)?" } ?? "",
+            confirmDelete.map { pack == nil ? "Delete \($0.name)?" : "Remove \($0.name) from the pack?" } ?? "",
             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
             titleVisibility: .visible, presenting: confirmDelete
         ) { lz in
-            Button("Delete", role: .destructive) { Task { await workspace.delete(lz.id) } }
+            Button(pack == nil ? "Delete" : "Remove from pack", role: .destructive) { Task { await workspace.delete(lz.id) } }
             Button("Keep it", role: .cancel) {}
         } message: { _ in
-            Text("It is deleted from the Library on every device. This cannot be undone.")
+            Text(
+                pack == nil
+                    ? "It is deleted from the Library on every device. This cannot be undone."
+                    : "It goes for everyone in the pack.")
         }
     }
 
@@ -86,7 +97,7 @@ public struct LzPanel: View {
                 Label("New at the crosshair", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
-            .disabled(workspace.busy)
+            .disabled(workspace.busy || pack?.lock != nil || pack?.loaded == false)
         }
     }
 
@@ -109,6 +120,7 @@ public struct LzPanel: View {
                             .joined(separator: " · ")
                     )
                     .font(.caption).foregroundStyle(palette.onSurfaceVariant).lineLimit(2)
+                    PackRowNotes(facts: lz.pack)
                 }
                 Spacer(minLength: 0)
             }
@@ -117,10 +129,16 @@ public struct LzPanel: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if open {
-                Button("Close", systemImage: "xmark") { Task { await workspace.close(lz.id) } }
+            if let item = pack?.item(of: lz.id) {
+                Button("Save a copy to Library…", systemImage: "books.vertical") { links?.saveCopy(item.uuid) }
+                if pack?.lock == nil {
+                    Button("Remove from pack…", systemImage: "trash", role: .destructive) { confirmDelete = lz }
+                }
+            } else {
+                if open { Button("Close", systemImage: "xmark") { Task { await workspace.close(lz.id) } } }
+                AddToPackItems(kind: .lz, record: lz.id, name: lz.name)
+                Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = lz }
             }
-            Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = lz }
         }
         .accessibilityHint(open ? "Opens it on the map. More in its menu." : "Opens it on the map.")
     }

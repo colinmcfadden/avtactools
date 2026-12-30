@@ -37,6 +37,7 @@ public struct SyncRepository: Sendable {
     public func create(
         _ kind: RecordKind, name: String, data: JSONObject, uuid: String? = nil, file: FilePart? = nil
     ) async throws -> LocalRecord {
+        try Self.requireQueued(kind)
         let uuid = uuid ?? ids.newUuid()
         let now = clock()
         return try await store.transaction { tx in
@@ -57,6 +58,7 @@ public struct SyncRepository: Sendable {
     ) async throws
         -> LocalRecord
     {
+        try Self.requireQueued(kind)
         let now = clock()
         return try await store.transaction { tx in
             guard var record = try tx.record(kind, uuid), !record.deleted else { throw StoreError("no such record") }
@@ -78,6 +80,7 @@ public struct SyncRepository: Sendable {
     /// Deletes a record. If the server never saw it, it is simply gone. If it may have (a send was attempted and no answer came), the
     /// deletion is queued behind the create, so a record that did reach the server does not come back.
     public func delete(_ kind: RecordKind, _ uuid: String) async throws {
+        try Self.requireQueued(kind)
         try await store.transaction { tx in
             guard var current = try tx.record(kind, uuid) else { return }
             let create = try tx.entryFor(kind, uuid, .create)
@@ -95,6 +98,46 @@ public struct SyncRepository: Sendable {
             try tx.put(current)
             if try tx.entryFor(kind, uuid, .delete) == nil { try tx.enqueue(OutboxEntry(kind: kind, uuid: uuid, operation: .delete)) }
         }
+    }
+
+    // MARK: A record changed online
+
+    /// Holds what the server answered for a record changed online (a document's upload, rename or new version), as the next pull would
+    /// bring it, with nothing waiting. `data` nil keeps the document held (a rename's answer has none); a record not held yet needs one,
+    /// and without it is left for the pull. An answer older than what is held changes nothing, so a pull that came first is never undone.
+    public func take(
+        _ kind: RecordKind, _ uuid: String, serverId: Int, revision: Int, name: String, data: JSONObject?, updatedAt: String? = nil
+    ) async throws {
+        guard kind.changedOnline else { throw StoreError("only a record changed online is taken from an answer") }
+        let now = clock()
+        try await store.transaction { tx in
+            guard var current = try tx.record(kind, uuid) else {
+                guard let data else { return }
+                try tx.put(
+                    LocalRecord(
+                        kind: kind, uuid: uuid, serverId: serverId, baseRevision: revision, name: name, data: data,
+                        updatedAt: updatedAt ?? now))
+                return
+            }
+            guard (current.baseRevision ?? -1) < revision else { return }
+            current.serverId = serverId
+            current.baseRevision = revision
+            current.name = name
+            current.data = data ?? current.data
+            current.updatedAt = updatedAt ?? now
+            try tx.put(current)
+        }
+    }
+
+    /// Lets go of a record the server has deleted at our asking, as its tombstone will when it comes.
+    public func forget(_ kind: RecordKind, _ uuid: String) async throws {
+        guard kind.changedOnline else { throw StoreError("only a record changed online is let go of without the outbox") }
+        try await store.transaction { try $0.remove(kind, uuid) }
+    }
+
+    /// A document made or changed here would wait in the outbox for good, since no route takes its content.
+    private static func requireQueued(_ kind: RecordKind) throws {
+        if kind.changedOnline { throw StoreError("a document is changed online, never queued") }
     }
 
     /// How many changes are waiting to go.

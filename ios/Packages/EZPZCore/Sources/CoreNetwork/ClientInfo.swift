@@ -48,6 +48,10 @@ public struct ClientInfo: Sendable, Equatable {
 /// ASCII classes spelled out: Swift's and ICU's `\d` take every script's digits (docs/IOS_PLAN.md §6).
 enum Ascii {
     static func isDigit(_ c: Character) -> Bool { c.unicodeScalars.count == 1 && ("0"..."9").contains(c) }
+    static func isAlphanumeric(_ b: UInt8) -> Bool {
+        (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(b) || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(b)
+            || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(b)
+    }
     static func isAlphanumeric(_ c: Character) -> Bool {
         guard c.unicodeScalars.count == 1, let s = c.unicodeScalars.first, s.isASCII else { return false }
         return ("0"..."9").contains(c) || ("a"..."z").contains(c) || ("A"..."Z").contains(c)
