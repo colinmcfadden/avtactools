@@ -98,6 +98,8 @@ final class MapHandler: MapInteraction {
     let threats: ThreatsWorkspace
     let map: MapStore
     private var draggingRoute = false
+    /// Where the finger is while it moves something, for the others in a mission pack; nil as it lifts.
+    var pointing: ((LatLon?) -> Void)?
 
     init(
         lz: LzWorkspace, routes: RouteWorkspace, points: PointsWorkspace, measures: MeasuresWorkspace, threats: ThreatsWorkspace,
@@ -199,6 +201,7 @@ final class MapHandler: MapInteraction {
     }
 
     func mapDragged(_ tap: MapTap) {
+        pointing?(tap.at)
         if measures.dragging {
             measures.dragged(to: tap.at)
             return
@@ -218,6 +221,8 @@ final class MapHandler: MapInteraction {
     }
 
     func mapDragEnded() {
+        // Back to the crosshair, where a phone's pointer rests.
+        pointing?(map.camera?.center)
         if measures.dragging {
             Task { await measures.dragEnded() }
             return

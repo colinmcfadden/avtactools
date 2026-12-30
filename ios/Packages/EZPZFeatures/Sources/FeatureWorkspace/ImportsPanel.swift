@@ -169,6 +169,7 @@ public struct ImportsPanel: View {
                     if let file = points.gpx(set.id), let url = SharedFiles.write(file) { sharing = SharedURL(url: url) }
                 }
                 Divider()
+                if !set.session { AddToPackItems(kind: .pointSet, record: set.id, name: set.set.name) }
                 if set.session {
                     Button("Save to Library", systemImage: "books.vertical") { Task { await points.saveToLibrary(set.id) } }
                     Button("Remove from this session", systemImage: "xmark", role: .destructive) { points.removeFromSession(set.id) }

@@ -14,6 +14,8 @@ public protocol Env: Sendable {
 /// Testing against the fake and the real server here, and against the GRDB store in `EZPZData`.
 public struct ScenarioFailure: Error, CustomStringConvertible {
     public let description: String
+
+    public init(description: String) { self.description = description }
 }
 
 public func expect(_ condition: Bool, _ what: @autoclosure () -> String, line: Int = #line) throws {

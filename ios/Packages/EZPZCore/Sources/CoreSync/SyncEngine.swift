@@ -20,6 +20,12 @@ public struct Conflict: Sendable, Equatable {
     public var kind: RecordKind
     public var original: String
     public var copy: String
+
+    public init(kind: RecordKind, original: String, copy: String) {
+        self.kind = kind
+        self.original = original
+        self.copy = copy
+    }
 }
 
 /// What a sync did.

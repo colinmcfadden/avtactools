@@ -1,4 +1,5 @@
 import CoreJS
+import CoreMissionPacks
 import CoreModel
 import CoreSync
 import Foundation
@@ -135,11 +136,12 @@ public typealias DiagramSession = DocumentSession<Diagram>
 
 extension DocumentSession where D == Diagram {
     public static func diagrams(
-        _ repository: DiagramRepository,
+        _ repository: DiagramRepository, packs: PackItemStore<LzPackKind>? = nil,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) -> DiagramSession {
-        DiagramSession(
-            store: DocumentStore(open: { try await repository.open($0) }, save: { try await repository.save($0) }),
+        let library = DocumentStore(open: { try await repository.open($0) }, save: { try await repository.save($0) })
+        return DiagramSession(
+            store: packs.map { library.routed(packs: $0) } ?? library,
             idOf: { $0.id },
             tidy: { Doghouses.settle($0, $1) },
             reidentify: { d, saved in

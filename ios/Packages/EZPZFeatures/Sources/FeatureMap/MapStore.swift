@@ -3,6 +3,7 @@ import CoreGeo
 import CoreMap
 import CoreModel
 import CorePlanning
+import DesignSystem
 import Foundation
 import MapLibre
 import Observation
@@ -68,8 +69,15 @@ public final class MapStore {
     @ObservationIgnored public weak var interaction: (any MapInteraction)?
     /// A grid to share: the sheet with its QR code, for the frame to present.
     public var sharingGrid: SharedGrid?
+    /// What is waiting to be said, one after another, the first of them showing.
+    public private(set) var toasts: [Toast] = []
     /// Said once and then let go of: copied, a search refused.
-    public var toast: String?
+    public var toast: String? {
+        get { toasts.first?.text }
+        set { if let newValue { say(Toast(newValue)) } }
+    }
+    /// Said the moment the person moves the map by hand, with where its middle is (their pointer in a mission pack).
+    @ObservationIgnored public var movedByHand: ((LatLon) -> Void)?
 
     /// The base maps that can be drawn now (without a token, only the FAA chart).
     public var styles: [MapBaseStyle] { MapStyles.available(mapboxToken, charts: charts) }
@@ -215,7 +223,17 @@ public final class MapStore {
         }
         camera = next
         readout = Readout.of(next.center)
+        if byHand { movedByHand?(next.center) }
     }
+
+    /// The same words are said once, and a long queue keeps its newest: nobody reads a minute of toasts.
+    public func say(_ toast: Toast) {
+        if toasts.last?.text == toast.text, toast.action == nil { return }
+        toasts.append(toast)
+        if toasts.count > 4 { toasts.remove(at: 1) }
+    }
+
+    public func done(_ toast: Toast) { toasts.removeAll { $0 == toast } }
 
     func trackingStopped() {
         if locating { locating = false }

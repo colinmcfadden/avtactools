@@ -21,6 +21,9 @@ struct LzCard: View {
     @FocusState private var nameFocused: Bool
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
+    @Environment(\.pack) private var pack
+
+    private var locked: Bool { pack?.locks(diagram.id) != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -42,10 +45,23 @@ struct LzCard: View {
                     }
                 }
                 Spacer()
-                saveButton
+                if pack?.item(of: diagram.id) == nil { saveButton }
+                Menu {
+                    if !locked { Button("Rename…", systemImage: "pencil") { startNaming() } }
+                    if pack?.item(of: diagram.id) != nil {
+                        PackItemItems(id: diagram.id) { Task { await workspace.close(diagram.id) } }
+                    } else {
+                        if diagram.status != .draft { AddToPackItems(kind: .lz, record: diagram.id, name: diagram.name) }
+                        Button("Close", systemImage: "xmark") { Task { await workspace.close(diagram.id) } }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("More for \(diagram.name)")
             }
+            PackSavedLine(id: diagram.id)
             if naming { nameField }
-            analysisRow
+            analysisRow.disabled(locked)
             if let tiles = workspace.summary { SummaryTiles(tiles: tiles) }
             if diagram.status == .analyzed { viewControls }
             if diagram.status == .analyzed { WeatherTiles(workspace: workspace, diagram: diagram) }

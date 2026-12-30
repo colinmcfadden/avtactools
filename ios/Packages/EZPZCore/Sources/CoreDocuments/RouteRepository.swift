@@ -1,5 +1,6 @@
 import CoreFormats
 import CoreJS
+import CoreMissionPacks
 import CoreModel
 import CorePlanning
 import CoreSync
@@ -220,11 +221,12 @@ public typealias RouteSession = DocumentSession<RouteSet>
 
 extension DocumentSession where D == RouteSet {
     public static func routes(
-        _ repository: RouteRepository,
+        _ repository: RouteRepository, packs: PackItemStore<RoutePackKind>? = nil,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) -> RouteSession {
-        RouteSession(
-            store: DocumentStore(open: { try await repository.open($0) }, save: { try await repository.save($0) }),
+        let library = DocumentStore(open: { try await repository.open($0) }, save: { try await repository.save($0) })
+        return RouteSession(
+            store: packs.map { library.routed(packs: $0) } ?? library,
             idOf: { $0.id },
             reidentify: { set, saved in
                 var set = set

@@ -14,6 +14,7 @@ public struct MeasuresSection: View {
     @State private var typed = ""
     @State private var confirmDelete: MeasuresSet?
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     public init(workspace: MeasuresWorkspace) { self.workspace = workspace }
 
@@ -29,13 +30,13 @@ public struct MeasuresSection: View {
                     Label("Draw", systemImage: "plus")
                 }
                 .buttonStyle(.bordered)
-                .disabled(workspace.draft != nil)
+                .disabled(workspace.draft != nil || pack?.lock != nil || pack?.loaded == false)
             }
             if let words = workspace.error {
                 Banner(words, tone: .error) { workspace.error = nil }
             }
             ForEach(workspace.sets) { set in card(set) }
-            let saved = workspace.library.filter { s in !workspace.sets.contains { $0.id == s.uuid } }
+            let saved = pack != nil ? [] : workspace.library.filter { s in !workspace.sets.contains { $0.id == s.uuid } }
             ForEach(saved) { s in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -69,14 +70,17 @@ public struct MeasuresSection: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            confirmDelete.map { "Delete \($0.name)?" } ?? "",
+            confirmDelete.map { pack == nil ? "Delete \($0.name)?" : "Remove \($0.name) from the pack?" } ?? "",
             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible,
             presenting: confirmDelete
         ) { set in
-            Button("Delete", role: .destructive) { Task { await workspace.delete(set.id) } }
+            Button(pack == nil ? "Delete" : "Remove from pack", role: .destructive) { Task { await workspace.delete(set.id) } }
             Button("Keep them", role: .cancel) {}
         } message: { _ in
-            Text("Every FLOT and phase line in it is deleted from the Library on every device. This cannot be undone.")
+            Text(
+                pack == nil
+                    ? "Every FLOT and phase line in it is deleted from the Library on every device. This cannot be undone."
+                    : "Every FLOT and phase line in it goes for everyone in the pack.")
         }
     }
 
@@ -92,12 +96,20 @@ public struct MeasuresSection: View {
                 Text(set.name).font(.headline).lineLimit(2)
                 Spacer()
                 Menu {
-                    Button("Rename…", systemImage: "pencil") {
-                        typed = set.name
-                        renamingSet = set
+                    if pack?.item(of: set.id) != nil {
+                        PackItemItems(id: set.id) { workspace.close(set.id) }
+                        if pack?.lock == nil {
+                            Button("Remove from pack…", systemImage: "trash", role: .destructive) { confirmDelete = set }
+                        }
+                    } else {
+                        Button("Rename…", systemImage: "pencil") {
+                            typed = set.name
+                            renamingSet = set
+                        }
+                        AddToPackItems(kind: .route, record: set.id, name: set.name)
+                        Button("Close", systemImage: "xmark") { workspace.close(set.id) }
+                        Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = set }
                     }
-                    Button("Close", systemImage: "xmark") { workspace.close(set.id) }
-                    Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = set }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
                 }
@@ -125,7 +137,9 @@ public struct MeasuresSection: View {
                     .font(.caption).foregroundStyle(palette.onSurfaceVariant)
             }
             Spacer(minLength: 4)
-            if line.kind == .flot {
+            if pack?.locks(line.setId) != nil {
+                EmptyView()
+            } else if line.kind == .flot {
                 Button("Flip", systemImage: "arrow.left.arrow.right") { Task { await workspace.flip(held(line)) } }
                     .buttonStyle(.bordered).accessibilityLabel("Flip the scallops of this FLOT to the other side")
             } else {
@@ -137,12 +151,14 @@ public struct MeasuresSection: View {
                 }
                 .buttonStyle(.bordered).accessibilityLabel("Rename \(line.label)")
             }
-            Button(role: .destructive) {
-                Task { await workspace.deleteLine(held(line)) }
-            } label: {
-                Image(systemName: "trash").frame(width: 28, height: 28)
+            if pack?.locks(line.setId) == nil {
+                Button(role: .destructive) {
+                    Task { await workspace.deleteLine(held(line)) }
+                } label: {
+                    Image(systemName: "trash").frame(width: 28, height: 28)
+                }
+                .buttonStyle(.bordered).accessibilityLabel("Remove \(line.label)")
             }
-            .buttonStyle(.bordered).accessibilityLabel("Remove \(line.label)")
         }
         .contentShape(Rectangle())
         .onTapGesture { workspace.held = isHeld ? nil : held(line) }
@@ -171,6 +187,7 @@ public struct MeasureMapBar: View {
     @State private var typed = ""
     @State private var refusal: String?
     @Environment(\.palette) private var palette
+    @Environment(\.pack) private var pack
 
     public init(workspace: MeasuresWorkspace, crosshair: @escaping () -> LatLon?) {
         self.workspace = workspace
@@ -232,12 +249,14 @@ public struct MeasureMapBar: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(line.label).font(.callout.weight(.semibold))
                 Text(
-                    "\(line.kind == .flot ? "FLOT" : "Phase line") · \(RouteWords.oneDecimal(line.lengthKm)) km · press and drag a point to move it"
+                    "\(line.kind == .flot ? "FLOT" : "Phase line") · \(RouteWords.oneDecimal(line.lengthKm)) km · \(pack?.locks(line.setId) == nil ? "press and drag a point to move it" : pack?.lock?.short ?? "")"
                 )
                 .font(.caption).foregroundStyle(palette.onSurfaceVariant).lineLimit(2)
             }
             BarRow {
-                if line.kind == .flot {
+                if pack?.locks(line.setId) != nil {
+                    EmptyView()
+                } else if line.kind == .flot {
                     BarButton(title: "Flip", symbol: "arrow.left.arrow.right", prominent: false, role: nil) {
                         Task { await workspace.flip(held) }
                     }
@@ -247,8 +266,10 @@ public struct MeasureMapBar: View {
                         renaming = true
                     }
                 }
-                BarButton(title: "Delete", symbol: "trash", prominent: false, role: .destructive) {
-                    Task { await workspace.deleteLine(held) }
+                if pack?.locks(line.setId) == nil {
+                    BarButton(title: "Delete", symbol: "trash", prominent: false, role: .destructive) {
+                        Task { await workspace.deleteLine(held) }
+                    }
                 }
                 BarButton(title: "Done", symbol: "checkmark", prominent: true, role: nil) { workspace.held = nil }
             }

@@ -1,5 +1,6 @@
 import DesignSystem
 import FeatureMap
+import FeaturePacks
 import FeatureWorkspace
 import SwiftUI
 
@@ -13,7 +14,6 @@ struct PadFrame: View {
     @Bindable var frame: FrameState
     let window: CGSize
     let safe: EdgeInsets
-    @State private var toast: Toast?
     @Environment(\.palette) private var palette
     @Environment(AppServices.self) private var services
 
@@ -80,13 +80,12 @@ struct PadFrame: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             if let press = map.pressed { MapMenu(store: map, press: press, extra: lzMenuItems(services, map, press)) }
-            if let toast {
-                ToastView(toast)
+            if frame.library == nil {
+                ToastHost(map)
                     .frame(maxWidth: .infinity)
                     .padding(.top, toolbarBottom + gap)
                     .padding(.leading, leading)
                     .padding(.trailing, trailing)
-                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .frame(width: window.width, height: window.height)
@@ -99,7 +98,6 @@ struct PadFrame: View {
         .onDisappear { for key in ["pad.status", "pad.row", "pad.sidebar", "pad.inspector"] { map.setAvoid(key, nil) } }
         .onChange(of: trailing) { setPadding() }
         .onChange(of: window) { setPadding() }
-        .onChange(of: map.toast) { _, words in show(words) }
         // Opening an LZ/PZ puts its plan beside the map.
         .onChange(of: services.lz.session.activeId) { _, id in if id != nil { frame.inspector = true } }
     }
@@ -141,7 +139,16 @@ struct PadFrame: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            WorkspaceCapsule()
+            if services.packs.home.available {
+                WorkspaceCapsule(pack: services.packs.home.open, faces: true) { frame.switcher = true }
+                    .popover(isPresented: $frame.switcher) {
+                        SwitcherHost(frame: frame).environment(\.palette, palette).frame(width: 380, height: 560)
+                            // Words over the sidebar's own words: nothing shows through.
+                            .presentationBackground(palette.surface)
+                    }
+                // The Pack panel says it itself.
+                if frame.panel != .pack, let pack = services.packs.home.open { PackStatusLine(pack: pack).padding(.horizontal, 4) }
+            }
             Picker("Panel", selection: $frame.panel) {
                 ForEach(Panel.offered(services)) { panel in Text(panel.title).tag(panel) }
             }
@@ -151,7 +158,7 @@ struct PadFrame: View {
                     panel: frame.panel, map: map, planElsewhere: true, pick: { frame.picking = true },
                     openRoutes: { frame.choose(.routes) },
                     browse: { frame.library = frame.libraryTab },
-                    makeCard: { frame.card = LzCardSheet.Subject(services.lz) }
+                    makeCard: { frame.card = LzCardSheet.Subject(services.lz) }, looking: !frame.covered, opened: { frame.choose($0) }
                 ).padding(-8)
             }
         }
@@ -190,16 +197,5 @@ struct PadFrame: View {
         map.setAvoid("pad.sidebar", frame.sidebar ? CGRect(x: 0, y: 0, width: leading, height: window.height) : nil)
         map.setAvoid(
             "pad.inspector", frame.inspector ? CGRect(x: window.width - trailing, y: 0, width: trailing, height: window.height) : nil)
-    }
-
-    private func show(_ words: String?) {
-        guard let words else { return }
-        map.toast = nil
-        let next = Toast(words)
-        withAnimation { toast = next }
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            if toast == next { withAnimation { toast = nil } }
-        }
     }
 }
