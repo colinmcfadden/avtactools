@@ -9,7 +9,8 @@ import Observation
 /// documents as the person sees them (unsaved edits included), as the web's `ForeFlightPackDialog` builds it. The threats go to the
 /// server only when they are ticked, to have their masks traced into KML; nothing else leaves the device but what the person shares.
 ///
-/// The mission is this session's: the LZ/PZs open, the route sets open, the control measures open and the local points shown. The
+/// The mission is this session's: the LZ/PZs open, the route sets open, the control measures open and the local points shown. While a
+/// mission pack is open it is the pack's: every LZ/PZ, route set and set of points in it, never the person's own, which are set aside. The
 /// choices and each pack's version are kept on this device.
 @MainActor
 @Observable
@@ -61,6 +62,28 @@ public final class ForeFlightWorkspace {
     public var documentsOn: String?
     /// The LZ/PZs open that have a waypoint to hang a document on, in order.
     public private(set) var places: [(id: String, name: String)] = []
+    /// The open mission pack, its items as the person sees them; nil outside one.
+    public struct OpenMission {
+        public struct Item {
+            let id: String
+            let kind: String
+            let name: String
+            let data: JSONTree
+
+            public init(id: String, kind: String, name: String, data: JSONTree) {
+                (self.id, self.kind, self.name, self.data) = (id, kind, name, data)
+            }
+        }
+        let name: String
+        let items: [Item]
+
+        public init(name: String, items: [Item]) { (self.name, self.items) = (name, items) }
+
+        func data(_ kind: String) -> [JSONTree] {
+            items.filter { $0.kind == kind }.compactMap { $0.data.objectValue?.setting("name", .string($0.name)) }.map(JSONTree.object)
+        }
+    }
+    @ObservationIgnored public var openPack: () -> OpenMission? = { nil }
     /// What is being done, while a pack is built.
     public private(set) var doing: String?
     /// Draws an LZ/PZ's card as a PDF (the app's, since it draws the map); without one no card is offered.
@@ -100,8 +123,9 @@ public final class ForeFlightWorkspace {
     /// How many threats are open, for the sheet; none for an account without threats.
     public var threatCount: Int { threats.map { $0.offered ? ThreatSend.count($0.groups()) : 0 } ?? 0 }
 
-    /// The name the pack is offered: the open LZ/PZ's, else the open set of routes', else MISSION.
+    /// The name the pack is offered: the open mission pack's, else the open LZ/PZ's, else the open set of routes', else MISSION.
     public var defaultName: String {
+        if let pack = openPack() { return pack.name }
         let lzName = Js.trim(lz.session.active?.name ?? "")
         if !lzName.isEmpty && !LzNames.isMadeUp(lzName) { return lzName }
         let setName = Js.trim(routes.session.active?.name ?? "")
@@ -113,6 +137,11 @@ public final class ForeFlightWorkspace {
 
     /// The LZ/PZs open, in their order: a document's place here is the `lz` of its attachment.
     private func diagrams() async -> [Diagram] {
+        if let pack = openPack() {
+            return pack.items.filter { $0.kind == "lz" }.map {
+                DiagramNormalizer.normalize($0.data, options: .init(id: $0.id, name: $0.name, dirty: false))
+            }
+        }
         var out: [Diagram] = []
         for id in lz.open.ids {
             if let d = lz.session.active?.id == id ? lz.session.active : try? await lz.repository.open(id) { out.append(d) }
@@ -173,17 +202,20 @@ public final class ForeFlightWorkspace {
     /// The mission in the web's shape (`contentPack.js`), from what is open now.
     public func mission(name: String) async -> JSONTree {
         let lzs = await diagrams().map { JSONTree.object(DiagramJson.encode(DiagramNormalizer.serialize($0))) }
-        var sets: [JSONTree] = []
-        for id in routes.open.ids {
+        let pack = openPack()
+        var sets: [JSONTree] = pack?.data("route") ?? []
+        for id in pack == nil ? routes.open.ids : [] {
             let set = routes.session.active?.id == id ? routes.session.active : try? await routes.repository.read(id)
             if let set { sets.append(.object(RouteSets.serialize(set).setting("name", .string(set.name)))) }
         }
-        for open in measures.sets where !sets.contains(where: { $0["id"]?.stringValue == open.id }) {
+        for open in pack == nil ? measures.sets : [] where !sets.contains(where: { $0["id"]?.stringValue == open.id }) {
             sets.append(.object(RouteSets.serialize(open.set).setting("name", .string(open.name))))
         }
-        let pointSets: [JSONTree] = points.sets.filter(\.shown).map {
-            .object(JSONObject([("name", .string($0.set.name)), ("points", PointSets.serialize($0.set)["points"] ?? .array([]))]))
-        }
+        let pointSets: [JSONTree] =
+            pack?.data("pointset")
+            ?? points.sets.filter(\.shown).map {
+                .object(JSONObject([("name", .string($0.set.name)), ("points", PointSets.serialize($0.set)["points"] ?? .array([]))]))
+            }
         let rotors = JSONObject(lz.aircraft.profiles.map { ($0.slug, JSONTree.number($0.rotorDiameterM)) })
         return .object(
             JSONObject([

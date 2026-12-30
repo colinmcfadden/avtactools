@@ -278,7 +278,7 @@ public struct LibraryPage: View {
     private func row(_ item: Item) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.name).font(.body.weight(.medium)).lineLimit(2)
+                Text(item.name).foregroundStyle(palette.onSurface).font(.body.weight(.medium)).lineLimit(2)
                 Text([item.detail, item.grid].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
                     .foregroundStyle(palette.onSurfaceVariant)
                 HStack(spacing: 6) {

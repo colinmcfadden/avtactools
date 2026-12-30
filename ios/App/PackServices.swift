@@ -235,7 +235,8 @@ struct PackPresenters: ViewModifier {
 
     private func shown(_ up: @escaping @MainActor @Sendable () -> Bool, _ close: @escaping @MainActor @Sendable () -> Void) -> Binding<Bool>
     {
-        Binding(get: up, set: { if !$0 { close() } })
+        // In a closure, not handed over as it is: Swift 6.3 (the CI's) crashes on turning a main actor's function into `isolated(any)`.
+        Binding(get: { up() }, set: { if !$0 { close() } })
     }
 
     private func dressed<V: View>(_ page: V) -> some View {

@@ -119,7 +119,8 @@ public struct PackPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(pack.name).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text(pack.name).font(.title3.weight(.semibold)).foregroundStyle(palette.onSurface).fixedSize(
+                        horizontal: false, vertical: true)
                     Text(PackPanelWords.subtitle(pack.role)).font(.caption).foregroundStyle(palette.onSurfaceVariant)
                 }
                 Spacer(minLength: 8)
@@ -208,7 +209,8 @@ public struct PackPanel: View {
                 HStack(spacing: 10) {
                     Faces(people: pack.members)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(PackPanelWords.count(pack.audience, "member")).font(.callout.weight(.medium))
+                        Text(PackPanelWords.count(pack.audience, "member")).font(.callout.weight(.medium)).foregroundStyle(
+                            palette.onSurface)
                         if !pack.others.isEmpty {
                             Text("\(pack.others.count) here now").font(.caption).foregroundStyle(palette.success)
                         }
@@ -272,7 +274,7 @@ public struct PackPanel: View {
                         .frame(width: 24).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(item.name).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                            Text(item.name).font(.body.weight(.medium)).foregroundStyle(palette.onSurface).multilineTextAlignment(.leading)
                             if item.isNew {
                                 Circle().fill(palette.accent).frame(width: 8, height: 8).accessibilityLabel("New since you looked")
                             }
@@ -371,8 +373,10 @@ public struct PackPanel: View {
                     HStack(alignment: .top, spacing: 10) {
                         if let who = line.who { Face(person: who) } else { Image(systemName: "gearshape").frame(width: 28, height: 28) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(Text(line.lead).bold())\(line.rest)").font(.callout).fixedSize(horizontal: false, vertical: true)
-                                .foregroundStyle(line.skipped ? palette.onSurfaceVariant : palette.onSurface)
+                            Text("\(Text(line.lead).bold())\(line.rest)").font(.callout).foregroundStyle(palette.onSurface).fixedSize(
+                                horizontal: false, vertical: true
+                            )
+                            .foregroundStyle(line.skipped ? palette.onSurfaceVariant : palette.onSurface)
                             Text(line.meta).font(.caption).foregroundStyle(palette.onSurfaceVariant)
                         }
                     }

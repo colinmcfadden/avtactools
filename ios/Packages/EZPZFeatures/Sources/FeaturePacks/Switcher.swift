@@ -23,12 +23,13 @@ public struct WorkspaceCapsule: View {
                 if let pack {
                     let standing = PackStanding.of(pack)
                     Image(systemName: standing.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(standing.color(palette))
-                    Text(pack.name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                    Text(pack.name).font(.subheadline.weight(.semibold)).foregroundStyle(palette.onSurface).lineLimit(1).truncationMode(
+                        .tail)
                     if pack.finished { Image(systemName: "lock.fill").font(.system(size: 11, weight: .bold)) }
                     if faces, !pack.others.isEmpty { Faces(people: pack.others, most: 3, size: 24) }
                 } else {
                     Image(systemName: "person.fill").font(.system(size: 13, weight: .semibold))
-                    Text("Personal").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text("Personal").font(.subheadline.weight(.semibold)).foregroundStyle(palette.onSurface).lineLimit(1)
                 }
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
             }
@@ -124,7 +125,7 @@ public struct SwitcherView: View {
                     } content: {
                         Image(systemName: "books.vertical").foregroundStyle(palette.accent).frame(width: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Library").font(.body.weight(.medium))
+                            Text("Library").font(.body.weight(.medium)).foregroundStyle(palette.onSurface)
                             Text(library).font(.caption).foregroundStyle(palette.onSurfaceVariant)
                         }
                     }
@@ -185,7 +186,7 @@ public struct SwitcherView: View {
         } content: {
             tile(finished: open.finished)
             VStack(alignment: .leading, spacing: 2) {
-                Text(open.name).font(.body.weight(.medium))
+                Text(open.name).font(.body.weight(.medium)).foregroundStyle(palette.onSurface)
                 PackStatusLine(pack: open)
             }
         }

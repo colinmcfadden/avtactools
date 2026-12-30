@@ -84,8 +84,7 @@ private struct AppTheme: ViewModifier {
     func body(content: Content) -> some View {
         // Night alone is forced on the window; otherwise nothing is, so the scheme read here is the system's.
         let palette = Palette(night ? .night : scheme == .light ? .light : .dark)
-        // Words with no colour of their own are the palette's: left to the system they are plain white at night.
-        content.environment(\.palette, palette).tint(palette.accent).foregroundStyle(palette.onSurface)
+        content.environment(\.palette, palette).tint(palette.accent)
             .preferredColorScheme(night ? .dark : nil)
     }
 }

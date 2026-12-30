@@ -1,4 +1,5 @@
 import CoreDocuments
+import CoreMissionPacks
 import CoreModel
 import CoreNetwork
 import DesignSystem
@@ -39,6 +40,17 @@ extension AppServices {
             guard destination == .pack else { return await documents.upload(file, name: name, uuid: identity).refusal }
             guard let pack = packs.workspace.glance?.uuid else { return "The pack is no longer open." }
             return await documents.upload(file, name: name, to: pack, item: "doc-\(identity)").refusal
+        }
+        foreFlight.openPack = {
+            packs.workspace.glance.map { glance in
+                .init(
+                    name: glance.name,
+                    items: glance.items.compactMap { item in
+                        packs.workspace.seenData(item.uuid).map {
+                            .init(id: PackRef.localId(glance.uuid, item.uuid), kind: item.kind, name: item.name, data: $0)
+                        }
+                    })
+            }
         }
         foreFlight.documents = {
             guard documents.offered || packs.workspace.glance != nil else { return [] }
