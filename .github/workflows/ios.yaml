@@ -41,11 +41,23 @@ jobs:
 
       # swift-format ships with the toolchain, so nothing is installed for it (docs/IOS_PLAN.md §4). Its settings: ios/.swift-format.
       - name: Format
-        run: swift format lint --strict --recursive App Packages/EZPZCore/Sources Packages/EZPZCore/Tests Packages/EZPZCore/Package.swift
+        run: >-
+          swift format lint --strict --recursive App Packages/EZPZCore/Sources Packages/EZPZCore/Tests Packages/EZPZCore/Package.swift
+          Packages/EZPZData/Sources Packages/EZPZData/Tests Packages/EZPZData/Package.swift
+          Packages/EZPZFeatures/Sources Packages/EZPZFeatures/Package.swift
+
+      # Tokens.swift is generated from contracts/tokens/tokens.json, as Android's Tokens.kt is; a hand edit fails here. Standard
+      # library only, so the runner's own Python does.
+      - name: Design tokens are generated, not edited
+        run: python3 ../contracts/scripts/tokens.py check
 
       # The pure modules, held to contracts/fixtures, on the Mac: no simulator needed.
       - name: The pure modules' tests
         run: swift test --package-path Packages/EZPZCore
+
+      # The GRDB store held to Room's schema and the sync scenarios, and the symbols: milsymbol in JavaScriptCore held to the web's answers.
+      - name: The data package's tests
+        run: swift test --package-path Packages/EZPZData
 
       - name: The app builds for the simulator
         run: |

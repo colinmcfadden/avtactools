@@ -817,7 +817,8 @@ class ProcessTests(ChartCase):
         old_token = self.started(job_id)
         old = chart_job._start(job_id, old_token, 0)       # the build process of a container about to go
         self.addCleanup(lambda: old.poll() is None and os.killpg(old.pid, signal.SIGKILL))
-        until(lambda: locks.held(lock) and self.row(job_id).stage == "unzip", what="the old build process")
+        # Its stage was there before it: its first counts are what say it has written, and it writes nothing more while it waits.
+        until(lambda: locks.held(lock) and self.row(job_id).work_done is not None, what="the old build process")
         before = self.snapshot(job_id)
 
         # The new container looks: the lock is held, so it writes nothing and starts nothing ...

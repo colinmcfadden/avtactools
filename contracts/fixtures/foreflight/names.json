@@ -1,0 +1,35 @@
+{
+  "description": "Waypoint names (contentPack.js's waypointNames): the prefix and the name in capitals and digits, cut to ten, `<prefix>WP<n>` (n from 1, its place in the list) for a name with too little left, numbered from 2 on a clash inside the ten. Colours are KML's aabbggrr (kmlColor: alpha cut, not rounded; red for what cannot be read); escapes as the server's _xml_escape; file names as safeFileName.",
+  "generatedBy": "frontend/src/contracts/foreflightFixtures.test.js (UPDATE_CONTRACTS=1)",
+  "names": [
+    {"name":"plain","names":["LZ HAWK",".SP",".CP1",".CP1","","objective &<>"],"prefix":"EZ","expected":["EZLZHAWK","EZSP","EZCP1","EZCP12","EZWP5","EZOBJECTIV"]},
+    {"name":"long and clashing","names":["ABCDEFGHIJKL","ABCDEFGHIJKM","ABCDEFGHIJKN","ABCDEFGH","ABCDEFGH"],"prefix":"EZ","expected":["EZABCDEFGH","EZABCDEFG2","EZABCDEFG3","EZABCDEFG4","EZABCDEFG5"]},
+    {"name":"nothing left of a name","names":["...","😀","straße","123"],"prefix":"EZ","expected":["EZWP1","EZWP2","EZSTRASSE","EZ123"]},
+    {"name":"another prefix","names":["hawk","hawk"],"prefix":"OPDK","expected":["OPDKHAWK","OPDKHAWK2"]}
+  ],
+  "colors": [
+    {"hex":"#0A84FF","alpha":1,"expected":"ffff840a"},
+    {"hex":"#ef4444","alpha":0.25,"expected":"3f4444ef"},
+    {"hex":"#ffffff","alpha":0.2,"expected":"33ffffff"},
+    {"hex":"#000000","alpha":0.5,"expected":"7f000000"},
+    {"hex":"#00ff00","alpha":1.5,"expected":"ff00ff00"},
+    {"hex":"#00ff00","alpha":-1,"expected":"0000ff00"},
+    {"hex":"red","alpha":1,"expected":"ff0000ff"},
+    {"hex":null,"alpha":1,"expected":"ff0000ff"},
+    {"hex":"#12345","alpha":1,"expected":"ff0000ff"}
+  ],
+  "escapes": [
+    {"text":"plain","expected":"plain"},
+    {"text":"a & b < c > d \"e\" 'f'","expected":"a &amp; b &lt; c &gt; d &quot;e&quot; 'f'"},
+    {"text":"","expected":""},
+    {"text":"SÜD 😀","expected":"SÜD 😀"}
+  ],
+  "fileNames": [
+    {"name":"OP DK/2","expected":"OP DK_2"},
+    {"name":"  ","expected":"EZPZ"},
+    {"name":"a\\b:c*d?e\"f<g>h|i","expected":"a_b_c_d_e_f_g_h_i"},
+    {"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","expected":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+    {"name":"tab\there","expected":"tab_here"},
+    {"name":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀","expected":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"}
+  ]
+}

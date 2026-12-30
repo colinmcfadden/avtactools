@@ -36,16 +36,17 @@ class ChartWordsLineTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val expires = "2026-12-24T09:01Z"
+    // Far ahead: the map screen reads the real clock, and a chart that runs out in it changes its words.
+    private val expires = "2099-12-24T09:01Z"
     private val expiresAt = requireNotNull(chartInstant(expires))
-    private val edition = ChartEdition("2026-10-29", "2026-12-23", expires, expiresAt)
+    private val edition = ChartEdition("2099-10-29", "2099-12-23", expires, expiresAt)
     private val atlanta = CoverageChart(
         "Atlanta Sectional", "sectional", 500_000.0, edition, shownFrom = 5, nativeLevel = 10.58,
         ring = listOf(ChartPoint(-90.0, 30.0), ChartPoint(-80.0, 30.0), ChartPoint(-80.0, 38.0), ChartPoint(-90.0, 38.0)),
     )
     private val live = VfrLive(
         build = "b", tiles = "https://api.test/charts/vfr/b/{z}/{x}/{y}.webp", coverage = "/charts/vfr/b/coverage.json", tileSize = 512, minZoom = 5, maxZoom = 14,
-        effective = "2026-10-29T09:01Z", expires = expires, bounds = ChartBox(-125.0, 24.0, -66.0, 50.0), fallback = emptyList(),
+        effective = "2099-10-29T09:01Z", expires = expires, bounds = ChartBox(-125.0, 24.0, -66.0, 50.0), fallback = emptyList(),
     )
     private val charts = VfrCharts(live, ChartCoverage("b", 5, listOf(atlanta)))
     private val camera = CameraState(LatLon(34.78, -84.08), 13.0)
@@ -60,10 +61,10 @@ class ChartWordsLineTest {
             }
         }
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2026").assertIsDisplayed()
+        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2099").assertIsDisplayed()
         now = expiresAt
         compose.mainClock.advanceTimeBy(1100)
-        compose.onNodeWithText("FAA Atlanta Sectional · Expired 23 Dec 2026 — not current").assertIsDisplayed()
+        compose.onNodeWithText("FAA Atlanta Sectional · Expired 23 Dec 2099 — not current").assertIsDisplayed()
     }
 
     @Test
@@ -81,8 +82,8 @@ class ChartWordsLineTest {
         }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2026").assertIsDisplayed()
-        compose.onNodeWithText("FAA Atlanta TAC, 29 Oct – 23 Dec 2026").assertIsDisplayed()
+        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2099").assertIsDisplayed()
+        compose.onNodeWithText("FAA Atlanta TAC, 29 Oct – 23 Dec 2099").assertIsDisplayed()
     }
 
     private fun screen(styleId: String, built: VfrCharts = charts, mode: ThemeMode = ThemeMode.Dark, name: String? = null, at: CameraState = camera) {
@@ -105,7 +106,7 @@ class ChartWordsLineTest {
     @Test
     fun `the VFR map names its charts`() {
         screen(MapStyles.VFR_ID)
-        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2026", substring = false).assertIsDisplayed()
+        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2099", substring = false).assertIsDisplayed()
     }
 
     @Test
@@ -142,7 +143,7 @@ class ChartWordsLineTest {
         }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2026").performClick()
+        compose.onNodeWithText("FAA Atlanta Sectional, 29 Oct – 23 Dec 2099").performClick()
         assertEquals(1, tapped)
     }
 
