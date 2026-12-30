@@ -61,6 +61,7 @@ let package = Package(
             name: "CoreDocuments",
             dependencies: [
                 "CoreSync", "CoreNetwork", "CoreModel", "CoreGeo", "CorePlanning", "CoreMap", "CoreJS", "CoreFormats", "ForeFlight",
+                "CoreMissionPacks",
             ]),
         // Android's core-formats: AMPS `.msnx` read, written and edited in place, `.LPS` and `.ths` read by our own SQLite reader, the
         // `.ths` export's rows, what a file is by its content, and a route handed to other apps as GPX or Garmin FPL. Every file is
@@ -105,6 +106,7 @@ let package = Package(
             name: "CoreDocumentsTests",
             dependencies: [
                 "CoreDocuments", "CoreSync", "CoreNetwork", "CoreModel", "CoreJS", "CoreTesting", "CoreFormats", "ForeFlight",
+                "CoreMissionPacks", "CoreMissionPacksTesting", "CoreSyncTesting",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
             ]),
         .testTarget(

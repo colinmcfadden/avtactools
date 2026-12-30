@@ -133,12 +133,17 @@ public enum PackNotice: Sendable, Equatable {
 public final class Relay<Value: Sendable> {
     private var followers: [Int: AsyncStream<Value>.Continuation] = [:]
     private var next = 0
+    private var told: [(Value) -> Void] = []
     public private(set) var value: Value
 
     public init(_ value: Value) { self.value = value }
 
+    /// Calls `body` with each new value as it is set, before anything else runs, for as long as this is held.
+    public func onChange(_ body: @escaping (Value) -> Void) { told.append(body) }
+
     public func set(_ value: Value) {
         self.value = value
+        for tell in told { tell(value) }
         for follower in followers.values { follower.yield(value) }
     }
 

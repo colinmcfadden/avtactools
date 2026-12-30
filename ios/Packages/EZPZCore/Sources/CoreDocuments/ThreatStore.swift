@@ -1,4 +1,5 @@
 import CoreJS
+import CoreMissionPacks
 import CoreModel
 import CoreNetwork
 import CoreSync
@@ -24,8 +25,23 @@ public struct ThreatSetView: Equatable, Sendable, Identifiable {
     public var standing: ThreatSetStanding
 }
 
-/// The threats a crew is planning against: what the screens and the map read, in memory, and where it is kept. Android's `ThreatStore`,
-/// less its mission-pack half (packs come with their own step).
+/// What the threat store asks of the open mission pack while its sets are the ones on the map (`PackThreatSync`, which keeps them in step
+/// the other way).
+@MainActor
+protocol PackThreatLink: AnyObject {
+    /// The identity and name a new set of the open pack gets (`name`, or the kind's own for none); nil with no pack to make it in.
+    func newSet(_ name: String?) -> PackThreatSet?
+    /// Puts `set` in the pack as a new item. Nil once it is on its way; else why not.
+    func create(_ set: PackThreatSet) async throws -> String?
+    /// Sends the pack what changed in `set`, or holds it back, or has it put back.
+    func save(_ set: PackThreatSet) async throws
+    /// `id` is off the map here, and stays in the pack.
+    func closed(_ id: String)
+    /// The set made here that the pack would not take, by `reason`: it has gone from the map, and the person is to hear why.
+    func refused(_ set: PackThreatSet, _ reason: String)
+}
+
+/// The threats a crew is planning against: what the screens and the map read, in memory, and where it is kept. Android's `ThreatStore`.
 ///
 /// **For an account that can save them** (`attach` with `saves`), they are named sets in the person's Library, as local points and routes
 /// are (AGENTS.md §2, the owner's decision of 2026-10-12): every set open is drawn, a change is saved by itself a moment later and synced
@@ -34,6 +50,11 @@ public struct ThreatSetView: Equatable, Sendable, Identifiable {
 ///
 /// **For an account that cannot**, there are no sets and no records: the picture lives in one sealed file on the device and is wiped at
 /// sign-out. One found there when an account that can save attaches becomes a set of that account's.
+///
+/// **While a mission pack is open** (`enterPack`) the sets on the map are the pack's, in place of the person's own, which are set aside
+/// until it is left (`leavePack`), as the web's `packSets` replace them: a change goes to the pack through a `PackThreatLink` after the
+/// same pause, each person's hidden threats and terrain masks stay here, and every set of the pack is drawn unless it was taken off the
+/// map here. Nothing of a pack's threats reaches the Library, the sealed file or the list of open sets.
 ///
 /// Easy to get wrong, each with a test:
 /// - a write still queued must not bring back what was wiped: a queued write saves what the picture is *when it runs*, and an empty
@@ -55,6 +76,11 @@ public final class ThreatStore {
         /// Counts the changes made, so a save can tell one made while it wrote.
         var changes = 0
 
+        /// A set made here, in the open pack, that the pack has not been given yet.
+        var unmade = false
+
+        var packSet: PackThreatSet { PackThreatSet(id: id, name: name, document: document) }
+
         var hasContent: Bool { !document.threats.isEmpty || !document.unreadable.isEmpty }
     }
 
@@ -63,6 +89,30 @@ public final class ThreatStore {
     /// Whose sets `held` is, or nil while the picture is the device's alone.
     private(set) var account: String?
     private var chosen: String?
+
+    /// The open pack whose sets `held` is, with the person's own set aside in `parked`; nil outside one.
+    @ObservationIgnored private var pack: (any PackThreatLink)?
+    @ObservationIgnored private var parked: (held: [Held], chosen: String?)?
+    /// The pack's sets taken off the map here: a look at the pack does not put them back.
+    @ObservationIgnored private var closedHere: Set<String> = []
+    /// Whose the threats became while a pack was open: taken up as it is left.
+    @ObservationIgnored private var attachLater: (account: String, saves: Bool)?
+    /// Whether the threats on the map are the open pack's.
+    public private(set) var inPack = false
+    /// Why the threats on the map may not be changed (the open pack is read-only), or nil. What is each person's own (whether a threat is
+    /// hidden, its mask) may.
+    @ObservationIgnored public var lockedReason: @MainActor () -> String? = { nil }
+    /// Told why a change was refused, for the person to hear.
+    @ObservationIgnored public var refused: @MainActor (String) -> Void = { _ in }
+
+    private var locked: Bool {
+        guard inPack, let why = lockedReason() else { return false }
+        refused(why)
+        return true
+    }
+
+    /// The device's alone: no account that saves them, and no pack.
+    private var deviceOnly: Bool { account == nil && !inPack }
 
     /// Goes up each time the picture is emptied or let go of (a wipe, *Remove all*, a sign-out): what was being done to it, a form open or a
     /// threat held, is to be let go.
@@ -112,7 +162,7 @@ public final class ThreatStore {
 
     /// The sets open now. Empty for an account that cannot save threats, whose picture has no sets.
     public var sets: [ThreatSetView] {
-        guard account != nil else { return [] }
+        if deviceOnly { return [] }
         return held.map {
             ThreatSetView(
                 id: $0.id, name: $0.name, entries: $0.document.threats.map(\.entry),
@@ -131,7 +181,7 @@ public final class ThreatStore {
     }
 
     /// Whether the threats are this account's saved sets, rather than the device's own picture.
-    public var saves: Bool { account != nil }
+    public var saves: Bool { !deviceOnly }
 
     public func entry(_ id: String) -> ThreatEntry? {
         for set in held { if let t = set.document.threats.first(where: { $0.entry.id == id }) { return t.entry } }
@@ -151,12 +201,12 @@ public final class ThreatStore {
 
     /// Makes a threat of `threat`, at the end of the set new threats go into, and says what it was called.
     @discardableResult
-    public func add(_ threat: Threat) -> String { addAll([threat])[0] }
+    public func add(_ threat: Threat) -> String { addAll([threat]).first ?? "" }
 
     /// Makes a threat of each, in order, as one change, and says what each was called. With no set open, one is made.
     @discardableResult
     public func addAll(_ threats: [Threat]) -> [String] {
-        guard !threats.isEmpty else { return [] }
+        guard !threats.isEmpty, !locked else { return [] }
         let made = entries(of: threats)
         if let target = activeSet, let i = held.firstIndex(where: { $0.id == target }) {
             held[i].document.threats += made
@@ -164,7 +214,7 @@ public final class ThreatStore {
             lastChangeAt = clock()
             written(target)
         } else {
-            start(made, named: ThreatSets.firstSetName)
+            start(made, named: inPack ? nil : ThreatSets.firstSetName)
         }
         return made.map(\.entry.id)
     }
@@ -173,11 +223,11 @@ public final class ThreatStore {
     /// the picture.
     @discardableResult
     public func addAsSet(_ threats: [Threat], name: String) -> [String] {
-        guard !threats.isEmpty else { return [] }
-        guard account != nil else { return addAll(threats) }
+        guard !threats.isEmpty, !locked else { return [] }
+        if deviceOnly { return addAll(threats) }
         let made = entries(of: threats)
         let clean = ThreatSets.cleanName(name)
-        start(made, named: clean.isEmpty ? ThreatSets.firstSetName : clean)
+        start(made, named: clean.isEmpty ? (inPack ? nil : ThreatSets.firstSetName) : clean)
         return made.map(\.entry.id)
     }
 
@@ -191,10 +241,21 @@ public final class ThreatStore {
         }
     }
 
-    private func start(_ made: [StoredThreat], named name: String) {
-        let id = account == nil ? Self.device : library.newId()
-        held.append(Held(id: id, name: name, document: ThreatSetDocument(threats: made), owed: true, changes: 1))
-        if account != nil { open.add(id) }
+    /// A new set of the threats `made`: in the open pack (named by it when `name` is nil), else the person's own.
+    private func start(_ made: [StoredThreat], named name: String?) {
+        let id: String
+        if let pack {
+            guard let fresh = pack.newSet(name) else { return }
+            id = fresh.id
+            held.append(
+                Held(id: id, name: fresh.name, document: ThreatSetDocument(threats: made), owed: true, changes: 1, unmade: true))
+        } else {
+            id = account == nil ? Self.device : library.newId()
+            held.append(
+                Held(
+                    id: id, name: name ?? ThreatSets.firstSetName, document: ThreatSetDocument(threats: made), owed: true, changes: 1))
+            if account != nil { open.add(id) }
+        }
         lastChangeAt = clock()
         written(id)
     }
@@ -219,15 +280,15 @@ public final class ThreatStore {
     /// Writes the picture as it is now, after a drag.
     public func settle() {
         lastChangeAt = clock()
-        for id in account == nil ? [Self.device] : held.filter(\.owed).map(\.id) { written(id) }
+        for id in deviceOnly ? [Self.device] : held.filter(\.owed).map(\.id) { written(id) }
     }
 
     @discardableResult
-    public func setVisible(_ id: String, _ visible: Bool) -> Bool { edit(id) { $0.entry.visible = visible } }
+    public func setVisible(_ id: String, _ visible: Bool) -> Bool { edit(id, own: true) { $0.entry.visible = visible } }
 
     @discardableResult
     public func remove(_ id: String) -> Bool {
-        guard let i = setOf(id) else { return false }
+        guard let i = setOf(id), !locked else { return false }
         held[i].document.threats.removeAll { $0.entry.id == id }
         mark(i)
         lastChangeAt = clock()
@@ -237,22 +298,33 @@ public final class ThreatStore {
 
     /// Keeps `mask` with a threat, in the saved form the web keeps it.
     @discardableResult
-    func setMask(_ id: String, _ mask: JSONObject) -> Bool { edit(id, device: false) { $0.mask = mask } }
+    func setMask(_ id: String, _ mask: JSONObject) -> Bool { edit(id, device: false, own: true) { $0.mask = mask } }
 
-    /// `device` false: nothing in the device's sealed file changes, since it holds no masks.
-    private func edit(_ id: String, writes: Bool = true, device: Bool = true, _ how: (inout StoredThreat) -> Void) -> Bool {
-        guard let i = setOf(id), let n = held[i].document.threats.firstIndex(where: { $0.entry.id == id }) else { return false }
+    /// `device` false: nothing in the device's sealed file changes, since it holds no masks. `own`: what is each person's own, which may
+    /// be changed in a read-only pack too.
+    private func edit(
+        _ id: String, writes: Bool = true, device: Bool = true, own: Bool = false, _ how: (inout StoredThreat) -> Void
+    ) -> Bool {
+        guard let i = setOf(id), let n = held[i].document.threats.firstIndex(where: { $0.entry.id == id }), own || !locked else {
+            return false
+        }
         how(&held[i].document.threats[n])
-        mark(i)
+        if device || !inPack { mark(i) }
         if device { lastChangeAt = clock() }
-        if writes && (device || account != nil) { written(held[i].id) } else { changed() }
+        // A mask in a pack is this device's alone, so nothing is owed for one.
+        if inPack && !device {
+            changed()
+            return true
+        }
+        if writes && (device || !deviceOnly) { written(held[i].id) } else { changed() }
         return true
     }
 
     /// Empties every open set (the panel's *Remove all*): the sets stay, with nothing in them. For an account that saves nothing, the same
     /// as `wipe`.
     public func removeAll() {
-        guard account != nil else {
+        if locked { return }
+        if deviceOnly {
             wipe()
             return
         }
@@ -285,7 +357,7 @@ public final class ThreatStore {
     @discardableResult
     public func rename(_ id: String, to name: String) -> Bool {
         let clean = ThreatSets.cleanName(name)
-        guard !clean.isEmpty, let i = held.firstIndex(where: { $0.id == id }) else { return false }
+        guard !clean.isEmpty, let i = held.firstIndex(where: { $0.id == id }), !locked else { return false }
         held[i].name = clean
         mark(i)
         written(id)
@@ -307,7 +379,8 @@ public final class ThreatStore {
     /// Opens a saved set beside those open. False when it is not in the Library. A set open already stays as it is.
     public func openSaved(_ uuid: String) async throws -> Bool {
         try await saving.run {
-            guard account != nil else { return false }
+            // The person's own are set aside while a pack is open.
+            guard account != nil, !inPack else { return false }
             if held.contains(where: { $0.id == uuid }) { return true }
             guard let record = try await library.record(uuid) else { return false }
             take(record)
@@ -333,6 +406,13 @@ public final class ThreatStore {
     public func close(_ id: String) async -> Bool {
         await save(id)
         guard let set = held.first(where: { $0.id == id }) else { return true }
+        if let pack {
+            // It stays in the pack; only this map lets it go. A change that could not go now is the join's to keep once it sees that.
+            closedHere.insert(id)
+            forget(id)
+            pack.closed(id)
+            return true
+        }
         if set.owed && (set.hasContent || set.savedDoc != nil) { return false }
         forget(id)
         return true
@@ -362,6 +442,10 @@ public final class ThreatStore {
     /// left on the device becomes a set in its Library. Without it, the picture stays the device's alone. Asked again for the same account,
     /// it does nothing.
     public func attach(_ account: String, saves: Bool) async {
+        if inPack {
+            attachLater = (account, saves)
+            return
+        }
         await attaching.run {
             guard saves else {
                 await detach()
@@ -410,7 +494,7 @@ public final class ThreatStore {
         return true
     }
 
-    private static func uuid(of text: String) -> String {
+    nonisolated static func uuid(of text: String) -> String {
         var b = Array(SHA256.hash(data: Data(text.utf8)).prefix(16))
         b[6] = b[6] & 0x0F | 0x80
         b[8] = b[8] & 0x3F | 0x80
@@ -443,14 +527,14 @@ public final class ThreatStore {
 
     private func written(_ id: String) {
         changed()
-        if account == nil {
-            writeVault()
-            return
-        }
+        if deviceOnly { writeVault() } else { schedule(id) }
+    }
+
+    private func schedule(_ id: String, now: Bool = false) {
         saveJobs.removeValue(forKey: id)?.cancel()
         let wait = wait
         saveJobs[id] = Task { [weak self] in
-            do { try await wait(Self.savePause) } catch { return }
+            if !now { do { try await wait(Self.savePause) } catch { return } }
             guard let self, !Task.isCancelled else { return }
             // Off this task, which nothing can cancel part way through a write now.
             self.saveJobs[id] = nil
@@ -466,7 +550,7 @@ public final class ThreatStore {
 
     /// Writes every change waiting, now: the app is going to the back, or the person is signing out.
     public func flush() async {
-        if account == nil { return }
+        if deviceOnly { return }
         for job in saveJobs.values { job.cancel() }
         saveJobs = [:]
         for id in held.filter(\.owed).map(\.id) { await save(id) }
@@ -475,6 +559,10 @@ public final class ThreatStore {
     private func index(_ id: String) -> Int? { held.firstIndex { $0.id == id } }
 
     private func save(_ id: String) async {
+        if let pack {
+            await save(id, to: pack)
+            return
+        }
         await saving.run {
             guard let i = index(id), held[i].owed, account != nil else { return }
             if held[i].savedDoc == nil && !held[i].hasContent {
@@ -484,6 +572,132 @@ public final class ThreatStore {
             }
             do { try await write(id) } catch { if let i = index(id) { held[i].failed = true } }
         }
+    }
+
+    // MARK: A mission pack's sets
+
+    /// Why a new set may not go to the pack yet, not that it never can: it stays, to be tried again.
+    private static let packLater: Set<String> = [PackHeld.paused, PackHeld.loading]
+
+    /// A pack's set goes to the pack: a set made here first as a new item, and after that what changed in it.
+    private func save(_ id: String, to link: any PackThreatLink) async {
+        await saving.run {
+            guard let i = index(id), held[i].owed else { return }
+            let set = held[i]
+            @MainActor func note(_ change: (inout Held) -> Void) { if let i = index(id) { change(&held[i]) } }
+            do {
+                if set.unmade {
+                    if let refused = try await link.create(set.packSet) {
+                        if Self.packLater.contains(refused) {
+                            note { $0.failed = true }
+                        } else {
+                            forget(id)
+                            link.refused(set.packSet, refused)
+                        }
+                        return
+                    }
+                    note { $0.unmade = false }
+                } else {
+                    try await link.save(set.packSet)
+                }
+                note {
+                    $0.owed = $0.changes != set.changes
+                    $0.failed = false
+                }
+            } catch { note { $0.failed = true } }
+            if let i = index(id), held[i].owed { schedule(id) }
+        }
+    }
+
+    /// The sets on the map are now `link`'s pack's, none of them yet; the person's own are written and set aside until `leavePack`.
+    func enterPack(_ link: any PackThreatLink) async {
+        await flush()
+        guard pack == nil else { return }
+        parked = (held, chosen)
+        held = []
+        chosen = nil
+        pack = link
+        inPack = true
+        closedHere = []
+        cancelSaves()
+        wipes += 1
+        changed()
+    }
+
+    /// Sends what waits, takes the pack's sets off the map and brings the person's own back. What the pack's sets were, for what could
+    /// not be delivered.
+    func leavePack() async -> [(set: PackThreatSet, unmade: Bool)] {
+        await flush()
+        guard let aside = parked else { return [] }
+        let left = held
+        cancelSaves()
+        held = aside.held
+        chosen = aside.chosen
+        parked = nil
+        pack = nil
+        inPack = false
+        closedHere = []
+        wipes += 1
+        changed()
+        for id in held.filter(\.owed).map(\.id) { written(id) }
+        if let later = attachLater {
+            attachLater = nil
+            await attach(later.account, saves: later.saves)
+        }
+        // What the Library made of them meanwhile (a pull, a delete) is taken up now.
+        await followed()
+        return left.map { ($0.packSet, $0.unmade) }
+    }
+
+    private func cancelSaves() {
+        for job in saveJobs.values { job.cancel() }
+        saveJobs = [:]
+    }
+
+    /// The pack's sets on the map, as they are now.
+    var packSets: [PackThreatSet] { inPack ? held.map(\.packSet) : [] }
+    func packSet(_ id: String) -> PackThreatSet? { inPack ? held.first { $0.id == id }?.packSet : nil }
+    /// Whether `id` was made here and has not gone to the pack yet.
+    func isUnmade(_ id: String) -> Bool { held.first { $0.id == id }?.unmade == true }
+    func isClosedHere(_ id: String) -> Bool { closedHere.contains(id) }
+
+    /// `set` of the open pack goes on the map, after those there.
+    func takePackSet(_ set: PackThreatSet) {
+        guard inPack, index(set.id) == nil else { return }
+        closedHere.remove(set.id)
+        held.append(Held(id: set.id, name: set.name, document: set.document))
+        changed()
+    }
+
+    /// Lets `id` come back on the map at the next look at the pack.
+    func reopenPackSet(_ id: String) { closedHere.remove(id) }
+
+    /// Someone else's change to `id`, or one put back: laid over what is on the map, and nothing is owed for it.
+    func layOverPackSet(_ id: String, _ how: (PackThreatSet) -> PackThreatSet) {
+        guard let i = index(id) else { return }
+        let after = how(held[i].packSet)
+        saveJobs.removeValue(forKey: id)?.cancel()
+        held[i].name = after.name
+        held[i].document = after.document
+        held[i].owed = false
+        held[i].failed = false
+        changed()
+    }
+
+    /// What is in `id` differs from what the pack was last given, with nothing to say a change is on its way: it is owed, after the pause
+    /// or, `now`, at once.
+    func owePackSet(_ id: String, now: Bool) {
+        guard let i = index(id), now || saveJobs[id] == nil else { return }
+        held[i].owed = true
+        schedule(id, now: now)
+    }
+
+    /// `id` has left the pack (removed, or the pack gone): off the map, and what it was.
+    func forgetPackSet(_ id: String) -> PackThreatSet? {
+        guard let i = index(id) else { return nil }
+        let set = held[i].packSet
+        forget(id)
+        return set
     }
 
     private func write(_ id: String) async throws {
@@ -539,7 +753,7 @@ public final class ThreatStore {
 
     /// The records of the sets changed (a pull, another screen): what is open follows them.
     public func followed() async {
-        guard account != nil else { return }
+        guard account != nil, !inPack else { return }
         await saving.run {
             for set in held where set.savedDoc != nil {
                 // A read that failed is tried again at the next change; nothing was altered.

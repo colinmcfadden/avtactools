@@ -1,6 +1,7 @@
 import CoreGeo
 import CoreJS
 import CoreMap
+import CoreMissionPacks
 import CoreModel
 import CorePlanning
 import Foundation
@@ -85,7 +86,21 @@ public struct HeldLine: Equatable, Hashable, Sendable {
 @MainActor
 @Observable
 public final class MeasuresWorkspace {
-    public private(set) var sets: [MeasuresSet] = []
+    /// The person's own sets open now; set aside, unseen, while a mission pack is open.
+    private var own: [MeasuresSet] = []
+    /// The open pack's control measures (one item, a route set with no routes), while a pack is open.
+    @ObservationIgnored public let packSession: RouteSession
+    public private(set) var inPack = false
+    /// The pack's set with a vertex under the finger, before it is sent.
+    private var dragged: MeasuresSet?
+    /// The sets on the map: the open pack's while one is open, else the person's own.
+    public var sets: [MeasuresSet] {
+        if !inPack { return own }
+        if let dragged { return [dragged] }
+        return packSession.active.map { [MeasuresSet(set: $0)] } ?? []
+    }
+    /// The pack's half of what is done here, given by `PackWorkspace`.
+    @ObservationIgnored weak var packs: PackWorkspace?
     /// Every saved set of control measures, for the Library and for telling them apart from route sets.
     public private(set) var library: [RouteSetSummary] = []
     public private(set) var draft: LineDraft?
@@ -105,7 +120,10 @@ public final class MeasuresWorkspace {
 
     static let openKey = "ezpz.openMeasures"
 
-    public init(repository: RouteRepository, mode: DrawingMode, defaults: UserDefaults = .standard) {
+    public init(
+        repository: RouteRepository, mode: DrawingMode, packSession: RouteSession? = nil, defaults: UserDefaults = .standard
+    ) {
+        self.packSession = packSession ?? .routes(repository)
         self.repository = repository
         self.mode = mode
         self.defaults = defaults
@@ -125,11 +143,11 @@ public final class MeasuresWorkspace {
         // A set deleted elsewhere is let go of; one renamed elsewhere is read again.
         let names = Dictionary(found.map { ($0.uuid, $0.name) }, uniquingKeysWith: { a, _ in a })
         var next: [MeasuresSet] = []
-        for open in sets {
+        for open in own {
             guard names[open.id] != nil else { continue }
             if let fresh = try? await repository.read(open.id) { next.append(MeasuresSet(set: fresh)) } else { next.append(open) }
         }
-        if next != sets { sets = next }
+        if next != own { own = next }
         keepOpenIds()
         if let held, line(held) == nil { self.held = nil }
     }
@@ -150,8 +168,8 @@ public final class MeasuresWorkspace {
         restored = true
         // Read before the reload, which writes the open list as it is (empty at launch).
         let last = defaults.stringArray(forKey: Self.openKey) ?? []
-        for id in last where !sets.contains(where: { $0.id == id }) {
-            if let set = try? await repository.read(id), Self.isMeasures(set) { sets.append(MeasuresSet(set: set)) }
+        for id in last where !own.contains(where: { $0.id == id }) {
+            if let set = try? await repository.read(id), Self.isMeasures(set) { own.append(MeasuresSet(set: set)) }
         }
         await reload()
     }
@@ -171,23 +189,39 @@ public final class MeasuresWorkspace {
     @discardableResult
     public func open(_ id: String) async -> Bool {
         if set(id) != nil { return true }
+        if inPack {
+            guard let ref = PackRef.parse(id) else {
+                error = Self.ownInPack
+                return false
+            }
+            return await packs?.openItem(ref.item) ?? false
+        }
         guard let found = try? await repository.read(id), Self.isMeasures(found) else {
             error = "Those control measures are no longer here."
             return false
         }
-        sets.append(MeasuresSet(set: found))
+        own.append(MeasuresSet(set: found))
         keepOpenIds()
         return true
     }
 
     /// Takes the set off the map; it stays in the Library.
     public func close(_ id: String) {
-        sets.removeAll { $0.id == id }
         if held?.setId == id { held = nil }
+        if let ref = PackRef.parse(id) {
+            Task { await packs?.closeHere(ref.item) }
+            return
+        }
+        own.removeAll { $0.id == id }
         keepOpenIds()
     }
 
     public func delete(_ id: String) async {
+        if let ref = PackRef.parse(id) {
+            if held?.setId == id { held = nil }
+            if let why = await packs?.removeItem(ref.item) { error = why }
+            return
+        }
         close(id)
         do {
             try await repository.delete(id)
@@ -201,6 +235,7 @@ public final class MeasuresWorkspace {
     public func rename(_ id: String, to typed: String) async -> String? {
         let name = RouteSetNames.clean(typed)
         guard !name.isEmpty else { return "Type a name." }
+        if let ref = PackRef.parse(id) { return await packs?.renameItem(ref.item, to: name) }
         guard var open = set(id) else {
             do { try await repository.rename(id, to: name) } catch { return "They could not be renamed." }
             await reload()
@@ -212,7 +247,9 @@ public final class MeasuresWorkspace {
         return nil
     }
 
-    private func keepOpenIds() { defaults.set(sets.map(\.id), forKey: Self.openKey) }
+    static let ownInPack = "Your own control measures open in Personal: switch to it from the workspace to open these."
+
+    private func keepOpenIds() { defaults.set(own.map(\.id), forKey: Self.openKey) }
 
     // MARK: Drawing
 
@@ -258,13 +295,16 @@ public final class MeasuresWorkspace {
         guard let current = draft else { return "Nothing is being drawn." }
         guard current.canFinish else { return "A \(current.kind.noun) needs at least 2 points." }
         var target: MeasuresSet
-        if let first = sets.first {
+        if inPack {
+            guard await packs?.openMeasures() != nil, let ours = sets.first else { return "The control measures could not be made." }
+            target = ours
+        } else if let first = sets.first {
             target = first
         } else {
             let title = RouteSetNames.free(SetLines.measuresName, (try? await repository.summaries())?.map(\.name) ?? [])
             guard let made = try? await repository.create(name: title) else { return "The control measures could not be made." }
             target = MeasuresSet(set: made)
-            sets.insert(target, at: 0)
+            own.insert(target, at: 0)
             keepOpenIds()
         }
         let lineId = "\(current.kind == .flot ? "flot" : "pl")-\(newId())"
@@ -317,6 +357,10 @@ public final class MeasuresWorkspace {
 
     /// Picks up a vertex of the held line.
     public func pickUp(_ index: Int) -> Bool {
+        if let why = packs?.lockedReason(held?.setId) {
+            error = why
+            return false
+        }
         guard let held, let open = set(held.setId), let line = line(held), line.points.indices.contains(index) else { return false }
         drag = (held, index, open)
         return true
@@ -326,7 +370,7 @@ public final class MeasuresWorkspace {
 
     /// Moves the vertex picked up; the line is drawn where it is, and saved when the finger lifts.
     public func dragged(to at: LatLon) {
-        guard let drag, let open = set(drag.line.setId), let index = sets.firstIndex(where: { $0.id == open.id }) else { return }
+        guard let drag, let open = set(drag.line.setId) else { return }
         let list = open.lines(drag.line.kind).map { line -> JSONObject in
             guard line.lineId == drag.line.lineId else { return line.data }
             var points = line.points
@@ -334,22 +378,35 @@ public final class MeasuresWorkspace {
             points[drag.index] = at
             return line.data.setting("points", SetLines.plainPoints(points))
         }
-        sets[index] = open.with(drag.line.kind, list)
+        let moved = open.with(drag.line.kind, list)
+        if inPack { dragged = moved } else if let index = own.firstIndex(where: { $0.id == open.id }) { own[index] = moved }
     }
 
     public func dragEnded() async {
         guard let ended = drag else { return }
         drag = nil
+        defer { dragged = nil }
         guard let now = set(ended.line.setId), now != ended.before else { return }
         await write(now)
     }
 
     /// Writes the set and keeps what was written (a set deleted elsewhere comes back under a new id).
     private func write(_ next: MeasuresSet) async {
+        if inPack {
+            if let why = packs?.lockedReason(next.id) {
+                error = why
+                return
+            }
+            // Someone else may have changed another line since: what is written is this change, measured from what the editor holds now.
+            packSession.edit("Change control measures") { _ in next.set }
+            dragged = nil
+            do { try await packSession.flush() } catch { self.error = "The control measures could not be saved." }
+            return
+        }
         do {
             let saved = try await repository.save(next.set)
             let kept = MeasuresSet(set: saved)
-            if let index = sets.firstIndex(where: { $0.id == next.id }) { sets[index] = kept } else { sets.append(kept) }
+            if let index = own.firstIndex(where: { $0.id == next.id }) { own[index] = kept } else { own.append(kept) }
             if saved.id != next.id {
                 if held?.setId == next.id { held?.setId = saved.id }
                 keepOpenIds()
@@ -359,9 +416,26 @@ public final class MeasuresWorkspace {
         }
     }
 
+    /// A mission pack is open: its control measures are the ones on the map, and the person's own are set aside.
+    func enterPack() {
+        cancel()
+        held = nil
+        drag = nil
+        inPack = true
+    }
+
+    func leavePack() {
+        cancel()
+        held = nil
+        drag = nil
+        dragged = nil
+        inPack = false
+        Task { await reload() }
+    }
+
     public func signedOut() {
         cancel()
-        sets = []
+        own = []
         library = []
         held = nil
         drag = nil
