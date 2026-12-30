@@ -221,6 +221,8 @@ struct BarButton: View {
     let role: ButtonRole?
     let action: () -> Void
     @Environment(\.barCompact) private var compact
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.palette) private var palette
 
     var body: some View {
         Button(role: role, action: action) {
@@ -233,6 +235,8 @@ struct BarButton: View {
             }
             .font(.callout.weight(.semibold))
             .frame(minHeight: 36)
+            // A panel's own text colour would reach the label of a filled button.
+            .foregroundStyle(prominent && enabled ? AnyShapeStyle(palette.onPrimary) : AnyShapeStyle(.foreground))
         }
         .buttonStyle(prominent ? AnyPrimitiveButtonStyle(.borderedProminent) : AnyPrimitiveButtonStyle(.bordered))
         .accessibilityLabel(title)

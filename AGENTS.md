@@ -33,7 +33,7 @@ mission planning system).
 - **Repo:** `github.com/colinmcfadden/avtactools` · default branch `develop`.
 - **Native apps:** Android (Kotlin) first, then iOS and iPadOS (Swift). Android
   has the plan's P0–P2 (§17; where it stands and what is next: `docs/HANDOFF.md`);
-  iOS has its pure core's first part, its map and frames, its network, sync and sign-in, the LZ/PZ, most of routes and files, threats, and sending to ForeFlight (I0 to I7 of `docs/IOS_PLAN.md`, its build plan with the ForeFlight hand-off; §17, *iOS*).
+  iOS has its pure core's first part, its map and frames, its network, sync and sign-in, the LZ/PZ, most of routes and files, threats, sending to ForeFlight, and mission packs (I0 to I8 of `docs/IOS_PLAN.md`, its build plan with the ForeFlight hand-off; §17, *iOS*).
   Read `docs/NATIVE_APPS_PLAN.md` before any mobile work.
 
 ---
@@ -3485,7 +3485,7 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
 
 **iOS** (`ios/`; the plan, its steps and the owner's decisions in `docs/IOS_PLAN.md`; how to build and test in `ios/README.md`).
 - **Where it stands: I1, the pure core's first part, I3, the map and its frames, I2, the network, sync and sign-in, I4, the LZ/PZ,
-  most of I5, routes and files, I6, threats, the LZ card and grid sharing, and I7, sending to ForeFlight** (what of I5 is not
+  most of I5, routes and files, I6, threats, the LZ card and grid sharing, I7, sending to ForeFlight, and I8, mission packs** (what of I5 is not
   built is said under it, below; I7's device run is the owner's). The
   `EZPZCore` Swift package (Foundation only, so `swift test` runs it on the Mac with no simulator): `CoreJS`, `CoreModel`, `CoreGeo`,
   `CorePlanning` and `CoreMap` (Android's core-model, core-geo, core-planning and feature-map's plain arithmetic, file for file under the same
@@ -3680,6 +3680,27 @@ the app binary; no new dependency beyond what the plan's owner-approved list cov
     (develop has them on the web): their labels stand up to 72 px off the line, which is why develop's `PATH_REACH` (`captureOverlay.js`) went
     from 64 to 80; widen `OverlayContent`'s reach with them, or a label at a piece's edge is cut.
     **The owner's device run**, a checklist in docs/IOS_PLAN.md §3.9, is theirs: nothing here has met ForeFlight.
+- **I8: mission packs** (`EZPZCore`'s `CoreMissionPacks`, Android's core-missionpacks file for file; `CoreDatabase`'s pack store; `CoreDocuments`'
+  `PackWorkspace`, `PackEditorSync`, `PackThreatSync`, `OpenPack` and the screens' models `PackHome`, `PackPanelModel`, `NewPackForm`,
+  `MembersModel`, `TeamsModel`, `PackCopies`; `CoreMap`'s `MapPointers`; `EZPZFeatures`' `FeaturePacks`; the app's `PackServices`). Android's
+  rules (§17, *Mission packs on Android* and what follows it) are iOS's; what is iOS's own:
+  - **Everything of a pack runs on the main actor**, the engine and the join included, and the models are `@Observable`. The engine's own
+    state changes many times a second (presence), so a panel reads `PackGlance` and the pointers are drawn by a view of their own (`PackPointers`).
+  - **Who packs run for is one value** (`PackServices.Gate`: signed in, past the gate, the plans here theirs, not held back by the minimum
+    version, `mission_packs` on), applied as it changes and as the app comes to the front. A sign-out writes the open documents, then stops packs,
+    then wipes. The background sync drains packs first.
+  - **The panels are told of a pack through the environment** (`\.pack`, `\.packLinks`, set by the app's `PackSight`), since a feature never
+    imports another. Every sheet of packs is presented from where the frame's others are (the phone's own sheet, or `PadFrame`): iOS presents one
+    thing at a time from a view, so a page opened from another waits for that one to go (about 0.6 s), and a hidden phone frame comes back for it.
+  - **A field whose model changes what is typed is `SettlingTextField`** (`DesignSystem`). Bound straight to a model that makes capitals, a field was
+    handed back text it had not typed and dropped the keys that landed meanwhile: "op dk" typed became "OP".
+  - **The launch puts back the pack that was open, or the person's own LZ/PZ and route set, never both**: the restore asks again after its read
+    whether a pack has opened, or it told the person their own set opens in Personal.
+  - **A panel's glass sets no text colour but at night** (`mapGlass(interactive: false)`): the colour reached the labels of its filled buttons.
+  - **Toasts are a queue with at most one action** (`MapStore.say`, `ToastHost`), drawn by whatever is on top: a Library over the frame shows
+    them itself, and the frame does not meanwhile.
+  - **Not verifiable here:** the live stream end to end and others' pointers on the map (they want the live service), an invitation link opened from
+    a mail (Universal Links are the owner's), VoiceOver, and a real device.
 - **The map, things that bit in I3** (each found on a simulator; there is no GPU-free way to test them):
   - MapLibre iOS adjusts its content inset to the safe area by itself (`automaticallyAdjustsContentInset`, on by default): turn it off, or
     the crosshair and what the readout names part by the status bar's height.

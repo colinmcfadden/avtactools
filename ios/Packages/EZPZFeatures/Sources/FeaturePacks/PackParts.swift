@@ -120,3 +120,21 @@ func packSymbol(_ kind: String) -> String {
     default: "doc"
     }
 }
+
+extension View {
+    /// Words over the map stand on an opaque card, the panel itself being glass.
+    func packCard(tint: Color = .clear) -> some View { modifier(PackCard(tint: tint)) }
+}
+
+private struct PackCard: ViewModifier {
+    let tint: Color
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(tint, in: RoundedRectangle(cornerRadius: 16))
+            .background(palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 16))
+    }
+}

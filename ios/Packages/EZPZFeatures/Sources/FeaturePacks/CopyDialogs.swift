@@ -133,7 +133,7 @@ public struct SaveCopyForm: View {
             if let asked = copies.save {
                 Form {
                     Section {
-                        TextField("Name", text: Binding(get: { copies.save?.name ?? "" }, set: { copies.saveName($0) }))
+                        SettlingTextField("Name", read: { copies.save?.name ?? "" }, write: { copies.saveName($0) })
                             .textInputAutocapitalization(.characters).autocorrectionDisabled().submitLabel(.done)
                             .onSubmit { copies.confirmSave() }
                     } header: {
@@ -167,7 +167,7 @@ public struct DuplicatePackForm: View {
             if case .duplicate(_, let pack, _, let sending, let error) = home.question {
                 Form {
                     Section {
-                        TextField("Name", text: Binding(get: { name }, set: { home.copyName($0) }))
+                        SettlingTextField("Name", read: { name }, write: { home.copyName($0) })
                             .textInputAutocapitalization(.characters).autocorrectionDisabled().submitLabel(.done).onSubmit {
                                 home.duplicate()
                             }

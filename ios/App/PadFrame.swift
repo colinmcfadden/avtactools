@@ -80,11 +80,13 @@ struct PadFrame: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             if let press = map.pressed { MapMenu(store: map, press: press, extra: lzMenuItems(services, map, press)) }
-            ToastHost(map)
-                .frame(maxWidth: .infinity)
-                .padding(.top, toolbarBottom + gap)
-                .padding(.leading, leading)
-                .padding(.trailing, trailing)
+            if frame.library == nil {
+                ToastHost(map)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, toolbarBottom + gap)
+                    .padding(.leading, leading)
+                    .padding(.trailing, trailing)
+            }
         }
         .frame(width: window.width, height: window.height)
         .modifier(ImportPresenters(frame: frame, map: map))
@@ -141,8 +143,11 @@ struct PadFrame: View {
                 WorkspaceCapsule(pack: services.packs.home.open, faces: true) { frame.switcher = true }
                     .popover(isPresented: $frame.switcher) {
                         SwitcherHost(frame: frame).environment(\.palette, palette).frame(width: 380, height: 560)
+                            // Words over the sidebar's own words: nothing shows through.
+                            .presentationBackground(palette.surface)
                     }
-                if let pack = services.packs.home.open { PackStatusLine(pack: pack).padding(.horizontal, 4) }
+                // The Pack panel says it itself.
+                if frame.panel != .pack, let pack = services.packs.home.open { PackStatusLine(pack: pack).padding(.horizontal, 4) }
             }
             Picker("Panel", selection: $frame.panel) {
                 ForEach(Panel.offered(services)) { panel in Text(panel.title).tag(panel) }

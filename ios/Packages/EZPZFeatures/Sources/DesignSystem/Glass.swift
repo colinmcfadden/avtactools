@@ -20,7 +20,11 @@ private struct MapGlass<S: Shape>: ViewModifier {
         var glass = Glass.regular
         if palette.mode == .night { glass = glass.tint(palette.surface.opacity(0.85)) }
         if interactive { glass = glass.interactive() }
-        return content.foregroundStyle(palette.onSurface).glassEffect(glass, in: shape)
+        return Group {
+            // A panel's text colour would reach the labels of its filled buttons, so a panel keeps the system's own but at night.
+            if interactive || palette.mode == .night { content.foregroundStyle(palette.onSurface) } else { content }
+        }
+        .glassEffect(glass, in: shape)
     }
 }
 

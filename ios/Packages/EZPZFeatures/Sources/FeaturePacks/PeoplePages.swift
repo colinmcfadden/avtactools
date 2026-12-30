@@ -19,11 +19,11 @@ public struct NewPackForm: View {
                     if let words = form.error { Trouble(words: words) }
                 }
                 Section {
-                    TextField("Name", text: Binding(get: { form.name }, set: { form.type(name: $0) }), prompt: Text("OP DK"))
+                    SettlingTextField("Name", prompt: Text("OP DK"), read: { form.name }, write: { form.type(name: $0) })
                         .textInputAutocapitalization(.characters).autocorrectionDisabled().focused($naming).submitLabel(.done)
-                    TextField(
-                        "Description (optional)", text: Binding(get: { form.about }, set: { form.type(about: $0) }),
-                        prompt: Text("What it is for (optional)"), axis: .vertical
+                    SettlingTextField(
+                        "Description (optional)", prompt: Text("What it is for (optional)"), axis: .vertical, read: { form.about },
+                        write: { form.type(about: $0) }
                     )
                     .lineLimit(1...6)
                 } header: {
@@ -124,7 +124,7 @@ struct PersonField: View {
 
     var body: some View {
         HStack {
-            let field = TextField("Name or email", text: Binding(get: { search.text }, set: { type($0) }))
+            let field = SettlingTextField("Name or email", read: { search.text }, write: { type($0) })
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress).textContentType(.none)
             if let focused { field.focused(focused) } else { field }
             if !search.text.isEmpty {
@@ -559,9 +559,8 @@ private struct TeamNameForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(
-                        "Team name", text: Binding(get: { model.naming?.name ?? "" }, set: { model.name($0) }),
-                        prompt: Text("B Co 2-10 AVN")
+                    SettlingTextField(
+                        "Team name", prompt: Text("B Co 2-10 AVN"), read: { model.naming?.name ?? "" }, write: { model.name($0) }
                     )
                     .focused($typing).submitLabel(.done).onSubmit { model.submitName() }
                 } footer: {

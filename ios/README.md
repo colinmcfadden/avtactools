@@ -33,6 +33,7 @@ ios/
 │   FeatureMap            MapStore, the MapLibre view, the crosshair, readout, grid labels, Layers, search, the map's menu, the LZ/PZ's layers and overlay,
 │                         the stills (LZ cards, the mission overlay's pieces)
 │   FeatureAuth           the sign-in screens, the .mil gate, update required, another account's plans, the ready banners
+│   FeaturePacks          mission packs: the switcher, the Pack panel, New pack, Members, Teams, and the copies in and out
 │   FeatureWorkspace      the LZ/PZ panel: its card, plan, tools, inspector, aircraft page, the held bar and the tool rail over the map;
 │                         the ForeFlight and mission overlay sheets
 └─ Scripts/               number_text_sample.mjs, the Node check of JsNumber.toText

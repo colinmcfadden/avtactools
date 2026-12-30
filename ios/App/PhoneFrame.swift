@@ -56,7 +56,7 @@ struct PhoneFrame: View {
                 PackAttentionLine(pack: frame.hidden ? nil : services.packs.home.open)
                     // Clear of the map's buttons.
                     .padding(.horizontal, 12 + Metrics.mapControl + 8)
-                ToastHost(map)
+                if frame.library == nil { ToastHost(map) }
             }
             .padding(.top, (frame.hidden ? safe.top : rowBottom) + 8)
         }

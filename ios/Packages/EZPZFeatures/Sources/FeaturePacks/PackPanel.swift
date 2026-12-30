@@ -38,8 +38,20 @@ public struct PackPanel: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let pack = home.open {
-                header(pack)
-                if pack.loaded { content(pack) } else { waiting(pack) }
+                VStack(alignment: .leading, spacing: 10) {
+                    header(pack)
+                    if pack.loaded {
+                        if let about = pack.description {
+                            Text(about).font(.callout).foregroundStyle(palette.onSurfaceVariant).fixedSize(
+                                horizontal: false, vertical: true)
+                        }
+                        people(pack)
+                    } else {
+                        waiting(pack)
+                    }
+                }
+                .packCard()
+                if pack.loaded { content(pack) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,11 +139,8 @@ public struct PackPanel: View {
                 Spacer()
                 Button("Dismiss", systemImage: "xmark") { refusal = nil }.labelStyle(.iconOnly)
             }
+            .packCard()
         }
-        if let about = pack.description {
-            Text(about).font(.callout).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
-        }
-        people(pack)
         Picker("Show", selection: $model.tab) {
             Text("Items").tag(PackPanelModel.Tab.items)
             Text(model.newCount > 0 ? "History · \(model.newCount) new" : "History").tag(PackPanelModel.Tab.history)
@@ -148,15 +157,20 @@ public struct PackPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         if pack.canEdit {
-            HStack(spacing: 8) {
-                Button("Add from Library", systemImage: "plus", action: addFromLibrary).buttonStyle(.bordered)
-                    .accessibilityHint("Copies of your own items")
-                Spacer(minLength: 0)
-                if pack.owner {
-                    Button("Finish pack", systemImage: "lock") { home.askFinish() }.buttonStyle(.bordered)
-                        .accessibilityHint("Makes it read-only for everyone")
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { foot(pack) }
+                VStack(alignment: .leading, spacing: 8) { foot(pack) }
             }
+            .packCard()
+        }
+    }
+
+    @ViewBuilder private func foot(_ pack: OpenPackFacts) -> some View {
+        Button("Add from Library", systemImage: "plus", action: addFromLibrary).buttonStyle(.bordered).fixedSize()
+            .accessibilityHint("Copies of your own items")
+        if pack.owner {
+            Button("Finish pack", systemImage: "lock") { home.askFinish() }.buttonStyle(.bordered).fixedSize()
+                .accessibilityHint("Makes it read-only for everyone")
         }
     }
 
@@ -196,8 +210,7 @@ public struct PackPanel: View {
         }
         .disabled(model.keeping)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(palette.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: Metrics.radiusLG))
+        .packCard(tint: palette.warning.opacity(0.14))
     }
 
     // MARK: Its items
@@ -211,12 +224,14 @@ public struct PackPanel: View {
                     : "Nothing in this pack yet."
             )
             .font(.callout).foregroundStyle(palette.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
+            .packCard()
         }
         ForEach(groups) { group in
             VStack(alignment: .leading, spacing: 2) {
                 PackHeading("\(group.title) · \(group.items.count)")
                 ForEach(group.items) { item in row(item, pack) }
             }
+            .packCard()
         }
     }
 
@@ -314,7 +329,7 @@ public struct PackPanel: View {
         .buttonStyle(.bordered)
         let groups = model.history(now: now)
         if let note = model.historyNote(empty: groups.isEmpty) {
-            Text(note).font(.callout).foregroundStyle(palette.onSurfaceVariant)
+            Text(note).font(.callout).foregroundStyle(palette.onSurfaceVariant).packCard()
         }
         ForEach(groups) { group in
             VStack(alignment: .leading, spacing: 8) {
@@ -332,6 +347,7 @@ public struct PackPanel: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            .packCard()
         }
     }
 }

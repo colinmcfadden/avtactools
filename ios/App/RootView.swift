@@ -479,6 +479,8 @@ struct PackFollower: ViewModifier {
             // Every sheet is presented from the phone's own: a hidden frame comes back for it.
             .onChange(of: asking) { _, asking in if asking { frame.hidden = false } }
             .onChange(of: services.threats.store.sets.map(\.id)) { packs.workspace.threatsChanged() }
+            // One thing is held at a time: a threat just added puts down what was held of the LZ/PZ.
+            .onChange(of: services.threats.heldEntry?.id) { _, held in if held != nil { services.lz.editor.deselect() } }
     }
 
     private var asking: Bool {

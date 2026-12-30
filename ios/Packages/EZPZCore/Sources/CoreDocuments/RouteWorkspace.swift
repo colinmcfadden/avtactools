@@ -150,6 +150,11 @@ public final class RouteWorkspace {
         guard !restored, packs?.state == nil else { return }
         restored = true
         await reload()
+        // The pack open last may have come back meanwhile: the person's own wait until it is left.
+        guard packs?.state == nil else {
+            restored = false
+            return
+        }
         // One gone since (deleted elsewhere, another account's) is the list to start from, not a fault to tell of.
         guard session.active == nil, let last = defaults.string(forKey: Keys.last), open.ids.contains(last),
             library.contains(where: { $0.uuid == last })
