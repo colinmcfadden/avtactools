@@ -487,7 +487,8 @@ public final class PackPanelModel {
     public func history(zone: TimeZone = .current, now: Date = Date()) -> [PackHistoryGroup] {
         let names = Dictionary(itemNames.map { ($0.id, $0.name) }, uniquingKeysWith: { $1 })
         // A filter whose person or item has gone keeps nothing back.
-        let person = home.open?.members.contains { $0.user == person } == true ? person : nil
+        let asked = person
+        let person = home.open?.members.contains(where: { $0.user == asked }) == true ? asked : nil
         let item = item.flatMap { names[$0] == nil ? nil : $0 }
         let lines = PackHistory.lines(events, since: since)
             .filter { person == nil || $0[0].actor.id == person }
