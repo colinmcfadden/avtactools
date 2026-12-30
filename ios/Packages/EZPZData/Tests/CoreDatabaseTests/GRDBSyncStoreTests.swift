@@ -32,7 +32,7 @@ struct SchemaTests {
         let schema = try Fixtures.repositoryBytes("android/core-data/schemas/app.ezpztac.data.EzpzDatabase/5.json")
         let entities = try JSONTree.parse(utf8: schema)["database"]!["entities"]!.arrayValue!
         let room = try DatabaseQueue()
-        let tables = ["record", "outbox", "sync_state", "blob"]
+        let tables = ["record", "outbox", "sync_state", "blob", "pack", "pack_item", "pack_op_outbox", "pack_own"]
         try room.write { db in
             for entity in entities {
                 let name = entity["tableName"]!.stringValue!

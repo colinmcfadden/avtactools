@@ -1,11 +1,12 @@
 import CoreJS
+import CoreMissionPacks
 import CoreSync
 import Foundation
 import GRDB
 
 /// The app's SQLite database, through GRDB: the saved records, the outbox, the sync cursor and the files, in tables of the same
 /// names, columns and types as Android's Room database (`android/core-data/schemas/.../5.json`), so the two stores are one design.
-/// `SchemaTests` holds them to Room's own SQL. Mission-pack tables join with I8.
+/// `SchemaTests` holds them to Room's own SQL.
 public final class AppDatabase: Sendable {
     let writer: any DatabaseWriter
 
@@ -31,14 +32,28 @@ public final class AppDatabase: Sendable {
         "CREATE TABLE IF NOT EXISTS `blob` (`id` TEXT NOT NULL, `bytes` BLOB NOT NULL, PRIMARY KEY(`id`))",
     ]
 
+    /// The mission packs' four tables, Room's too.
+    static let packTables = [
+        "CREATE TABLE IF NOT EXISTS `pack` (`uuid` TEXT NOT NULL, `userId` INTEGER NOT NULL, `meta` TEXT NOT NULL, `members` TEXT NOT NULL, `itemOrder` TEXT NOT NULL, `seq` INTEGER NOT NULL, `readOnly` INTEGER NOT NULL, `gone` TEXT, `diverged` INTEGER NOT NULL, `openedAt` INTEGER NOT NULL, PRIMARY KEY(`uuid`))",
+        "CREATE TABLE IF NOT EXISTS `pack_item` (`packUuid` TEXT NOT NULL, `uuid` TEXT NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, `data` TEXT NOT NULL, `deleted` INTEGER NOT NULL, `info` TEXT, PRIMARY KEY(`packUuid`, `uuid`))",
+        "CREATE TABLE IF NOT EXISTS `pack_op_outbox` (`localSeq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `packUuid` TEXT NOT NULL, `userId` INTEGER NOT NULL, `clientOpId` TEXT NOT NULL, `op` TEXT NOT NULL, `state` TEXT NOT NULL, `reason` TEXT, `dropOrder` INTEGER, `seq` INTEGER)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_pack_op_outbox_packUuid_clientOpId` ON `pack_op_outbox` (`packUuid`, `clientOpId`)",
+        "CREATE INDEX IF NOT EXISTS `index_pack_op_outbox_packUuid_state` ON `pack_op_outbox` (`packUuid`, `state`)",
+        "CREATE TABLE IF NOT EXISTS `pack_own` (`packUuid` TEXT NOT NULL, `itemUuid` TEXT NOT NULL, `own` TEXT NOT NULL, PRIMARY KEY(`packUuid`, `itemUuid`))",
+    ]
+
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("sync") { db in
             for sql in tables { try db.execute(sql: sql) }
         }
+        migrator.registerMigration("packs") { db in
+            for sql in packTables { try db.execute(sql: sql) }
+        }
         return migrator
     }
 
     public var syncStore: GRDBSyncStore { GRDBSyncStore(writer) }
+    public var packStore: GRDBPackStore { GRDBPackStore(writer) }
     public var accountScope: GRDBAccountScope { GRDBAccountScope(writer) }
 }

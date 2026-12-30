@@ -109,7 +109,7 @@ public enum PackSessions {
     public static let maxBatch = 200
 
     /// A pack's body that is not one.
-    public struct Unreadable: Error {}
+    public struct Unreadable: Error { public init() {} }
 
     // Events that change an item. Everything else in the log is about the pack itself.
     private static let itemEvents: Set<String> = [
